@@ -46,8 +46,8 @@ PKGS=(
   power-profiles-daemon brightnessctl bluez bluez-utils
   # helpers the Shadow tools use
   pacman-contrib jq librsvg git pciutils
-  # fonts: mono + Japanese labels
-  ttf-jetbrains-mono ttf-jetbrains-mono-nerd noto-fonts-cjk
+  # fonts: mono + Japanese labels, plus Latin + emoji so Discord / Firefox never show boxes
+  ttf-jetbrains-mono ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
 )
 
 # ------------------------------------------------------------------ system part (root)
@@ -70,6 +70,8 @@ system_part() {
   fi
   $SUDO systemctl enable "${now[@]}" NetworkManager
   $SUDO systemctl enable "${now[@]}" bluetooth 2>/dev/null || true
+  # keyring for every user session: Discord, VS Code, Chromium keep their logins
+  $SUDO systemctl --global enable gnome-keyring-daemon.socket 2>/dev/null || true
 }
 
 # ------------------------------------------------------------------ user part (no root)
@@ -116,6 +118,9 @@ user_part() {
 
   echo "■ niri config (rendered from niri/config.kdl + your 設定 SETTINGS)"
   "$HERE/bin/shadow-settings" --apply || echo "  ▲ niri config not written — see above"
+
+  echo "■ app fixes (file pickers, Electron / Discord Wayland flags, default browser)"
+  "$HERE/bin/shadow-fix" apply picker electron bundled browser </dev/null | sed 's/^/  /' || true
 
   echo "■ dark GTK + Papirus icons"
   if command -v gsettings >/dev/null; then

@@ -38,6 +38,7 @@
         { "label": "電 POWER", "command": "shadow-power cycle" },
         { "label": "設定 SETTINGS", "command": "sh -c 'swaync-client -cp; shadow-settings'" },
         { "label": "壁紙 WALLPAPER", "command": "shadow-wallpaper next" },
+        { "label": "修理 FIX", "command": "sh -c 'swaync-client -cp; shadow-fix'" },
         { "label": "施錠 LOCK", "command": "sh -c 'swaync-client -cp; pidof hyprlock || hyprlock'" }
       ]
     }

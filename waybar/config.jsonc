@@ -37,7 +37,8 @@
         "shadow-update": "▌更新 UPDATE",
         "shadow-widgets": "▌卓 WIDGETS",
         "shadow\\.niri\\.Settings": "▌設定 SETTINGS",
-        "shadow\\.niri\\.Apps": "▌始 START"
+        "shadow\\.niri\\.Apps": "▌始 START",
+        "shadow\\.niri\\.Fix": "▌修理 FIX CENTER"
       }
     },
 

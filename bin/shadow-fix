@@ -1,39 +1,137 @@
 #!/usr/bin/env bash
 # shadow-fix — 修理 FIX CENTER (Mod+Shift+H). Ported from Shadow TUI Restricted's fix center
 # (core/src/fixes.rs): known problems of apps on a tiling Wayland desktop, each with a repair.
-# User repairs edit only your own files and keep a .shadow-bak copy. System repairs ask through sudo.
+# User repairs edit only your own files and keep a .shadow-bak copy. System repairs ask for your
+# password: a polkit dialog from the window, sudo from a terminal.
 #
-#   shadow-fix                 interactive: list issues, fix all / no-password only / pick
+#   shadow-fix                  open the FIX CENTER window (buttons; falls back to --tui without a desktop)
+#   shadow-fix --tui            the same in the terminal
+#   shadow-fix list [--json]    every check and whether it's a problem right now
+#   shadow-fix apply ID…        repair those (all = every problem, user = every no-password problem)
+#   shadow-fix caches [--json] | clear-caches     app caches that go stale after updates
 #   shadow-fix triage [--notify]   after a pacman -Syu: stale caches and what to fix (runs at login)
-#   shadow-fix login           password / lockout checks (faillock, caps lock, wheel, expiry)
+#   shadow-fix login            password / lockout checks (faillock, caps lock, wheel, expiry)
 set -uo pipefail
 W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; S=$'\e[38;2;92;255;224m'; G=$'\e[38;2;212;170;90m'; A=$'\e[38;2;255;138;61m'; Z=$'\e[0m'
+[[ -t 1 ]] || { W=; D=; S=; G=; A=; Z=; }
+USER=${USER:-$(id -un)}
 CFG=${XDG_CONFIG_HOME:-$HOME/.config}
+APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri; mkdir -p "$STATE"
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 has() { command -v "$1" >/dev/null 2>&1; }
 pkg() { pacman -Q "$1" >/dev/null 2>&1; }
-bak() { [[ -f $1 && ! -f $1.shadow-bak ]] && cp -p "$1" "$1.shadow-bak"; }
+bak() { [[ -f $1 && ! -f $1.shadow-bak ]] && cp -p "$1" "$1.shadow-bak"; return 0; }
+# root commands: sudo in a terminal, a polkit password dialog from the window (no terminal there)
+rootrun() {
+  if [[ $EUID -eq 0 ]]; then "$@"
+  elif [[ -t 0 ]] && has sudo; then sudo "$@"
+  elif has pkexec; then pkexec "$@"
+  else sudo "$@"; fi
+}
+pac() { rootrun pacman -S --needed --noconfirm "$@"; }
 
-# ---- issue table: id | title | detect (exit 0 = problem) | repair | needs root (y/n)
+# Wayland flags for Electron apps (Discord, Slack, VS Code, Obsidian…): native window, sharp on scaled
+# screens, screen sharing through PipeWire, IME
+EFLAGS="--enable-features=UseOzonePlatform,WaylandWindowDecorations,WebRTCPipeWireCapturer --ozone-platform-hint=auto --enable-wayland-ime"
+# apps that bundle their own Electron and ignore ~/.config/electron-flags.conf → .desktop override
+BUNDLED=(discord discord-ptb discord-canary slack spotify signal-desktop teams-for-linux whatsapp-for-linux)
+BROWSERS=(firefox librewolf zen-browser chromium brave-browser google-chrome vivaldi-stable microsoft-edge-stable)
+
+# ---- issue table: id | category | title | detect (exit 0 = problem) | repair | needs root (y/n)
+# stored with the ASCII unit separator, so `||` inside a detect/repair command can't split the fields
+SEP=$'\x1f'
 ISSUES=()
-issue() { ISSUES+=("$1|$2|$3|$4|$5"); }
+issue() { ISSUES+=("$1$SEP$2$SEP$3$SEP$4$SEP$5$SEP$6"); }
 
-issue polkit   "No polkit agent — password prompts fail"   "! pkg polkit-gnome"                  "sudo pacman -S --needed polkit-gnome" y
-issue xwl      "X11-only apps (Steam, games) → xwayland-satellite" "! has xwayland-satellite"     "sudo pacman -S --needed xwayland-satellite" y
-issue portal   "Screen share / file pickers → portals gnome + gtk" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "sudo pacman -S --needed xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
-issue dark     "Light GTK apps → dark colour scheme"       "[[ \$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) != \"'prefer-dark'\" ]]" "gsettings set org.gnome.desktop.interface color-scheme prefer-dark" n
-issue discord  "Discord update loop / hides in tray"        "fix_discord check"                    "fix_discord apply" n
-issue vscode   "VS Code: OS keyring couldn't be identified" "fix_vscode check"                     "fix_vscode apply" n
-issue chromium "Chromium-family: Wayland + keyring flags"   "fix_chromium check"                   "fix_chromium apply" n
-issue vaapi    "Firefox VA-API video decode (Intel)"        "lspci 2>/dev/null | grep -qi 'VGA.*Intel' && ! pkg intel-media-driver" "sudo pacman -S --needed intel-media-driver" y
-issue keyring  "Keyring not unlocked at login (greetd PAM)" "[[ -f /etc/pam.d/greetd ]] && ! grep -q pam_gnome_keyring /etc/pam.d/greetd" "fix_keyring" y
+issue polkit   SYSTEM "No polkit agent — password prompts fail"              "! pkg polkit-gnome"   "pac polkit-gnome" y
+issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-satellite" "! has xwayland-satellite" "pac xwayland-satellite" y
+issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
+issue pipewire SYSTEM "No sound / no screen share — PipeWire isn't running"  "! systemctl --user is-active -q pipewire 2>/dev/null" "fix_pipewire" n
+issue dark     SYSTEM "Light GTK apps → dark colour scheme"                  "[[ \$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) != \"'prefer-dark'\" ]]" "gsettings set org.gnome.desktop.interface color-scheme prefer-dark" n
+issue fonts    APPS   "Boxes instead of emoji / symbols in Discord, Firefox"  "! pkg noto-fonts-emoji || ! pkg noto-fonts" "pac noto-fonts noto-fonts-emoji" y
+issue picker   APPS   "File picker never opens (Firefox / Discord uploads) → GTK picker" "fix_picker check" "fix_picker apply" n
+issue browser  APPS   "Links from Discord / the terminal do nothing — no default browser" "fix_browser check" "fix_browser apply" n
+issue secrets  APPS   "Discord / VS Code / Chromium forget logins — keyring not running" "fix_secrets check" "fix_secrets apply" n
+issue electron APPS   "Electron apps blurry, no screen share → Wayland flags" "fix_electron check" "fix_electron apply" n
+issue bundled  APPS   "Discord / Slack / Spotify: Wayland + screen share flags" "fix_bundled check" "fix_bundled apply" n
+issue discord  APPS   "Discord update loop / hides in tray"                   "fix_discord check" "fix_discord apply" n
+issue vscode   APPS   "VS Code: OS keyring couldn't be identified"           "fix_vscode check" "fix_vscode apply" n
+issue chromium APPS   "Chromium-family browsers: Wayland + keyring flags"    "fix_chromium check" "fix_chromium apply" n
+issue vaapi    APPS   "Firefox / Chromium video decode on Intel graphics"    "lspci 2>/dev/null | grep -qi 'VGA.*Intel' && ! pkg intel-media-driver" "pac intel-media-driver" y
+issue keyring  SYSTEM "Keyring not unlocked at login (PAM)"                  "fix_keyring check" "fix_keyring apply" y
+
+fix_pipewire() { systemctl --user enable --now pipewire pipewire-pulse wireplumber; }
+
+fix_picker() {
+  # xdg-desktop-portal-gnome's file chooser needs Nautilus; without it the dialog silently never opens
+  local f=$CFG/xdg-desktop-portal/niri-portals.conf
+  if [[ $1 == check ]]; then
+    pkg nautilus && return 1
+    ! grep -qs '^org.freedesktop.impl.portal.FileChooser=gtk' "$f"; return
+  fi
+  mkdir -p "$(dirname "$f")"
+  if [[ -f $f ]]; then bak "$f"; sed -i '/^org.freedesktop.impl.portal.FileChooser=/d' "$f"
+  elif [[ -f /usr/share/xdg-desktop-portal/niri-portals.conf ]]; then cp /usr/share/xdg-desktop-portal/niri-portals.conf "$f"
+  else printf '[preferred]\ndefault=gnome;gtk;\norg.freedesktop.impl.portal.Access=gtk;\norg.freedesktop.impl.portal.Notification=gtk;\norg.freedesktop.impl.portal.Secret=gnome-keyring;\n' > "$f"; fi
+  grep -q '^\[preferred\]' "$f" || sed -i '1i [preferred]' "$f"
+  sed -i '/^\[preferred\]/a org.freedesktop.impl.portal.FileChooser=gtk;' "$f"
+  systemctl --user restart xdg-desktop-portal.service 2>/dev/null || true
+}
+
+fix_browser() {
+  has xdg-settings || return 1
+  local b cur; cur=$(xdg-settings get default-web-browser 2>/dev/null)
+  if [[ $1 == check ]]; then
+    [[ -n $cur && -f /usr/share/applications/$cur || -n $cur && -f $APPS/$cur ]] && return 1
+    for b in "${BROWSERS[@]}"; do [[ -f /usr/share/applications/$b.desktop ]] && return 0; done
+    return 1
+  fi
+  for b in "${BROWSERS[@]}"; do
+    [[ -f /usr/share/applications/$b.desktop ]] || continue
+    xdg-settings set default-web-browser "$b.desktop"
+    xdg-mime default "$b.desktop" x-scheme-handler/http x-scheme-handler/https text/html
+    echo "  default browser: $b"; return 0
+  done
+}
+
+fix_secrets() {
+  pkg gnome-keyring || { [[ $1 == check ]] && return 0; pac gnome-keyring || return 1; }
+  if [[ $1 == check ]]; then ! systemctl --user is-enabled -q gnome-keyring-daemon.socket 2>/dev/null; return; fi
+  systemctl --user enable --now gnome-keyring-daemon.socket
+}
+
+fix_electron() {
+  local f=$CFG/electron-flags.conf
+  if [[ $1 == check ]]; then
+    compgen -G '/usr/lib/electron*' >/dev/null || return 1     # no system Electron apps installed
+    ! grep -qs 'ozone-platform-hint' "$f"; return
+  fi
+  bak "$f"; tr ' ' '\n' <<<"$EFLAGS" >> "$f"
+}
+
+fix_bundled() {
+  local a src dst any=1
+  for a in "${BUNDLED[@]}"; do
+    src=/usr/share/applications/$a.desktop; dst=$APPS/$a.desktop
+    [[ -f $src ]] || continue
+    if [[ $1 == check ]]; then grep -qs 'ozone-platform-hint' "$dst" || any=0; continue; fi
+    mkdir -p "$APPS"
+    # a copy of the package's launcher with the flags added; the package's own file stays untouched
+    sed -E "/^(Try)?Exec=/ s#^((Try)?Exec=[^ ]+)#\\1 $EFLAGS#; /^TryExec=/ s# --.*##" "$src" > "$dst"
+    echo "X-Shadow-Fix=wayland-flags (delete this file to undo)" >> "$dst"
+    echo "  $a: launcher with Wayland flags → $dst"
+  done
+  [[ $1 == check ]] && return $any
+  update-desktop-database "$APPS" 2>/dev/null || true
+}
 
 fix_discord() {
   local f="$CFG/discord/settings.json"
   [[ -f $f ]] || { [[ $1 == check ]] && return 1; return 0; }
   if [[ $1 == check ]]; then ! grep -q '"SKIP_HOST_UPDATE": *true' "$f" || grep -q '"MINIMIZE_TO_TRAY": *true' "$f"; return; fi
   bak "$f"
-  has jq || { echo "  install jq first: sudo pacman -S jq"; return; }
+  has jq || pac jq
   jq '.SKIP_HOST_UPDATE=true | .MINIMIZE_TO_TRAY=false' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 fix_vscode() {
@@ -50,34 +148,99 @@ fix_chromium() {
     dir=${pair%%:*}; f="$CFG/${pair#*:}"
     [[ -d $CFG/$dir ]] || continue
     if [[ $1 == check ]]; then grep -qs 'ozone-platform-hint' "$f" || any=0
-    else bak "$f"; printf -- '--ozone-platform-hint=auto\n--password-store=gnome-libsecret\n' >> "$f"; fi
+    else bak "$f"; printf -- '--ozone-platform-hint=auto\n--password-store=gnome-libsecret\n--enable-features=WebRTCPipeWireCapturer\n' >> "$f"; fi
   done
   [[ $1 == check ]] && return $any
+  return 0
 }
 fix_keyring() {
-  sudo cp -p /etc/pam.d/greetd /etc/pam.d/greetd.shadow-bak
-  sudo sed -i '/^auth.*include/a auth       optional     pam_gnome_keyring.so' /etc/pam.d/greetd
-  sudo sed -i '/^session.*include/a session    optional     pam_gnome_keyring.so auto_start' /etc/pam.d/greetd
+  local f files=()
+  for f in /etc/pam.d/greetd /etc/pam.d/login; do
+    [[ -f $f ]] && ! grep -q pam_gnome_keyring "$f" && files+=("$f")
+  done
+  if [[ $1 == check ]]; then pkg gnome-keyring && (( ${#files[@]} )); return; fi
+  (( ${#files[@]} )) || return 0
+  # one password prompt for every edit
+  rootrun sh -c '
+    for f in "$@"; do
+      cp -p "$f" "$f.shadow-bak"
+      sed -i "/^auth.*include/a auth       optional     pam_gnome_keyring.so" "$f"
+      sed -i "/^session.*include/a session    optional     pam_gnome_keyring.so auto_start" "$f"
+    done' sh "${files[@]}"
 }
 
-scan() {
-  FOUND=()
-  printf '%s修理 FIX CENTER // ISSUES%s\n\n' "$W" "$Z"
-  local i=0 row id title det rep root
+# ---- scanning
+scan() {  # fills FOUND (problem rows) and OKS
+  FOUND=(); OKS=()
+  local row id cat title det rep root
   for row in "${ISSUES[@]}"; do
-    IFS='|' read -r id title det rep root <<<"$row"
-    if eval "$det" 2>/dev/null; then
-      i=$((i+1)); FOUND+=("$row")
-      printf '  %2d  %-52s %s\n' "$i" "$title" "$([[ $root == y ]] && echo "${A}FIX (sudo)$Z" || echo "${G}FIX$Z")"
-    else
-      printf '      %s%-52s ✓%s\n' "$D" "$title" "$Z"
-    fi
+    IFS=$SEP read -r id cat title det rep root <<<"$row"
+    if eval "$det" 2>/dev/null </dev/null; then FOUND+=("$row"); else OKS+=("$row"); fi
   done
 }
 
-apply() {  # apply ROW
-  local id title det rep root; IFS='|' read -r id title det rep root <<<"$1"
-  printf '  %s→ %s%s\n' "$S" "$title" "$Z"; eval "$rep"
+json_str() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
+
+list() {
+  scan
+  if [[ ${1:-} == --json ]]; then
+    local first=1 row id cat title det rep root p r
+    printf '['
+    for row in "${ISSUES[@]}"; do
+      IFS=$SEP read -r id cat title det rep root <<<"$row"
+      p=false
+      for r in "${FOUND[@]}"; do [[ $r == "$row" ]] && p=true; done
+      (( first )) || printf ','; first=0
+      printf '{"id":%s,"category":%s,"title":%s,"problem":%s,"root":%s}' \
+        "$(json_str "$id")" "$(json_str "$cat")" "$(json_str "$title")" "$p" "$([[ $root == y ]] && echo true || echo false)"
+    done
+    printf ']\n'
+    return
+  fi
+  printf '%s修理 FIX CENTER // ISSUES%s\n\n' "$W" "$Z"
+  local i=0 row id cat title det rep root
+  for row in "${FOUND[@]}"; do
+    IFS=$SEP read -r id cat title det rep root <<<"$row"; i=$((i+1))
+    printf '  %2d  %-66s %s\n' "$i" "$title" "$([[ $root == y ]] && echo "${A}FIX (password)$Z" || echo "${G}FIX$Z")"
+  done
+  for row in "${OKS[@]}"; do
+    IFS=$SEP read -r id cat title det rep root <<<"$row"
+    printf '      %s%-66s ✓%s\n' "$D" "$title" "$Z"
+  done
+}
+
+apply_row() {
+  local id cat title det rep root; IFS=$SEP read -r id cat title det rep root <<<"$1"
+  printf '%s→ %s%s\n' "$S" "$title" "$Z"
+  if eval "$rep"; then printf '  %s✓ done%s\n' "$S" "$Z"; return 0
+  else printf '  %s✗ failed%s\n' "$A" "$Z"; return 1; fi
+}
+
+apply_ids() {  # apply all | user | ID…
+  scan
+  local want=" $* " row id rc=0 n=0
+  for row in "${FOUND[@]}"; do
+    id=${row%%"$SEP"*}
+    case $want in
+      *" all "*) ;;
+      *" user "*) [[ ${row##*"$SEP"} == n ]] || continue ;;
+      *" $id "*) ;;
+      *) continue ;;
+    esac
+    n=$((n+1)); apply_row "$row" || rc=1
+  done
+  (( n )) || echo "nothing to fix"
+  return $rc
+}
+
+caches() {
+  CACHES=()
+  local d
+  for d in "$CFG/discord/Cache" "$CFG/discord/GPUCache" "$CFG/discord/Code Cache" "$CFG/Code/Cache" "$CFG/Code/GPUCache" \
+           "$CFG/chromium/Default/GPUCache" "$CFG/BraveSoftware/Brave-Browser/Default/GPUCache" \
+           "$CFG/Slack/Cache" "$CFG/Slack/GPUCache" "$HOME/.cache/mozilla/firefox"; do
+    [[ -d $d ]] && CACHES+=("$d")
+  done
 }
 
 triage() {
@@ -85,18 +248,14 @@ triage() {
   local stamp="$STATE/pacman-db.stamp" now; now=$(stat -c %Y /var/lib/pacman/local 2>/dev/null || echo 0)
   [[ -f $stamp && $(cat "$stamp") == "$now" ]] && return 0
   echo "$now" > "$stamp"
-  local caches=()
-  for d in "$CFG/discord/Cache" "$CFG/Code/Cache" "$CFG/Code/GPUCache" "$CFG/chromium/Default/GPUCache" "$HOME/.cache/mozilla/firefox"; do
-    [[ -d $d ]] && caches+=("$d")
-  done
-  scan >/dev/null
-  local msg="${#FOUND[@]} issues · ${#caches[@]} stale caches after the update"
+  caches; scan
+  local msg="${#FOUND[@]} issues · ${#CACHES[@]} stale caches after the update"
   if [[ ${1:-} == --notify ]]; then
-    (( ${#FOUND[@]} + ${#caches[@]} > 0 )) && notify-send -a "修理 FIX CENTER" "System updated — triage" "$msg · Mod+Shift+H"
+    (( ${#FOUND[@]} + ${#CACHES[@]} > 0 )) && notify-send -a "修理 FIX CENTER" "System updated — triage" "$msg · Mod+Shift+H"
   else
     echo "  $msg"
-    if (( ${#caches[@]} )) && read -rp "  clear app caches (Electron / Firefox blank windows)? [y/N] " a && [[ $a == y ]]; then
-      rm -rf "${caches[@]}"; echo "  cleared"
+    if (( ${#CACHES[@]} )) && [[ -t 0 ]] && read -rp "  clear app caches (Electron / Firefox blank windows)? [y/N] " a && [[ $a == y ]]; then
+      rm -rf "${CACHES[@]}"; echo "  cleared"
     fi
   fi
 }
@@ -109,23 +268,41 @@ login_checks() {
   echo "  password expires ... ${exp:-unknown}"
   [[ -e /sys/class/leds/input0::capslock/brightness && $(cat /sys/class/leds/input0::capslock/brightness) == 1 ]] && echo "  ${A}CAPS LOCK is on$Z"
   [[ -f /etc/pam.d/system-auth ]] || echo "  ${A}/etc/pam.d/system-auth missing$Z — reinstall: sudo pacman -S pambase"
+  return 0
+}
+
+tui() {
+  while true; do
+    clear; list
+    printf '\n  %sA FIX ALL · N NO-PASSWORD ONLY · 1-9 PICK · T TRIAGE · L LOGIN · Q CLOSE%s\n' "$D" "$Z"
+    read -rsn1 k
+    case $k in
+      a|A) apply_ids all; read -rp "  ↵" _ ;;
+      n|N) apply_ids user; read -rp "  ↵" _ ;;
+      [1-9]) (( k <= ${#FOUND[@]} )) && apply_row "${FOUND[k-1]}"; read -rp "  ↵" _ ;;
+      t|T) rm -f "$STATE/pacman-db.stamp"; triage; read -rp "  ↵" _ ;;
+      l|L) clear; login_checks; read -rp "  ↵" _ ;;
+      q|Q) exit 0 ;;
+    esac
+  done
 }
 
 case ${1:-} in
-  triage) triage "${2:-}"; exit ;;
-  login)  login_checks; exit ;;
+  triage)  triage "${2:-}"; exit ;;
+  login)   login_checks; exit ;;
+  list)    list "${2:-}"; exit ;;
+  apply)   shift; (( $# )) || { echo "apply ID… | all | user" >&2; exit 2; }; apply_ids "$@"; exit ;;
+  caches)  caches; if [[ ${2:-} == --json ]]; then printf '['; i=0; for c in "${CACHES[@]}"; do (( i++ )) && printf ','; json_str "$c"; done; printf ']\n'
+           else printf '%s\n' "${CACHES[@]}"; fi; exit ;;
+  clear-caches) caches; (( ${#CACHES[@]} )) && rm -rf "${CACHES[@]}"; echo "cleared ${#CACHES[@]} cache folder(s) — restart those apps"; exit ;;
+  --tui)   tui ;;
+  -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+  "")
+    # the window when there's a desktop, the terminal menu otherwise
+    if [[ -n ${WAYLAND_DISPLAY:-} ]] && [[ -x $HERE/shadow-fix-gui ]] && \
+       python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
+      exec "$HERE/shadow-fix-gui"
+    fi
+    tui ;;
+  *) echo "unknown: $1 (try --help)" >&2; exit 2 ;;
 esac
-
-while true; do
-  clear; scan
-  printf '\n  %sA FIX ALL · N NO-PASSWORD ONLY · 1-9 PICK · T TRIAGE · L LOGIN · Q CLOSE%s\n' "$D" "$Z"
-  read -rsn1 k
-  case $k in
-    a|A) for r in "${FOUND[@]}"; do apply "$r"; done; read -rp "  ↵" _ ;;
-    n|N) for r in "${FOUND[@]}"; do [[ ${r##*|} == n ]] && apply "$r"; done; read -rp "  ↵" _ ;;
-    [1-9]) (( k <= ${#FOUND[@]} )) && apply "${FOUND[k-1]}"; read -rp "  ↵" _ ;;
-    t|T) rm -f "$STATE/pacman-db.stamp"; triage; read -rp "  ↵" _ ;;
-    l|L) clear; login_checks; read -rp "  ↵" _ ;;
-    q|Q) exit 0 ;;
-  esac
-done

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=修理 Fix Center
+GenericName=SHADOW//NIRI Fix Center
+Comment=Fix Firefox, Discord, Electron apps, file pickers, keyring, portals — one button each
+Exec=shadow-fix
+Icon=applications-utilities
+Terminal=false
+Categories=System;Settings;
+Keywords=repair;fix;discord;firefox;electron;keyring;portal;cache;
+StartupWMClass=shadow.niri.Fix
+NoDisplay=true

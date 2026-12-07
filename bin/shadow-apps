@@ -108,7 +108,7 @@ SHADOW_TOOLS = [
     ("網 NETWORK", "network-wireless network-wireless-symbolic", ["kitty", "--class", "shadow-net", "-e", "shadow-net"],
      "wifi eduroam uc-secure"),
     ("修理 FIX CENTER", "applications-utilities preferences-other-symbolic",
-     ["kitty", "--class", "shadow-fix", "-e", "shadow-fix"], "repair fix"),
+     ["shadow-fix"], "repair fix discord firefox electron problems"),
     ("更新 UPDATE", "system-software-update software-update-available-symbolic",
      ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "pacman upgrade"),
     ("卓 WIDGETS", "preferences-desktop x-office-calendar-symbolic",

@@ -2,7 +2,8 @@
 # shadow-doctor — why don't 始 START (app drawer) / 設定 SETTINGS / the Shadow tools open? Finds out, and fixes it.
 #
 #   shadow-doctor          check everything, change nothing
-#   shadow-doctor --fix    also repair: packages, /usr/local/bin links, niri config, bars (asks sudo once)
+#   shadow-doctor --fix    also repair: packages, /usr/local/bin links, niri config, bars (asks your password)
+#   --no-live              skip opening each app for 4 s (the FIX CENTER window uses this)
 #
 # Run it from a terminal (Mod+Return). Works from the repo too: ~/shadow-niri/bin/shadow-doctor
 set -uo pipefail
@@ -10,8 +11,18 @@ HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 REPO=$(dirname "$HERE")
 CFG=${XDG_CONFIG_HOME:-$HOME/.config}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri
-FIX=0; [[ ${1:-} == --fix ]] && FIX=1
+FIX=0; LIVE=1
+for a in "$@"; do case $a in --fix) FIX=1 ;; --no-live) LIVE=0 ;; esac; done
+[[ -t 1 ]] || NOCOLOR=1
+# root: sudo in a terminal, the polkit password dialog from the FIX CENTER window
+rootrun() {
+  if [[ $EUID -eq 0 ]]; then "$@"
+  elif [[ -t 0 ]] && command -v sudo >/dev/null; then sudo "$@"
+  elif command -v pkexec >/dev/null; then pkexec "$@"
+  else sudo "$@"; fi
+}
 W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; S=$'\e[38;2;92;255;224m'; G=$'\e[38;2;212;170;90m'; A=$'\e[38;2;255;138;61m'; Z=$'\e[0m'
+[[ -n ${NOCOLOR:-} ]] && { W=; D=; S=; G=; A=; Z=; }
 ok()   { printf '  %s✓%s %s\n' "$S" "$Z" "$*"; }
 bad()  { printf '  %s✗ %s%s\n' "$A" "$*" "$Z"; PROBLEMS=$((PROBLEMS + 1)); }
 note() { printf '  %s· %s%s\n' "$D" "$*" "$Z"; }
@@ -35,7 +46,7 @@ MISSING=()
 for p in "${NEED[@]}"; do pacman -Q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
 if (( ${#MISSING[@]} )); then
   bad "missing: ${MISSING[*]}"
-  FIXES+=("sudo pacman -S --needed --noconfirm ${MISSING[*]}")
+  FIXES+=("rootrun pacman -S --needed --noconfirm ${MISSING[*]}")
 else
   ok "all installed"
 fi
@@ -92,7 +103,7 @@ if [[ -f $STATE/apps-layer-broken ]]; then
 fi
 
 # ------------------------------------------------------------------ 5. live test: start each app for a moment
-if [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
+if (( LIVE )) && [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
   head_ "LIVE TEST (each window opens for 4 s)"
   for app in shadow-settings shadow-apps; do
     err=$(mktemp)
@@ -127,8 +138,8 @@ head_ "REPAIRING"
 for f in "${FIXES[@]}"; do
   case $f in
     links)
-      echo "  linking ${#LINKS[@]} tool(s) into /usr/local/bin (sudo)"
-      for n in "${LINKS[@]}"; do sudo ln -sfn "$REPO/bin/$n" "/usr/local/bin/$n"; done ;;
+      echo "  linking ${#LINKS[@]} tool(s) into /usr/local/bin (asks your password once)"
+      rootrun sh -c 'r=$1; shift; for n in "$@"; do ln -sfn "$r/bin/$n" "/usr/local/bin/$n"; done' sh "$REPO" "${LINKS[@]}" ;;
     render)
       echo "  rendering the niri config"; "$REPO/bin/shadow-settings" --apply ;;
     waybar)

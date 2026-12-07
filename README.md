@@ -60,7 +60,7 @@ Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
 | `starship.toml` | `▌SHADOW ~/ ❯` prompt |
 | `bin/shadow-wifi` | `campus ucalgary` (UC-Secure + AirUC-Secure fallback) / `campus eduroam`, PEAP/MSCHAPv2 against the system CAs + `ucalgary.ca`; `repair` ladder (CA → SECLEVEL=1 → PEAP version → MAC permanent → ARP/renew → SECLEVEL=0), stops after a rejected password; live EAP/TLS `log` |
 | `bin/shadow-net` | 網 NETWORK panel (`Mod+N`): ↵ connect · c UC-Secure · e eduroam · R repair · F fix device · L log |
-| `bin/shadow-fix` | 修理 FIX CENTER (`Mod+Shift+H`): polkit, xwayland-satellite, portals, dark GTK, Discord update loop, VS Code keyring, Chromium-family flags, Intel VA-API, greetd keyring; login checks (faillock, wheel, expiry, Caps Lock); triage after updates |
+| `bin/shadow-fix` | 修理 FIX CENTER (`Mod+Shift+H`, also in quick settings and the app drawer): a window with one **FIX** button per problem, plus FIX ALL / NO-PASSWORD ONLY. Password repairs use the polkit dialog, no terminal. Tabs: 問題 issues · 更新 app caches after an update (CLEAR CACHES) · 鍵 login checks (RESET FAILED LOGINS) · 影 Shadow tools (REPAIR). Apps: file pickers that never open, Discord / Slack / Spotify / Electron Wayland + screen-share flags, keyring for saved logins, emoji fonts, default browser, Discord update loop, VS Code keyring, Chromium flags, VA-API. System: polkit, xwayland-satellite, portals, PipeWire, dark GTK, PAM keyring. `shadow-fix --tui` is the terminal version; `list --json` / `apply ID` for scripts |
 | `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
 | `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
@@ -86,6 +86,10 @@ First make sure you have the new version: if Mod+Comma opens nano, run the updat
 ```
 
 The usual cause is a `git pull` without re-running `./install.sh`: the new tools aren't linked into `/usr/local/bin` and the GTK4 packages aren't installed, so the dock and hotkeys call commands that don't exist. When an app does crash, it now shows a notification and logs to `~/.local/state/shadow-niri/`.
+
+### Firefox, Discord and other apps
+
+`install.sh` already sets up what these apps need on niri: GTK file chooser for the portal (otherwise "upload file" / "save as" dialogs never open), Wayland + PipeWire screen-share flags for Electron apps and for Discord / Slack / Spotify launchers (a copy in `~/.local/share/applications`, delete it to undo), the keyring so logins stick, emoji + Latin fonts, and a default browser so links open. niri rules float picture-in-picture, file dialogs and Steam pop-ups. If something still misbehaves, open 修理 FIX CENTER (`Mod+Shift+H`) and press FIX; after a big update, 更新 AFTER AN UPDATE → CLEAR CACHES fixes blank Electron / Firefox windows.
 
 ### Settings, and where they live
 
@@ -173,7 +177,7 @@ Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live 
 ```
 niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
 bin/        shadow-apps · shadow-settings · shadow-wallpaper · shadow-idle · shadow-doctor
-            shadow-wifi · shadow-net · shadow-fix · shadow-update · shadow-power · shadow-widgets
+            shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
 applications/  .desktop entries for 設定 SETTINGS and 始 START
 art/        wallpapers/*.svg (rendered to PNG at install)
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)

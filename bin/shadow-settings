@@ -305,6 +305,18 @@ def render_binds_block(lines, binds):
     return out
 
 
+def niri_before(major, minor):
+    """True when the installed niri is older than major.minor (e.g. 25.08). Unknown → False."""
+    v = ""
+    if shutil.which("niri"):
+        try:
+            v = subprocess.run(["niri", "--version"], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            v = ""
+    m = re.search(r"(\d+)\.(\d+)", v)
+    return bool(m) and (int(m.group(1)), int(m.group(2))) < (major, minor)
+
+
 def render_niri(s):
     with open(TEMPLATE) as f:
         src = f.read()
@@ -333,6 +345,7 @@ def render_niri(s):
         "accent": lambda: f"active-color {kdl_str(_color(ap.get('accent')))}",
         "inactive_opacity": lambda: f"opacity {_num(ap.get('inactive_opacity'), 0.3, 1.0, float):.2f}",
     }
+    old_niri = niri_before(25, 8)        # no built-in xwayland-satellite yet
     out, binds_buf = [], None
     for line in src.splitlines():
         if binds_buf is None and re.match(r"^binds\s*\{", line):
@@ -348,6 +361,12 @@ def render_niri(s):
                 binds_buf.append(line)
             continue
         m = re.match(r"^(\s*)(.*?)\s*// @(\w+)\s*$", line)
+        if m and m.group(3) == "xwayland":
+            out.append('spawn-at-startup "xwayland-satellite"' if old_niri else "// (niri runs xwayland-satellite itself)")
+            continue
+        if m and m.group(3) == "xwayland_env":
+            out.append(m.group(1) + ('DISPLAY ":0"' if old_niri else "// DISPLAY is set by niri"))
+            continue
         if m and m.group(3) == "outputs":
             block = render_outputs(s.get("outputs"))
             out.append(block if block else "// (no monitor overrides — 設定 SETTINGS → DISPLAY)")
@@ -1813,7 +1832,7 @@ class Settings(Gtk.ApplicationWindow):
         return vbox(section("THIS MACHINE"), info,
                     section("MAINTENANCE"),
                     card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
-                         setrow("修理 FIX CENTER", button("OPEN", lambda: term("shadow-fix", "shadow-fix")), "Mod+Shift+H"),
+                         setrow("修理 FIX CENTER", button("OPEN", lambda: spawn(["shadow-fix"])), "Mod+Shift+H"),
                          setrow("処理 TASKS", button("OPEN", lambda: term("shadow-tasks", "btop")), "Ctrl+Shift+Esc"),
                          setrow("SHADOW//NIRI", button("UPDATE FROM GIT", self.self_update),
                                 "git pull in the repo, re-render configs"),

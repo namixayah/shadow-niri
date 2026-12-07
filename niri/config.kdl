@@ -85,12 +85,14 @@ environment {
     ELECTRON_OZONE_PLATFORM_HINT "auto"
     _JAVA_AWT_WM_NONREPARENTING "1"
     XDG_CURRENT_DESKTOP "niri"
+    // @xwayland_env
 }
 
 spawn-at-startup "waybar"
 spawn-at-startup "swaync"
-// X11 apps: niri (25.08+) starts xwayland-satellite on demand and sets DISPLAY itself.
-// Spawning it here as well started a second, unused server without DISPLAY.
+// X11 apps (Steam, games, some Electron builds): niri 25.08+ starts xwayland-satellite on demand and
+// sets DISPLAY itself. 設定 SETTINGS adds the spawn + DISPLAY here only for an older niri.
+// @xwayland
 spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 // wallpaper and idle times come from 設定 SETTINGS (~/.config/shadow-niri/settings.json)
 spawn-at-startup "shadow-wallpaper" "restore"
@@ -121,8 +123,32 @@ window-rule {
     match app-id="^pavucontrol$"
     match app-id="^nm-connection-editor$"
     match app-id="^org.gnome.FileRoller$"
-    match title="^(Open|Save|Select).*"
+    match app-id="^xdg-desktop-portal-gtk$"
+    match title="^(Open|Save|Select|Choose|Upload).*"
+    match title="^(Library|Downloads)$"
     open-floating true
+}
+// Firefox / Chromium picture-in-picture: small, floating, bottom-right, never dimmed
+window-rule {
+    match title="^Picture-in-Picture$"
+    match title="^Picture in picture$"
+    open-floating true
+    default-column-width { fixed 480; }
+    default-window-height { fixed 270; }
+    default-floating-position x=24 y=24 relative-to="bottom-right"
+    opacity 1.0
+}
+// Discord / Steam / Electron pop-ups and notifications that should not become a column
+window-rule {
+    match app-id="^steam$" title="^notificationtoasts_\\d+_desktop$"
+    match app-id="^steam$" title="^(Friends List|Steam Settings)$"
+    match app-id="^(discord|vesktop|WebCord)$" title="^Discord Updater$"
+    open-floating true
+}
+// video and games: full opacity even when unfocused
+window-rule {
+    match app-id="^(mpv|vlc|steam_app_.*|gamescope)$"
+    opacity 1.0
 }
 // Shadow tools (網 network, 修理 fix, 更新 update, 卓 widgets) open as floating HUD panels
 window-rule {
@@ -177,7 +203,7 @@ binds {
     Mod+A      hotkey-overlay-title="速 QUICK SETTINGS"    { spawn "swaync-client" "-t" "-sw"; }
     Mod+W      hotkey-overlay-title="卓 WIDGETS"           { spawn "kitty" "--class" "shadow-widgets" "-e" "shadow-widgets"; }
     Mod+U      hotkey-overlay-title="更新 UPDATE"          { spawn "kitty" "--class" "shadow-update" "-e" "shadow-update"; }
-    Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "kitty" "--class" "shadow-fix" "-e" "shadow-fix"; }
+    Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "shadow-fix"; }
     Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "shadow-settings"; }
     Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
