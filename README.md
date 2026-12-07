@@ -41,7 +41,7 @@ Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
 | `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). Left dock (56 px): ✦ start, running apps (signal edge = focused, dim edge = running), tray at the foot. Nothing is shown in two places and nothing sits under the windows |
 | `swaync/` | notifications + 速 QUICK SETTINGS (`Mod+A`): Wi-Fi, Bluetooth, airplane, mute, brightness, volume, network / update / power / lock |
 | `bin/shadow-apps` | 始 START app drawer (`Mod+Space`, ✦ in the dock): full-screen overlay with icons, search over names / keywords / commands, category tabs (影 SHADOW, 符号 DEV, 網 INTERNET, 映 MEDIA, …), pinned apps (right-click or `Ctrl+P`), arrow keys + ↵, Esc or a second `Mod+Space` closes it. Layer-shell overlay via gtk4-layer-shell, a floating window without it |
-| `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the dock): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
+| `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the dock): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 鍵 hotkeys: record, add, move, switch off · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
 | `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
 | `fuzzel/fuzzel.ini` | 起動 LAUNCH quick launcher (`Mod+D`) with Papirus icons |
@@ -123,6 +123,21 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+Shift+B` | hide / show the bars |
 | `Mod+Alt+L` | 施錠 lock |
 | `Mod+F1` | every key, with its bilingual title |
+
+### Your own hotkeys
+
+Every key above can be moved, switched off or replaced, and you can add new ones, in 設定 SETTINGS → 鍵 KEYS (`shadow-settings --page keys`): press **+ ADD HOTKEY**, press the keys (● RECORD) or type them (`Mod+Shift+B`, `Ctrl+Alt+T`, `XF86AudioPlay`, `Mod+WheelScrollDown`), then pick a shell command or one of niri's actions (workspaces, columns, overview, screenshots, monitors, …). Optional: a title for the `Mod+F1` overlay, "works on the lock screen", "don't repeat while held". Your hotkey wins when a built-in one uses the same key, and niri checks the result before it is used.
+
+The same from a terminal:
+
+```sh
+shadow-settings --binds                                 # every hotkey and its state
+shadow-settings --bind Mod+B firefox                    # run a command
+shadow-settings --bind Mod+Alt+3 --action focus-workspace 3
+shadow-settings --rebind Mod+D Mod+Shift+D              # move a built-in key
+shadow-settings --unbind Mod+Q                          # remove yours / switch a built-in off
+shadow-settings --reset-binds
+```
 
 ## Not carried over from Shadow TUI
 

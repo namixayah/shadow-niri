@@ -2,11 +2,20 @@
 """shadow-settings — 設定 SETTINGS for SHADOW//NIRI (Mod+Comma).
 
     shadow-settings                 open the settings app
-    shadow-settings --page NAME     open on a page: wallpaper appearance display input sound
+    shadow-settings --page NAME     open on a page: wallpaper appearance display input keys sound
                                     network bluetooth power system
     shadow-settings --apply         render ~/.config/niri/config.kdl from the template and
                                     ~/.config/shadow-niri/settings.json (no window, no display needed)
     shadow-settings --get KEY       print one setting (dotted path, e.g. idle.lock)
+
+  hotkeys (niri binds; the same as 設定 SETTINGS → 鍵 KEYS):
+    shadow-settings --binds                       every hotkey: built-in, changed, yours
+    shadow-settings --bind KEY COMMAND…           run a command, e.g. --bind Mod+B firefox
+    shadow-settings --bind KEY --action ACTION [ARG]
+                                                  a niri action, e.g. --bind Mod+Shift+O --action toggle-overview
+    shadow-settings --unbind KEY                  remove your hotkey, or turn a built-in one off
+    shadow-settings --rebind OLD NEW              move a built-in hotkey to another key
+    shadow-settings --reset-binds                 back to the built-in key map
 
 Everything you change is saved in ~/.config/shadow-niri/settings.json. Compositor settings are
 written into ~/.config/niri/config.kdl, rendered from the repo's niri/config.kdl template (lines
@@ -47,6 +56,8 @@ DEFAULTS = {
     "appearance": {"accent": "#5CFFE0", "gaps": 18, "ring_width": 1, "inactive_opacity": 0.82},
     "idle": {"lock": 600, "screen_off": 900, "suspend": 0},
     "outputs": {},
+    # hotkeys: custom = your binds, disabled = built-in keys turned off, remap = built-in key → new key
+    "binds": {"custom": [], "disabled": [], "remap": {}},
     "wallpaper": {"path": "", "mode": "fill"},
 }
 
@@ -84,6 +95,7 @@ def save_settings(s):
         disk = {}
     merged = deep_merge(disk, s)
     merged["outputs"] = s.get("outputs", {})          # removals must stick
+    merged["binds"] = s.get("binds", DEFAULTS["binds"])
     # the wallpaper is owned by shadow-wallpaper: what is on disk wins over a stale copy in memory
     merged["wallpaper"] = deep_merge(s.get("wallpaper", {}), disk.get("wallpaper", {}))
     tmp = SETTINGS + ".tmp"
@@ -128,6 +140,171 @@ def render_outputs(outputs):
     return "\n".join(blocks)
 
 
+# ------------------------------------------------------------------ hotkeys (niri binds)
+# niri actions offered in the editor: (action, argument kind, label). kind: None | "int" | "str"
+NIRI_ACTIONS = [
+    ("close-window", None, "close window"), ("fullscreen-window", None, "fullscreen"),
+    ("toggle-windowed-fullscreen", None, "windowed fullscreen"), ("maximize-column", None, "maximize column"),
+    ("center-column", None, "center column"), ("toggle-window-floating", None, "float / tile window"),
+    ("switch-focus-between-floating-and-tiling", None, "focus floating ↔ tiling"),
+    ("toggle-column-tabbed-display", None, "tabbed column"), ("toggle-overview", None, "overview"),
+    ("focus-column-left", None, "focus column left"), ("focus-column-right", None, "focus column right"),
+    ("focus-column-first", None, "focus first column"), ("focus-column-last", None, "focus last column"),
+    ("focus-window-down", None, "focus window down"), ("focus-window-up", None, "focus window up"),
+    ("focus-window-or-workspace-down", None, "focus window / workspace down"),
+    ("focus-window-or-workspace-up", None, "focus window / workspace up"),
+    ("move-column-left", None, "move column left"), ("move-column-right", None, "move column right"),
+    ("move-window-down", None, "move window down"), ("move-window-up", None, "move window up"),
+    ("consume-or-expel-window-left", None, "pull window into column ←"),
+    ("consume-or-expel-window-right", None, "pull window into column →"),
+    ("expel-window-from-column", None, "expel window from column"),
+    ("focus-workspace", "int", "go to workspace N"), ("move-column-to-workspace", "int", "move column to workspace N"),
+    ("move-window-to-workspace", "int", "move window to workspace N"),
+    ("focus-workspace-down", None, "next workspace"), ("focus-workspace-up", None, "previous workspace"),
+    ("focus-workspace-previous", None, "last used workspace"),
+    ("move-column-to-workspace-down", None, "move column to next workspace"),
+    ("move-column-to-workspace-up", None, "move column to previous workspace"),
+    ("focus-monitor-left", None, "focus monitor left"), ("focus-monitor-right", None, "focus monitor right"),
+    ("move-column-to-monitor-left", None, "move column to monitor left"),
+    ("move-column-to-monitor-right", None, "move column to monitor right"),
+    ("switch-preset-column-width", None, "cycle column width"), ("switch-preset-window-height", None, "cycle window height"),
+    ("reset-window-height", None, "reset window height"), ("expand-column-to-available-width", None, "fill free width"),
+    ("set-column-width", "str", "set column width (e.g. 50% or +10%)"),
+    ("set-window-height", "str", "set window height (e.g. 50% or -10%)"),
+    ("screenshot", None, "screenshot (pick area)"), ("screenshot-screen", None, "screenshot screen"),
+    ("screenshot-window", None, "screenshot window"), ("power-off-monitors", None, "monitors off"),
+    ("show-hotkey-overlay", None, "show all hotkeys"), ("toggle-keyboard-shortcuts-inhibit", None, "let apps grab keys"),
+    ("quit", None, "log out (asks first)"),
+]
+ACTION_KIND = {a: k for a, k, _ in NIRI_ACTIONS}
+MODS = {"mod": "Mod", "super": "Super", "win": "Super", "ctrl": "Ctrl", "control": "Ctrl", "shift": "Shift",
+        "alt": "Alt", "iso_level3_shift": "ISO_Level3_Shift", "mod5": "Mod5", "hyper": "Hyper"}
+MOD_ORDER = ["Mod", "Super", "Hyper", "Ctrl", "Alt", "Shift", "ISO_Level3_Shift", "Mod5"]
+
+
+def norm_key(k):
+    """Canonical spelling of a key combo: modifiers in a fixed order, then the key ('mod+shift+q' → Mod+Shift+Q)."""
+    parts = [p for p in re.split(r"\s*\+\s*", (k or "").strip()) if p]
+    if not parts:
+        return ""
+    mods, key = [], parts[-1]
+    for p in parts[:-1]:
+        m = MODS.get(p.lower())
+        if not m:
+            return ""
+        if m not in mods:
+            mods.append(m)
+    mods.sort(key=MOD_ORDER.index)
+    if len(key) == 1:
+        key = key.upper()
+    elif key.lower() in ("space", "return", "escape", "tab", "backspace", "delete", "home", "end", "print",
+                         "left", "right", "up", "down", "comma", "period", "slash", "minus", "equal", "grave",
+                         "bracketleft", "bracketright", "semicolon", "apostrophe", "backslash", "insert"):
+        key = key[0].upper() + key[1:].lower()
+        key = {"Bracketleft": "BracketLeft", "Bracketright": "BracketRight"}.get(key, key)
+    return "+".join(mods + [key])
+
+
+def key_id(k):
+    return norm_key(k).lower()
+
+
+def valid_key(k):
+    n = norm_key(k)
+    return bool(n) and re.fullmatch(r"[A-Za-z0-9_+]+", n) is not None
+
+
+def template_binds():
+    """The built-in binds from the template: [{key, line, title, action}] in file order."""
+    try:
+        with open(TEMPLATE) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    out, inside = [], False
+    for ln in lines:
+        if re.match(r"^binds\s*\{", ln):
+            inside = True
+            continue
+        if inside and re.match(r"^\}", ln):
+            break
+        m = inside and re.match(r"^\s+([A-Za-z0-9_+]+)(\s.*)?\{(.*)\}\s*$", ln)
+        if not m:
+            continue
+        props, body = m.group(2) or "", m.group(3).strip().rstrip(";").strip()
+        t = re.search(r'hotkey-overlay-title="([^"]*)"', props)
+        out.append({"key": m.group(1), "title": t.group(1) if t else "", "action": body})
+    return out
+
+
+def bind_line(b):
+    """One custom bind → a KDL line for the binds block (None if it is incomplete)."""
+    key = norm_key(b.get("key"))
+    if not valid_key(key):
+        return None
+    props = []
+    if b.get("title"):
+        props.append(f"hotkey-overlay-title={kdl_str(b['title'])}")
+    if b.get("locked"):
+        props.append("allow-when-locked=true")
+    if b.get("no_repeat"):
+        props.append("repeat=false")
+    if b.get("type") == "action":
+        act = b.get("action", "")
+        if act not in ACTION_KIND:
+            return None
+        arg, kind = str(b.get("arg", "")).strip(), ACTION_KIND[act]
+        if kind == "int":
+            if not arg.isdigit():
+                return None
+            body = f"{act} {arg};"
+        elif kind == "str":
+            if not arg:
+                return None
+            body = f"{act} {kdl_str(arg)};"
+        else:
+            body = f"{act};"
+    else:
+        cmd = (b.get("command") or "").strip()
+        if not cmd:
+            return None
+        body = f"spawn \"sh\" \"-c\" {kdl_str(cmd)};"
+    return f"    {key}{' ' + ' '.join(props) if props else ''} {{ {body} }}"
+
+
+def render_binds_block(lines, binds):
+    """Rewrite the template's binds block: remaps, disabled keys, and your own binds (which win on a clash)."""
+    custom = [b for b in binds.get("custom", []) if bind_line(b)]
+    disabled = {key_id(k) for k in binds.get("disabled", [])}
+    remap = {key_id(k): norm_key(v) for k, v in binds.get("remap", {}).items() if valid_key(v)}
+    taken = {key_id(b["key"]) for b in custom}           # yours first
+    taken |= {key_id(v) for v in remap.values()}           # then built-ins moved onto a new key
+    out = []
+    for ln in lines:
+        m = re.match(r"^(\s+)([A-Za-z0-9_+]+)((\s.*)?\{.*\}\s*)$", ln)
+        if not m:
+            out.append(ln)
+            continue
+        kid = key_id(m.group(2))
+        if kid in disabled:
+            out.append(f"{m.group(1)}// off in 設定 SETTINGS: {m.group(2)}{m.group(3)}")
+        elif kid in remap:
+            new = remap[kid]
+            if key_id(new) in {key_id(b["key"]) for b in custom}:
+                out.append(f"{m.group(1)}// moved to {new}, but that key is yours: {m.group(2)}{m.group(3)}")
+            else:
+                out.append(f"{m.group(1)}{new}{m.group(3)}   // was {m.group(2)}")
+        elif kid in taken:
+            out.append(f"{m.group(1)}// replaced in 設定 SETTINGS: {m.group(2)}{m.group(3)}")
+        else:
+            out.append(ln)
+    if custom:
+        out.append("")
+        out.append("    // ---- your hotkeys (設定 SETTINGS → 鍵 KEYS)")
+        out.extend(bind_line(b) for b in custom)
+    return out
+
+
 def render_niri(s):
     with open(TEMPLATE) as f:
         src = f.read()
@@ -156,8 +333,20 @@ def render_niri(s):
         "accent": lambda: f"active-color {kdl_str(_color(ap.get('accent')))}",
         "inactive_opacity": lambda: f"opacity {_num(ap.get('inactive_opacity'), 0.3, 1.0, float):.2f}",
     }
-    out = []
+    out, binds_buf = [], None
     for line in src.splitlines():
+        if binds_buf is None and re.match(r"^binds\s*\{", line):
+            out.append(line)
+            binds_buf = []
+            continue
+        if binds_buf is not None:
+            if re.match(r"^\}", line):
+                out.extend(render_binds_block(binds_buf, s.get("binds") or {}))
+                out.append(line)
+                binds_buf = False
+            else:
+                binds_buf.append(line)
+            continue
         m = re.match(r"^(\s*)(.*?)\s*// @(\w+)\s*$", line)
         if m and m.group(3) == "outputs":
             block = render_outputs(s.get("outputs"))
@@ -205,6 +394,60 @@ def apply_niri(s=None):
     return True, "niri config updated"
 
 
+def cli_binds(a):
+    s = load_settings()
+    b = s["binds"]
+    if a[0] == "--binds":
+        dis = {key_id(k) for k in b["disabled"]}
+        rem = {key_id(k): v for k, v in b["remap"].items()}
+        mine = {key_id(c["key"]) for c in b["custom"]}
+        for t in template_binds():
+            k = key_id(t["key"])
+            state = ("OFF" if k in dis else f"→ {rem[k]}" if k in rem else "REPLACED" if k in mine else "")
+            print(f"  {t['key']:<26} {state:<16} {t['title'] or t['action']}")
+        for c in b["custom"]:
+            what = c.get("command") if c.get("type") != "action" else f"{c.get('action')} {c.get('arg', '')}".strip()
+            print(f"★ {norm_key(c['key']):<26} {'YOURS':<16} {c.get('title') or what}")
+        return 0
+    if a[0] == "--reset-binds":
+        s["binds"] = copy.deepcopy(DEFAULTS["binds"])
+    elif a[0] == "--unbind" and len(a) == 2:
+        k = key_id(a[1])
+        before = len(b["custom"])
+        b["custom"] = [c for c in b["custom"] if key_id(c["key"]) != k]
+        if len(b["custom"]) == before:
+            if not any(key_id(t["key"]) == k for t in template_binds()):
+                print(f"no hotkey {a[1]}", file=sys.stderr)
+                return 1
+            b["disabled"] = sorted(set(b["disabled"]) | {norm_key(a[1])})
+    elif a[0] == "--rebind" and len(a) == 3:
+        if not any(key_id(t["key"]) == key_id(a[1]) for t in template_binds()) or not valid_key(a[2]):
+            print("usage: --rebind BUILT-IN-KEY NEW-KEY (see --binds)", file=sys.stderr)
+            return 2
+        b["remap"] = {k: v for k, v in b["remap"].items() if key_id(k) != key_id(a[1])}
+        b["remap"][norm_key(a[1])] = norm_key(a[2])
+    elif a[0] == "--bind" and len(a) >= 3:
+        if not valid_key(a[1]):
+            print(f"not a key combo: {a[1]} (e.g. Mod+Shift+B)", file=sys.stderr)
+            return 2
+        if a[2] == "--action":
+            new = {"key": norm_key(a[1]), "type": "action", "action": a[3] if len(a) > 3 else "",
+                   "arg": a[4] if len(a) > 4 else ""}
+        else:
+            new = {"key": norm_key(a[1]), "type": "command", "command": " ".join(a[2:])}
+        if not bind_line(new):
+            print("unknown action or missing argument — actions: " + " ".join(ACTION_KIND), file=sys.stderr)
+            return 2
+        b["custom"] = [c for c in b["custom"] if key_id(c["key"]) != key_id(a[1])] + [new]
+    else:
+        print("see --help", file=sys.stderr)
+        return 2
+    save_settings(s)
+    ok, msg = apply_niri(s)
+    print(("■ " if ok else "▲ ") + msg)
+    return 0 if ok else 1
+
+
 def cli():
     a = sys.argv[1:]
     if not a or a[0] in ("--page",) or a[0].startswith("--page="):
@@ -215,6 +458,8 @@ def cli():
         ok, msg = apply_niri()
         print(("■ " if ok else "▲ ") + msg)
         sys.exit(0 if ok else 1)
+    elif a[0] in ("--binds", "--bind", "--unbind", "--rebind", "--reset-binds"):
+        sys.exit(cli_binds(a))
     elif a[0] == "--get" and len(a) > 1:
         v = load_settings()
         for k in a[1].split("."):
@@ -418,7 +663,7 @@ DURATIONS = [(0, "NEVER"), (60, "1 MIN"), (120, "2 MIN"), (300, "5 MIN"), (600, 
 
 class Settings(Gtk.ApplicationWindow):
     PAGES = [("wallpaper", "壁紙", "WALLPAPER"), ("appearance", "外観", "APPEARANCE"), ("display", "表示", "DISPLAY"),
-             ("input", "入力", "INPUT"), ("sound", "音", "SOUND"), ("network", "網", "NETWORK"),
+             ("input", "入力", "INPUT"), ("keys", "鍵", "KEYS"), ("sound", "音", "SOUND"), ("network", "網", "NETWORK"),
              ("bluetooth", "藍", "BLUETOOTH"), ("power", "電", "POWER"), ("system", "系", "SYSTEM")]
 
     def __init__(self, app):
@@ -901,7 +1146,7 @@ class Settings(Gtk.ApplicationWindow):
                  setrow("FOCUS FOLLOWS MOUSE", switch(self.s.get("focus_follows_mouse"), setffm),
                         "hovering a window focuses it (never scrolls the strip)")),
             section("KEYS"),
-            card(setrow("ALL SHORTCUTS", button("SHOW  Mod+F1", lambda: spawn(["niri", "msg", "action", "show-hotkey-overlay"]))),
+            card(setrow("HOTKEYS", button("鍵 KEYS PAGE", lambda: self.show_page("keys")), "change, turn off or add hotkeys"),
                  setrow("EXTRA RULES", button("EDIT", self.edit_extra), "your own window-rules / outputs, kept across updates")),
             spacing=4)
 
@@ -914,6 +1159,270 @@ class Settings(Gtk.ApplicationWindow):
         editor = os.environ.get("EDITOR", "nano")
         spawn(["kitty", "--class", "shadow-edit", "-e", "sh", "-c",
                f'{editor} "$1" && shadow-settings --apply; printf "↵ close"; read _', "sh", EXTRA])
+
+    # ================================================================ 鍵 KEYS
+    def page_keys(self):
+        self.keys_mine = vbox()
+        self.keys_builtin = vbox()
+        self.keys_filter = Gtk.SearchEntry(placeholder_text="filter: key, name or action")
+        self.keys_filter.set_hexpand(True)
+        self.keys_filter.connect("search-changed", lambda *_: self.fill_keys())
+        head = hbox(section("YOUR HOTKEYS"), spacing=8)
+        head.get_first_child().set_hexpand(True)
+        add = button("+ ADD HOTKEY", lambda: self.bind_dialog(), "accent-btn")
+        add.set_valign(Gtk.Align.END)
+        head.append(add)
+        tools = hbox(button("SHOW ALL  Mod+F1", lambda: spawn(["niri", "msg", "action", "show-hotkey-overlay"])),
+                     button("RESET TO DEFAULTS", self.reset_keys))
+        self.fill_keys()
+        return vbox(label("Hotkeys are niri binds. Yours win over a built-in one on the same key; the config is "
+                          "checked by niri before it is used.", "dim", wrap=True),
+                    tools, head, card(self.keys_mine),
+                    section("BUILT-IN"), self.keys_filter, card(self.keys_builtin), spacing=6)
+
+    @staticmethod
+    def _clear(box):
+        while (c := box.get_first_child()):
+            box.remove(c)
+
+    def fill_keys(self):
+        b = self.s["binds"]
+        self._clear(self.keys_mine)
+        self._clear(self.keys_builtin)
+        if not b["custom"]:
+            self.keys_mine.append(label("none yet — + ADD HOTKEY runs any command or niri action on a key", "dim"))
+        for i, c in enumerate(b["custom"]):
+            what = c.get("command") if c.get("type") != "action" else f"{c.get('action')} {c.get('arg', '')}".strip()
+            k = label(norm_key(c["key"]), "ok")
+            k.set_size_request(210, -1)
+            d = label(c.get("title") or what, "mono-big")
+            d.set_hexpand(True)
+            d.set_ellipsize(3)
+            row = hbox(k, d, button("EDIT", lambda i=i: self.bind_dialog(i)),
+                       button("DELETE", lambda i=i: self.del_bind(i)), spacing=12)
+            row.add_css_class("netrow")
+            self.keys_mine.append(row)
+
+        q = self.keys_filter.get_text().strip().lower()
+        dis = {key_id(k) for k in b["disabled"]}
+        rem = {key_id(k): v for k, v in b["remap"].items()}
+        mine = {key_id(c["key"]) for c in b["custom"]}
+        for t in template_binds():
+            if q and q not in f"{t['key']} {t['title']} {t['action']}".lower():
+                continue
+            kid = key_id(t["key"])
+            off, moved, replaced = kid in dis, rem.get(kid), kid in mine and kid not in rem
+            k = label(moved or t["key"], "warn" if moved else ("dim" if off or replaced else "mono-big"))
+            k.set_size_request(210, -1)
+            k.set_tooltip_text(f"built-in key: {t['key']}")
+            d = label(t["title"] or t["action"], "dim" if off or replaced else "mono-big")
+            d.set_hexpand(True)
+            d.set_ellipsize(3)
+            d.set_tooltip_text(t["action"])
+            state = label("OFF" if off else ("REPLACED BY YOURS" if replaced else ("MOVED" if moved else "")), "dim")
+            acts = hbox(spacing=6)
+            acts.append(button("CHANGE KEY", lambda t=t: self.rebind_dialog(t["key"])))
+            if moved:
+                acts.append(button("RESTORE", lambda k=t["key"]: self.restore_key(k)))
+            acts.append(button("TURN ON" if off else "TURN OFF", lambda k=t["key"], o=off: self.toggle_builtin(k, o)))
+            row = hbox(k, d, state, acts, spacing=12)
+            row.add_css_class("netrow")
+            self.keys_builtin.append(row)
+
+    def keys_changed(self):
+        self.save(niri=True)
+        self.fill_keys()
+
+    def del_bind(self, i):
+        del self.s["binds"]["custom"][i]
+        self.keys_changed()
+
+    def toggle_builtin(self, key, is_off):
+        d = [k for k in self.s["binds"]["disabled"] if key_id(k) != key_id(key)]
+        if not is_off:
+            d.append(norm_key(key))
+        self.s["binds"]["disabled"] = d
+        self.keys_changed()
+
+    def restore_key(self, key):
+        self.s["binds"]["remap"] = {k: v for k, v in self.s["binds"]["remap"].items() if key_id(k) != key_id(key)}
+        self.keys_changed()
+
+    def reset_keys(self):
+        self.s["binds"] = copy.deepcopy(DEFAULTS["binds"])
+        self.keys_changed()
+
+    def owner_of(self, combo, skip_custom=None, skip_builtin=None):
+        """Who already uses this key? (text or None)"""
+        kid = key_id(combo)
+        for i, c in enumerate(self.s["binds"]["custom"]):
+            if i != skip_custom and key_id(c["key"]) == kid:
+                return "your hotkey " + (c.get("title") or c.get("command") or c.get("action", ""))
+        rem = {key_id(k): v for k, v in self.s["binds"]["remap"].items()}
+        dis = {key_id(k) for k in self.s["binds"]["disabled"]}
+        for t in template_binds():
+            tk = key_id(t["key"])
+            if t["key"] == skip_builtin or tk in dis:
+                continue
+            if key_id(rem.get(tk, t["key"])) == kid:
+                return "built-in " + (t["title"] or t["action"])
+        return None
+
+    def key_recorder(self, initial, on_change):
+        """An entry you can type a combo into, plus RECORD: press the keys and it fills itself in."""
+        entry = Gtk.Entry(text=initial or "", placeholder_text="Mod+Shift+B", width_chars=22)
+        rec = Gtk.ToggleButton(label="● RECORD")
+
+        def pressed(_c, keyval, keycode, state):
+            if not rec.get_active():
+                return False
+            if keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R, Gdk.KEY_Control_L, Gdk.KEY_Control_R, Gdk.KEY_Alt_L,
+                          Gdk.KEY_Alt_R, Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+                          Gdk.KEY_ISO_Level3_Shift, Gdk.KEY_Hyper_L, Gdk.KEY_Hyper_R):
+                return True                     # wait for the real key
+            # the key without Shift applied: Mod+Shift+1, not Mod+Shift+exclam
+            ok, base, *_ = Gdk.Display.get_default().translate_key(keycode, 0, 0)
+            name = Gdk.keyval_name(Gdk.keyval_to_lower(base if ok else keyval)) or ""
+            mods = []
+            if state & Gdk.ModifierType.SUPER_MASK:
+                mods.append("Mod")
+            if state & Gdk.ModifierType.CONTROL_MASK:
+                mods.append("Ctrl")
+            if state & Gdk.ModifierType.ALT_MASK:
+                mods.append("Alt")
+            if state & Gdk.ModifierType.SHIFT_MASK:
+                mods.append("Shift")
+            entry.set_text(norm_key("+".join(mods + [name])))
+            rec.set_active(False)
+            return True
+
+        ctl = Gtk.EventControllerKey()
+        ctl.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        ctl.connect("key-pressed", pressed)
+        rec.connect("toggled", lambda w: w.set_label("PRESS KEYS…" if w.get_active() else "● RECORD"))
+        entry.connect("changed", lambda e: on_change(e.get_text()))
+        # niri grabs Mod+… combos it already uses before an app sees them; typing them always works
+        return hbox(entry, rec, spacing=6), ctl, rec
+
+    def small_dialog(self, title):
+        dlg = Gtk.Window(transient_for=self, modal=True, title=title)
+        dlg.add_css_class("shadow")
+        dlg.set_default_size(560, -1)
+        box = vbox(label(title, "page-sub"), spacing=10)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(box, f"set_margin_{side}")(20)
+        dlg.set_child(box)
+        return dlg, box
+
+    def rebind_dialog(self, builtin_key):
+        dlg, box = self.small_dialog(f"MOVE {builtin_key} TO ANOTHER KEY")
+        cur = {key_id(k): v for k, v in self.s["binds"]["remap"].items()}.get(key_id(builtin_key), "")
+        warn = label("", "warn", wrap=True)
+        warn.set_visible(False)
+        warn.connect("notify::label", lambda w, _p: w.set_visible(bool(w.get_label())))
+        state = {"key": cur}
+
+        def changed(text):
+            state["key"] = text
+            if text and not valid_key(text):
+                warn.set_label("▲ not a key combo — e.g. Mod+Shift+B, Ctrl+Alt+T, Mod+WheelScrollDown")
+            else:
+                o = self.owner_of(text, skip_builtin=builtin_key) if text else None
+                warn.set_label(f"▲ {norm_key(text)} is used by {o} — that one will be switched off" if o else "")
+
+        rec_box, ctl, rec = self.key_recorder(cur, changed)
+        dlg.add_controller(ctl)
+
+        def save(*_):
+            k = state["key"].strip()
+            if not valid_key(k):
+                warn.set_label("▲ enter or record a key first")
+                return
+            rm = {a: v for a, v in self.s["binds"]["remap"].items() if key_id(a) != key_id(builtin_key)}
+            if key_id(k) != key_id(builtin_key):
+                rm[norm_key(builtin_key)] = norm_key(k)
+            self.s["binds"]["remap"] = rm
+            dlg.close()
+            self.keys_changed()
+        box.append(setrow("NEW KEY", rec_box))
+        box.append(warn)
+        box.append(hbox(button("CANCEL", dlg.close), button("SAVE", save, "accent-btn")))
+        dlg.present()
+        rec.set_active(True)
+
+    def bind_dialog(self, index=None):
+        b = copy.deepcopy(self.s["binds"]["custom"][index]) if index is not None else {"key": "", "type": "command"}
+        dlg, box = self.small_dialog("EDIT HOTKEY" if index is not None else "ADD HOTKEY")
+        warn = label("", "warn", wrap=True)
+        warn.set_visible(False)
+        warn.connect("notify::label", lambda w, _p: w.set_visible(bool(w.get_label())))
+
+        def key_changed(text):
+            b["key"] = text
+            if text and not valid_key(text):
+                warn.set_label("▲ not a key combo — e.g. Mod+Shift+B, Ctrl+Alt+T, XF86AudioPlay")
+            else:
+                o = self.owner_of(text, skip_custom=index) if text else None
+                warn.set_label(f"▲ {norm_key(text)} is taken by {o} — yours will win" if o else "")
+
+        rec_box, ctl, rec = self.key_recorder(b.get("key"), key_changed)
+        dlg.add_controller(ctl)
+
+        cmd = Gtk.Entry(text=b.get("command", ""), placeholder_text="firefox   ·   kitty -e htop   ·   any shell command")
+        cmd.set_hexpand(True)
+        actions = [(a, f"{a}  —  {t}") for a, _k, t in NIRI_ACTIONS]
+        act_dd = dropdown(actions, b.get("action", actions[0][0]), lambda v: (b.__setitem__("action", v), sync()))
+        arg = Gtk.Entry(text=str(b.get("arg", "")), placeholder_text="3   ·   +10%")
+        title = Gtk.Entry(text=b.get("title", ""), placeholder_text="shown in the Mod+F1 overlay (optional)")
+        title.set_hexpand(True)
+        locked = Gtk.CheckButton(label="also works on the lock screen", active=bool(b.get("locked")))
+        norep = Gtk.CheckButton(label="don't repeat while held", active=bool(b.get("no_repeat")))
+
+        cmd_row = setrow("COMMAND", cmd)
+        act_row = setrow("ACTION", act_dd)
+        arg_row = setrow("ARGUMENT", arg)
+
+        def sync():
+            is_act = b.get("type") == "action"
+            cmd_row.set_visible(not is_act)
+            act_row.set_visible(is_act)
+            if is_act and not b.get("action"):
+                b["action"] = actions[0][0]
+            arg_row.set_visible(is_act and ACTION_KIND.get(b.get("action")) is not None)
+
+        type_dd = dropdown([("command", "RUN A COMMAND"), ("action", "NIRI ACTION")], b.get("type", "command"),
+                           lambda v: (b.__setitem__("type", v), sync()))
+
+        def save(*_):
+            b.update(command=cmd.get_text().strip(), arg=arg.get_text().strip(), title=title.get_text().strip(),
+                     locked=locked.get_active(), no_repeat=norep.get_active())
+            if b.get("type") != "action":
+                b.pop("action", None)
+                b.pop("arg", None)
+            else:
+                b.pop("command", None)
+            b["key"] = norm_key(b.get("key"))
+            if not bind_line(b):
+                warn.set_label("▲ needs a key and a command — or an action (and its argument)")
+                return
+            clean = {k: v for k, v in b.items() if v not in ("", False, None)}
+            custom = [c for i, c in enumerate(self.s["binds"]["custom"])
+                      if i != index and key_id(c["key"]) != key_id(b["key"])]
+            pos = index if index is not None and index <= len(custom) else len(custom)
+            custom.insert(pos, clean)
+            self.s["binds"]["custom"] = custom
+            dlg.close()
+            self.keys_changed()
+
+        for w in (setrow("KEY", rec_box), warn, setrow("DOES", type_dd), cmd_row, act_row, arg_row,
+                  setrow("TITLE", title), locked, norep,
+                  hbox(button("CANCEL", dlg.close), button("SAVE", save, "accent-btn"))):
+            box.append(w)
+        cmd.connect("activate", save)
+        sync()
+        dlg.present()
+        if index is None:
+            rec.set_active(True)
 
     # ================================================================ 音 SOUND
     def page_sound(self):

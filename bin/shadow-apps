@@ -5,7 +5,7 @@
     shadow-apps --window   open as a normal window even when gtk4-layer-shell is installed
 
 Type to search (name, keywords, description, command) · ↵ launch the first / selected app ·
-←↑↓→ move · Tab next category · Ctrl+1..9 pin / unpin · Esc close.
+←↑↓→ move · Tab next category · right-click or Ctrl+P pin / unpin · Esc close.
 Full-screen overlay through gtk4-layer-shell when it is installed, a floating niri window otherwise.
 Pinned apps are kept in ~/.config/shadow-niri/settings.json (drawer.pinned).
 """
