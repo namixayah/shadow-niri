@@ -1,30 +1,32 @@
 // SHADOW//NIRI — niri compositor config
 // ~/.config/niri/config.kdl   (validate: niri validate)
 // Palette: void #050607 · line #2A2F30 · dim #8B9393 · fg #E8ECEC · signal #5CFFE0 · alert #FF8A3D
+//
+// This file is the template. 設定 SETTINGS (shadow-settings, Mod+Comma) renders it to
+// ~/.config/niri/config.kdl, swapping the values on lines marked `// @key` for yours and adding
+// your monitors at `// @outputs`. Extra rules of your own go in ~/.config/shadow-niri/niri-extra.kdl
+// (appended at the end, so top-level nodes only: window-rule, layer-rule, output, …).
 
 input {
     keyboard {
-        xkb { layout "us"; }
-        repeat-delay 250
-        repeat-rate 40
+        xkb { layout "us"; } // @keyboard
+        repeat-delay 250 // @repeat_delay
+        repeat-rate 40 // @repeat_rate
     }
     touchpad {
-        tap
-        natural-scroll
+        tap // @tap
+        natural-scroll // @natural_scroll
         dwt
     }
-    focus-follows-mouse max-scroll-amount="0%"
+    focus-follows-mouse max-scroll-amount="0%" // @focus_follows_mouse
     warp-mouse-to-focus
 }
 
-// Adjust to your monitor: `niri msg outputs`
-// output "eDP-1" {
-//     mode "2880x1800@120"
-//     scale 1.5
-// }
+// Monitors: set scale / mode / rotation in 設定 SETTINGS → DISPLAY (or `niri msg outputs`)
+// @outputs
 
 layout {
-    gaps 18
+    gaps 18 // @gaps
     center-focused-column "on-overflow"
     always-center-single-column
     background-color "#050607"
@@ -38,8 +40,8 @@ layout {
 
     // Thin HUD frame: 1px signal ring on the focused window, nothing on the rest
     focus-ring {
-        width 1
-        active-color "#5CFFE0"
+        width 1 // @ring_width
+        active-color "#5CFFE0" // @accent
         inactive-color "#2A2F30"
     }
     border {
@@ -87,10 +89,12 @@ environment {
 
 spawn-at-startup "waybar"
 spawn-at-startup "swaync"
-spawn-at-startup "xwayland-satellite"
+// X11 apps: niri (25.08+) starts xwayland-satellite on demand and sets DISPLAY itself.
+// Spawning it here as well started a second, unused server without DISPLAY.
 spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
-spawn-at-startup "sh" "-c" "swaybg -i ~/.local/share/shadow-niri/wallpaper.png -m fill -c '#050607'"
-spawn-at-startup "swayidle" "-w" "timeout" "600" "hyprlock" "timeout" "900" "niri msg action power-off-monitors" "before-sleep" "hyprlock"
+// wallpaper and idle times come from 設定 SETTINGS (~/.config/shadow-niri/settings.json)
+spawn-at-startup "shadow-wallpaper" "restore"
+spawn-at-startup "shadow-idle"
 // After an update, triage what broke (Shadow: "repairs after updates, never during")
 spawn-at-startup "sh" "-c" "sleep 20; shadow-fix triage --notify"
 
@@ -108,22 +112,22 @@ window-rule {
     clip-to-geometry true
     draw-border-with-background false
 }
-window-rule {
-    match app-id="^kitty$"
-    opacity 0.95
-}
+// kitty's own background_opacity already makes terminals translucent (text stays crisp)
 window-rule {
     match is-active=false
-    opacity 0.82
+    opacity 0.82 // @inactive_opacity
 }
 window-rule {
     match app-id="^pavucontrol$"
     match app-id="^nm-connection-editor$"
+    match app-id="^org.gnome.FileRoller$"
+    match title="^(Open|Save|Select).*"
     open-floating true
 }
 // Shadow tools (網 network, 修理 fix, 更新 update, 卓 widgets) open as floating HUD panels
 window-rule {
     match app-id="^shadow-"
+    match app-id="^shadow\\.niri\\."
     open-floating true
     default-column-width { fixed 980; }
     default-window-height { fixed 640; }
@@ -135,10 +139,28 @@ window-rule {
     default-window-height { fixed 520; }
     default-floating-position x=24 y=24 relative-to="bottom-left"
 }
+// 設定 SETTINGS and the 始 app drawer (when gtk4-layer-shell is missing it opens as a window)
+window-rule {
+    match app-id="^shadow\\.niri\\.Settings$"
+    default-column-width { fixed 1080; }
+    default-window-height { fixed 720; }
+}
+window-rule {
+    match app-id="^shadow\\.niri\\.Apps$"
+    default-column-width { fixed 1120; }
+    default-window-height { fixed 760; }
+    opacity 1.0
+}
 
+// swaync's popups: keep them out of screencasts
 layer-rule {
-    match namespace="^notifications$"
+    match namespace="^swaync-notification-window$"
     block-out-from "screencast"
+}
+// the wallpaper stays visible behind the overview (Mod+O) instead of a flat backdrop
+layer-rule {
+    match namespace="^wallpaper$"
+    place-within-backdrop true
 }
 
 binds {
@@ -148,7 +170,7 @@ binds {
 
     // Launch — Shadow TUI key map
     Mod+Return hotkey-overlay-title="端末 TERMINAL"        { spawn "kitty"; }
-    Mod+Space  hotkey-overlay-title="始 START"             { spawn "fuzzel" "--prompt=始 ❯ "; }
+    Mod+Space  hotkey-overlay-title="始 START — APP DRAWER" { spawn "shadow-apps"; }
     Mod+D      hotkey-overlay-title="起動 LAUNCH"          { spawn "fuzzel"; }
     Mod+E      hotkey-overlay-title="書類 FILES"           { spawn "kitty" "--class" "yazi" "-e" "yazi"; }
     Mod+N      hotkey-overlay-title="網 NETWORK"           { spawn "kitty" "--class" "shadow-net" "-e" "shadow-net"; }
@@ -156,7 +178,8 @@ binds {
     Mod+W      hotkey-overlay-title="卓 WIDGETS"           { spawn "kitty" "--class" "shadow-widgets" "-e" "shadow-widgets"; }
     Mod+U      hotkey-overlay-title="更新 UPDATE"          { spawn "kitty" "--class" "shadow-update" "-e" "shadow-update"; }
     Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "kitty" "--class" "shadow-fix" "-e" "shadow-fix"; }
-    Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "kitty" "-e" "sh" "-c" "${EDITOR:-nano} ~/.config/niri/config.kdl"; }
+    Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "shadow-settings"; }
+    Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
     Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "hyprlock"; }
     Mod+Escape { spawn "hyprlock"; }

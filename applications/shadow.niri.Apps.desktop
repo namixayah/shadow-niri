@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=始 Start
+GenericName=App drawer
+Comment=SHADOW//NIRI application drawer
+Exec=shadow-apps
+Icon=view-app-grid-symbolic
+Terminal=false
+NoDisplay=true
+Categories=System;
+StartupWMClass=shadow.niri.Apps

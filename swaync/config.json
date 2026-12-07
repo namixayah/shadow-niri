@@ -36,7 +36,9 @@
         { "label": "網 NETWORK", "command": "kitty --class shadow-net -e shadow-net" },
         { "label": "更新 UPDATE", "command": "kitty --class shadow-update -e shadow-update" },
         { "label": "電 POWER", "command": "shadow-power cycle" },
-        { "label": "施錠 LOCK", "command": "hyprlock" }
+        { "label": "設定 SETTINGS", "command": "sh -c 'swaync-client -cp; shadow-settings'" },
+        { "label": "壁紙 WALLPAPER", "command": "shadow-wallpaper next" },
+        { "label": "施錠 LOCK", "command": "sh -c 'swaync-client -cp; pidof hyprlock || hyprlock'" }
       ]
     }
   }

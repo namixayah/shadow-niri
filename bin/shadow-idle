@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# shadow-idle — idle lock / screen off / suspend, with the times set in 設定 SETTINGS → POWER.
+#   shadow-idle            (re)start swayidle with the saved times (niri runs this at login)
+#   shadow-idle restart    same, from the settings app
+#
+# hyprlock is started in the background: swayidle -w waits for its commands, and a foreground
+# hyprlock would hold suspend until you unlock. `pidof hyprlock ||` stops a second lock stacking up.
+set -uo pipefail
+SETTINGS=${XDG_CONFIG_HOME:-$HOME/.config}/shadow-niri/settings.json
+get() { local v; v=$(jq -r "$1 // empty" "$SETTINGS" 2>/dev/null); echo "${v:-$2}"; }
+
+lock=$(get .idle.lock 600)          # seconds, 0 = never
+off=$(get .idle.screen_off 900)
+sleep_after=$(get .idle.suspend 0)
+
+LOCK='pidof hyprlock >/dev/null || hyprlock &'
+args=(-w)
+(( lock > 0 ))        && args+=(timeout "$lock" "$LOCK")
+(( off > 0 ))         && args+=(timeout "$off" 'niri msg action power-off-monitors')
+(( sleep_after > 0 )) && args+=(timeout "$sleep_after" 'systemctl suspend')
+args+=(before-sleep "$LOCK" lock "$LOCK")
+
+pkill -u "$UID" -x swayidle 2>/dev/null
+exec swayidle "${args[@]}"

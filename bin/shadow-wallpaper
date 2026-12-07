@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# shadow-wallpaper — 壁紙 WALLPAPER backend (used by 設定 SETTINGS, Mod+Shift+W and niri at login).
+#
+#   shadow-wallpaper                     restore the saved wallpaper (same as: restore)
+#   shadow-wallpaper set FILE [MODE]     apply + save; MODE = fill | fit | center | tile | stretch
+#   shadow-wallpaper mode MODE           change only the scaling mode
+#   shadow-wallpaper next | prev | random
+#   shadow-wallpaper list                every wallpaper found, one path per line
+#   shadow-wallpaper current
+#
+# Wallpapers are looked up in ~/.local/share/shadow-niri/wallpapers (bundled, rendered at install),
+# ~/Pictures/Wallpapers and ~/Pictures/wallpapers. The chosen one is also linked to
+# ~/.local/share/shadow-niri/current-wallpaper so the lock screen follows it.
+set -uo pipefail
+
+CFG=${XDG_CONFIG_HOME:-$HOME/.config}/shadow-niri
+SHARE=${XDG_DATA_HOME:-$HOME/.local/share}/shadow-niri
+SETTINGS=$CFG/settings.json
+CURRENT=$SHARE/current-wallpaper
+DIRS=("$SHARE/wallpapers" "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers")
+BG='#050607'
+
+mkdir -p "$CFG" "$SHARE"
+[[ -s $SETTINGS ]] || echo '{}' > "$SETTINGS"
+
+get() { jq -r "$1 // empty" "$SETTINGS" 2>/dev/null; }
+put() {  # put JQ-FILTER [--arg k v]...
+  local f=$1; shift
+  jq "$@" "$f" "$SETTINGS" > "$SETTINGS.tmp" && mv "$SETTINGS.tmp" "$SETTINGS"
+}
+
+list() {
+  local d
+  for d in "${DIRS[@]}"; do
+    [[ -d $d ]] || continue
+    find -L "$d" -maxdepth 2 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \
+      -o -iname '*.bmp' -o -iname '*.gif' \) 2>/dev/null | sort
+  done
+}
+
+fallback() { list | head -n1; }
+
+apply() {  # apply FILE MODE — start the new swaybg first, then drop the old ones (no black flash)
+  local file=$1 mode=$2 old
+  [[ -f $file ]] || { echo "no such file: $file" >&2; return 1; }
+  ln -sfn "$file" "$CURRENT"
+  [[ -n ${WAYLAND_DISPLAY:-} ]] || return 0        # not in a session (install time): only save
+  old=$(pgrep -u "$UID" -x swaybg | tr '\n' ' ')
+  setsid -f swaybg -i "$file" -m "$mode" -c "$BG" >/dev/null 2>&1
+  sleep 0.4
+  # shellcheck disable=SC2086
+  [[ -n $old ]] && kill $old 2>/dev/null
+  return 0
+}
+
+save() { put '.wallpaper.path=$p | .wallpaper.mode=$m' --arg p "$1" --arg m "$2"; }
+
+step() {  # step +1 | -1 | random
+  mapfile -t all < <(list)
+  (( ${#all[@]} )) || { echo "no wallpapers in ${DIRS[*]}" >&2; exit 1; }
+  local cur i n=${#all[@]} idx=0
+  cur=$(get .wallpaper.path)
+  for i in "${!all[@]}"; do [[ ${all[i]} == "$cur" ]] && idx=$i; done
+  case $1 in
+    random) idx=$(( RANDOM % n )); (( n > 1 )) && [[ ${all[idx]} == "$cur" ]] && idx=$(( (idx + 1) % n )) ;;
+    *)      idx=$(( (idx + $1 + n) % n )) ;;
+  esac
+  set_wall "${all[idx]}" "$(get .wallpaper.mode)"
+}
+
+set_wall() {
+  local file mode=${2:-}
+  file=$(realpath -e "$1" 2>/dev/null) || { echo "no such file: $1" >&2; exit 1; }
+  [[ -n $mode ]] || mode=fill
+  case $mode in fill|fit|center|tile|stretch) ;; *) echo "mode: fill | fit | center | tile | stretch" >&2; exit 2 ;; esac
+  save "$file" "$mode"
+  apply "$file" "$mode"
+}
+
+restore() {
+  local file mode
+  file=$(get .wallpaper.path); mode=$(get .wallpaper.mode)
+  [[ -f $file ]] || file=$(fallback)
+  [[ -n $file ]] || { [[ -n ${WAYLAND_DISPLAY:-} ]] && exec swaybg -c "$BG"; exit 0; }
+  apply "$file" "${mode:-fill}"
+}
+
+case ${1:-restore} in
+  restore) restore ;;
+  set)     [[ -n ${2:-} ]] || { sed -n '4,10p' "$0"; exit 2; }; set_wall "$2" "${3:-$(get .wallpaper.mode)}" ;;
+  mode)    set_wall "$(get .wallpaper.path)" "${2:?mode}" ;;
+  next)    step 1 ;;
+  prev)    step -1 ;;
+  random)  step random ;;
+  list)    list ;;
+  current) get .wallpaper.path ;;
+  -h|--help) sed -n '2,14p' "$0" ;;
+  *) echo "unknown: $1 (try --help)" >&2; exit 2 ;;
+esac

@@ -42,7 +42,7 @@ tooltip label { color: @fg; }
 #window { color: @fg; padding: 0 14px; }
 #clock.hud { color: @fg; font-size: 15px; font-weight: 700; letter-spacing: 4px; }
 
-#battery, #temperature, #custom-power, #custom-wifi, #custom-learn {
+#battery, #temperature, #custom-power, #custom-wifi {
   padding: 0 10px; color: @dim; border-left: 1px solid @line;
 }
 #custom-wifi.ok      { color: @signal; }
@@ -79,4 +79,9 @@ window#waybar.dock { border-right: 1px solid @line; background: alpha(@void, 0.9
 #taskbar button.minimized { border-left: 2px dashed @dim; }
 #taskbar button:hover { border-color: @fg; }
 
-#tray { margin-bottom: 12px; }
+#tray { margin-bottom: 8px; }
+#custom-settings {
+  color: @dim; font-size: 14px; margin: 0 8px 12px 8px; min-height: 38px;
+  border: 1px solid @edge;
+}
+#custom-settings:hover { color: @fg; border-color: @fg; }

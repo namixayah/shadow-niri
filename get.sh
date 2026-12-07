@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# SHADOW//NIRI — one-line install for Arch Linux. Run as your normal user (it asks sudo when needed):
+#
+#   curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
+#
+# Options go after `bash -s --`:
+#   curl -fsSL …/get.sh | bash -s -- --boot          also theme GRUB + Plymouth + greetd login
+#   curl -fsSL …/get.sh | bash -s -- --yes           no questions (pacman --noconfirm, boot steps auto-yes)
+#   --boot=plymouth,greetd   only some boot parts      --dir PATH    clone somewhere else (default ~/shadow-niri)
+#   --branch NAME            another branch            --repo URL    another fork / mirror
+#
+# What it does: installs git, clones (or fast-forwards) the repo, then runs ./install.sh, which installs
+# the packages, links the configs, renders the wallpapers and the niri config, and enables the services.
+# Run as root from the archinstall chroot it hands over to archinstall/setup.sh instead.
+#
+# Everything is wrapped in main() and only called on the last line, so a download cut short runs nothing.
+set -euo pipefail
+
+main() {
+  local repo="https://github.com/namixayah/shadow-niri.git" branch="main" dir="${HOME}/shadow-niri"
+  local pass=() yes=0
+  while (( $# )); do
+    case $1 in
+      --repo)     repo=$2; shift ;;
+      --repo=*)   repo=${1#*=} ;;
+      --branch)   branch=$2; shift ;;
+      --branch=*) branch=${1#*=} ;;
+      --dir)      dir=$2; shift ;;
+      --dir=*)    dir=${1#*=} ;;
+      --yes|-y)   yes=1; pass+=(--yes) ;;
+      --boot|--boot=*) pass+=("$1") ;;
+      -h|--help)  sed -n '2,16p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null || echo "see the header of get.sh"; return 0 ;;
+      *) echo "unknown option: $1" >&2; return 2 ;;
+    esac
+    shift
+  done
+
+  say() { printf '\n\e[1;38;2;232;236;236m■ SHADOW//NIRI\e[0m \e[38;2;139;147;147m//\e[0m %s\n' "$*"; }
+  die() { printf '\e[38;2;255;138;61m▲ %s\e[0m\n' "$*" >&2; exit 1; }
+
+  [[ -f /etc/arch-release ]] || die "this is for Arch Linux (no /etc/arch-release found)"
+  command -v pacman >/dev/null || die "pacman not found"
+
+  # archinstall custom command / root shell in the new system: use the hook made for that
+  if [[ $EUID -eq 0 ]]; then
+    say "running as root — handing over to archinstall/setup.sh (sets it up for the first normal user)"
+    local tmp; tmp=$(mktemp)
+    curl -fsSL "${repo%.git}/raw/${branch}/archinstall/setup.sh" -o "$tmp" 2>/dev/null \
+      || curl -fsSL "https://raw.githubusercontent.com/namixayah/shadow-niri/${branch}/archinstall/setup.sh" -o "$tmp" \
+      || die "could not download archinstall/setup.sh"
+    local boot=()
+    for a in "${pass[@]}"; do [[ $a == --boot* ]] && boot+=("$a"); done
+    bash "$tmp" --repo="$repo" --branch="$branch" "${boot[@]}"
+    return
+  fi
+
+  # piped into bash, stdin is this script: give pacman / sudo / the boot questions the terminal instead
+  if [[ ! -t 0 ]]; then
+    if (exec </dev/tty) 2>/dev/null; then
+      exec </dev/tty
+    elif (( ! yes )); then
+      say "no terminal for questions — continuing as if --yes was given"
+      pass+=(--yes)
+    fi
+  fi
+
+  command -v sudo >/dev/null || die "sudo is missing: as root, pacman -S sudo and add yourself to wheel (visudo)"
+  say "checking sudo (your password may be asked once)"
+  sudo -v || die "sudo refused — is $USER in the wheel group with %wheel enabled in /etc/sudoers?"
+
+  if ! command -v git >/dev/null; then
+    say "installing git"
+    sudo pacman -S --needed --noconfirm git
+  fi
+
+  if [[ -d $dir/.git ]]; then
+    say "updating $dir ($branch)"
+    git -C "$dir" fetch --depth 1 origin "$branch"
+    if ! git -C "$dir" merge --ff-only FETCH_HEAD; then
+      die "$dir has local changes that block a fast-forward — commit or stash them, then run this again"
+    fi
+  elif [[ -e $dir ]]; then
+    die "$dir exists and isn't a git clone — move it away or pass --dir PATH"
+  else
+    say "cloning $repo ($branch) → $dir"
+    git clone --depth 1 --branch "$branch" "$repo" "$dir"
+  fi
+
+  say "installing (packages, configs, wallpapers, services)"
+  cd "$dir"
+  bash ./install.sh "${pass[@]}"
+
+  if [[ -z ${NIRI_SOCKET:-} ]]; then
+    say "ready — log out and pick niri at the login screen, or from a TTY run: niri-session"
+  else
+    say "ready — the running session was reloaded (log out and back in to pick up everything)"
+  fi
+  echo "  始 apps Mod+Space · 設定 settings Mod+Comma · 壁紙 next wallpaper Mod+Shift+W · all keys Mod+F1"
+}
+
+# one line on purpose: bash has parsed `exit` before main() points stdin at the terminal
+main "$@"; exit $?

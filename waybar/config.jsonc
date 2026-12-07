@@ -11,7 +11,8 @@
     "modules-center": ["clock#hud", "custom/date"],
     "modules-right": ["battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update"],
 
-    "custom/brand": { "format": "SHADOW//NIRI", "tooltip": false, "on-click": "fuzzel --prompt='始 ❯ '" },
+    "custom/brand": { "format": "SHADOW//NIRI", "tooltip-format": "始 START — Mod+Space · right-click: 設定 SETTINGS",
+                      "on-click": "shadow-apps", "on-click-right": "shadow-settings" },
 
     "niri/workspaces": {
       "format": "{icon}",
@@ -34,7 +35,9 @@
         "shadow-net": "▌網 NETWORK",
         "shadow-fix": "▌修理 FIX CENTER",
         "shadow-update": "▌更新 UPDATE",
-        "shadow-widgets": "▌卓 WIDGETS"
+        "shadow-widgets": "▌卓 WIDGETS",
+        "shadow\\.niri\\.Settings": "▌設定 SETTINGS",
+        "shadow\\.niri\\.Apps": "▌始 START"
       }
     },
 
@@ -99,12 +102,19 @@
     "width": 56,
     "spacing": 8,
     "modules-left": ["custom/start", "wlr/taskbar"],
-    "modules-right": ["tray"],
+    "modules-right": ["tray", "custom/settings"],
 
     "custom/start": {
       "format": "✦",
-      "tooltip-format": "始 START — Mod+Space",
-      "on-click": "fuzzel --prompt='始 ❯ '"
+      "tooltip-format": "始 START — app drawer (Mod+Space) · right-click: quick launch",
+      "on-click": "shadow-apps",
+      "on-click-right": "fuzzel --prompt='起動 ❯ '"
+    },
+    "custom/settings": {
+      "format": "設",
+      "tooltip-format": "設定 SETTINGS — Mod+Comma · right-click: next wallpaper",
+      "on-click": "shadow-settings",
+      "on-click-right": "shadow-wallpaper next"
     },
     "wlr/taskbar": {
       "format": "{icon}",
@@ -112,7 +122,10 @@
       "tooltip-format": "{title}",
       "on-click": "activate",
       "on-click-middle": "close",
-      "ignore-list": ["shadow-widgets"]
+      "ignore-list": ["shadow-widgets", "shadow.niri.Apps"],
+      "app_ids-mapping": { "shadow-net": "network-wireless", "shadow-fix": "applications-utilities",
+                           "shadow-update": "system-software-update", "shadow-tasks": "utilities-system-monitor",
+                           "yazi": "system-file-manager" }
     },
     "tray": { "icon-size": 16, "spacing": 10 }
   }

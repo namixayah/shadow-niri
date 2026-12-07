@@ -29,8 +29,10 @@ for a in "$@"; do
   esac
 done
 # also accept "--user NAME" / "--repo URL" with a space
-set -- "$@"
 while (( $# )); do
+  case $1 in
+    --user|--repo|--branch) (( $# >= 2 )) || { echo "$1 needs a value" >&2; exit 2; } ;;
+  esac
   case $1 in --user) USERNAME=$2; shift ;; --repo) REPO=$2; shift ;; --branch) BRANCH=$2; shift ;; esac
   shift
 done
@@ -50,7 +52,8 @@ pacman -S --needed --noconfirm git sudo
 
 log "fetching $REPO ($BRANCH)"
 if [[ -d $DEST/.git ]]; then
-  runuser -u "$USERNAME" -- git -C "$DEST" pull --ff-only
+  runuser -u "$USERNAME" -- git -C "$DEST" fetch --depth 1 origin "$BRANCH"
+  runuser -u "$USERNAME" -- git -C "$DEST" merge --ff-only FETCH_HEAD
 else
   runuser -u "$USERNAME" -- git clone --depth 1 --branch "$BRANCH" "$REPO" "$DEST"
 fi

@@ -3,7 +3,11 @@
 #
 #   ./install.sh                  everything, as your normal user (asks sudo for the system part)
 #   ./install.sh --system [--yes] root part only: packages, tools in /usr/local/bin, services
-#   ./install.sh --user           user part only: configs into ~/.config, wallpaper, prompt (no sudo)
+#   ./install.sh --user           user part only: configs into ~/.config, wallpapers, prompt (no sudo)
+#   ./install.sh --boot           also the themed boot chain (GRUB, Plymouth, greetd) — see boot/install-boot.sh
+#
+# One line, on a fresh Arch install, as your normal user:
+#   curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 #
 # Safe inside archinstall's chroot: services are enabled without being started.
 # Existing configs are backed up, never overwritten. The boot chain is separate: ./boot/install-boot.sh
@@ -11,13 +15,15 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-DO_SYSTEM=1; DO_USER=1; YES=0
+DO_SYSTEM=1; DO_USER=1; YES=0; BOOT=()
 for a in "$@"; do
   case $a in
     --system) DO_USER=0 ;;
     --user)   DO_SYSTEM=0 ;;
     --yes|--noconfirm) YES=1 ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    --boot)   BOOT=(--grub --plymouth --greetd) ;;
+    --boot=*) IFS=, read -ra _parts <<<"${a#*=}"; for p in "${_parts[@]}"; do BOOT+=("--$p"); done ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -28,15 +34,18 @@ in_chroot() { systemd-detect-virt --chroot >/dev/null 2>&1; }
 PKGS=(
   # compositor + session
   niri xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-portal-gtk polkit-gnome
+  gnome-keyring xdg-utils
   # shell: bars, launcher, notifications + quick settings, lock, idle, wallpaper
   waybar fuzzel swaync hyprlock swayidle swaybg libnotify
+  # 始 app drawer + 設定 settings (GTK4 / Python), icons for the drawer, dock and launcher
+  python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme
   # terminal + TUI apps
   kitty zsh starship btop yazi fastfetch
-  # network (UC-Secure / eduroam), audio, power, brightness
-  networkmanager iw curl pipewire pipewire-pulse wireplumber pavucontrol
-  power-profiles-daemon brightnessctl bluez-utils
+  # network (UC-Secure / eduroam), audio, power, brightness, Bluetooth
+  networkmanager network-manager-applet iw curl pipewire pipewire-pulse wireplumber libpulse pavucontrol
+  power-profiles-daemon brightnessctl bluez bluez-utils
   # helpers the Shadow tools use
-  pacman-contrib jq librsvg git
+  pacman-contrib jq librsvg git pciutils
   # fonts: mono + Japanese labels
   ttf-jetbrains-mono ttf-jetbrains-mono-nerd noto-fonts-cjk
 )
@@ -47,7 +56,7 @@ system_part() {
   local flags=(--needed); (( YES )) && flags+=(--noconfirm)
   $SUDO pacman -S "${flags[@]}" "${PKGS[@]}"
 
-  echo "■ Shadow tools into /usr/local/bin (網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
+  echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
   # on PATH for everything niri spawns, unlike ~/.local/bin
   for t in "$HERE"/bin/*; do $SUDO ln -sfn "$t" "/usr/local/bin/$(basename "$t")"; done
@@ -80,7 +89,6 @@ user_part() {
   local CFG="${XDG_CONFIG_HOME:-$HOME/.config}" SHARE="$HOME/.local/share/shadow-niri"
 
   echo "■ linking configs for $USER"
-  link niri/config.kdl      "$CFG/niri/config.kdl"
   link waybar/config.jsonc  "$CFG/waybar/config.jsonc"
   link waybar/style.css     "$CFG/waybar/style.css"
   link fuzzel/fuzzel.ini    "$CFG/fuzzel/fuzzel.ini"
@@ -89,27 +97,72 @@ user_part() {
   link kitty/kitty.conf     "$CFG/kitty/kitty.conf"
   link hypr/hyprlock.conf   "$CFG/hypr/hyprlock.conf"
   link starship.toml        "$CFG/starship.toml"
+  for d in "$HERE"/applications/*.desktop; do
+    link "applications/$(basename "$d")" "$HOME/.local/share/applications/$(basename "$d")"
+  done
 
-  echo "■ rendering wallpaper"
-  mkdir -p "$SHARE"
-  rsvg-convert -w 2560 -h 1600 -o "$SHARE/wallpaper.png" "$HERE/art/wallpaper.svg"
+  echo "■ rendering wallpapers → $SHARE/wallpapers (add your own in ~/Pictures/Wallpapers)"
+  mkdir -p "$SHARE/wallpapers" "$HOME/Pictures/Wallpapers" "$CFG/shadow-niri"
+  for svg in "$HERE"/art/wallpapers/*.svg; do
+    rsvg-convert -w 2560 -h 1600 -o "$SHARE/wallpapers/$(basename "$svg" .svg).png" "$svg"
+  done
+  rm -f "$SHARE/wallpaper.png"     # pre-settings location
+  # first install: start on the contour wallpaper; afterwards keep whatever was picked in 設定 SETTINGS
+  if [[ -z $("$HERE/bin/shadow-wallpaper" current 2>/dev/null) || ! -f $("$HERE/bin/shadow-wallpaper" current) ]]; then
+    WAYLAND_DISPLAY="${NIRI_SOCKET:+${WAYLAND_DISPLAY:-}}" "$HERE/bin/shadow-wallpaper" set "$SHARE/wallpapers/shadow-contour.png" fill
+  else
+    WAYLAND_DISPLAY="${NIRI_SOCKET:+${WAYLAND_DISPLAY:-}}" "$HERE/bin/shadow-wallpaper" restore
+  fi
+
+  echo "■ niri config (rendered from niri/config.kdl + your 設定 SETTINGS)"
+  "$HERE/bin/shadow-settings" --apply || echo "  ▲ niri config not written — see above"
+
+  echo "■ dark GTK + Papirus icons"
+  if command -v gsettings >/dev/null; then
+    gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark 2>/dev/null || true
+  fi
+  for v in 3.0 4.0; do       # fallback when there is no session bus yet (archinstall chroot)
+    f="$CFG/gtk-$v/settings.ini"
+    [[ -e $f ]] && continue
+    mkdir -p "$(dirname "$f")"
+    printf '[Settings]\ngtk-application-prefer-dark-theme=1\ngtk-icon-theme-name=Papirus-Dark\n' > "$f"
+  done
 
   grep -q 'starship init zsh' "$HOME/.zshrc" 2>/dev/null || echo 'eval "$(starship init zsh)"' >> "$HOME/.zshrc"
   mkdir -p "$HOME/Pictures/Screenshots"
   id -nG "$USER" | grep -qw wheel || echo "  ▲ $USER isn't in wheel: sudo usermod -aG wheel $USER (needed for sudo/polkit prompts)"
 
-  echo "■ validating niri config"
-  niri validate -c "$CFG/niri/config.kdl" || echo "  ▲ niri validate reported a problem — see above"
+  # live session: pick up the new bars / notifications / idle times without logging out
+  if [[ -n ${NIRI_SOCKET:-} ]]; then
+    echo "■ reloading the running session"
+    pkill -x waybar 2>/dev/null; (setsid -f waybar >/dev/null 2>&1 &)
+    swaync-client -R -rs >/dev/null 2>&1 || true
+    (setsid -f "$HERE/bin/shadow-idle" >/dev/null 2>&1 &)
+  fi
 }
 
+boot_part() {
+  echo "■ boot chain: ${BOOT[*]}"
+  local y=(); (( YES )) && y=(--yes)
+  bash "$HERE/boot/install-boot.sh" "${y[@]}" "${BOOT[@]}"
+}
+
+if (( DO_SYSTEM )) && (( DO_USER )) && [[ $EUID -eq 0 ]]; then
+  echo "run ./install.sh as your normal user (it asks sudo for the system part)," >&2
+  echo "or split it: sudo ./install.sh --system, then ./install.sh --user" >&2
+  exit 1
+fi
 (( DO_SYSTEM )) && system_part
 (( DO_USER )) && user_part
+(( ${#BOOT[@]} )) && boot_part
 
 cat <<'EOF'
 ■ DONE
   Start from a TTY:    niri-session      (or pick "Niri" in your display manager)
   Campus Wi-Fi:        shadow-wifi campus ucalgary     /  shadow-wifi campus eduroam
   Boot chain (opt-in): ./boot/install-boot.sh --dry-run   then without --dry-run
-  Keys: Mod+Return term · Mod+Space start · Mod+A quick · Mod+W widgets · Mod+N net
+  Keys: Mod+Return term · Mod+Space 始 apps · Mod+D quick launch · Mod+Comma 設定 settings
+        Mod+Shift+W next wallpaper · Mod+A quick · Mod+W widgets · Mod+N net
         Mod+Shift+H fix · Mod+U update · Mod+H/L columns · Mod+O overview · Mod+F1 all keys
 EOF

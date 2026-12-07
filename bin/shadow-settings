@@ -1,0 +1,1308 @@
+#!/usr/bin/env python3
+"""shadow-settings — 設定 SETTINGS for SHADOW//NIRI (Mod+Comma).
+
+    shadow-settings                 open the settings app
+    shadow-settings --page NAME     open on a page: wallpaper appearance display input sound
+                                    network bluetooth power system
+    shadow-settings --apply         render ~/.config/niri/config.kdl from the template and
+                                    ~/.config/shadow-niri/settings.json (no window, no display needed)
+    shadow-settings --get KEY       print one setting (dotted path, e.g. idle.lock)
+
+Everything you change is saved in ~/.config/shadow-niri/settings.json. Compositor settings are
+written into ~/.config/niri/config.kdl, rendered from the repo's niri/config.kdl template (lines
+marked `// @key`); niri reloads it by itself. A render that `niri validate` rejects is never written.
+"""
+import copy
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+# ------------------------------------------------------------------ paths
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(HERE)
+TEMPLATE = os.path.join(REPO, "niri", "config.kdl")
+HOME = os.path.expanduser("~")
+CFG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+SHARE = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
+CACHE = os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache")
+SETTINGS = os.path.join(CFG, "shadow-niri", "settings.json")
+EXTRA = os.path.join(CFG, "shadow-niri", "niri-extra.kdl")
+NIRI_OUT = os.path.join(CFG, "niri", "config.kdl")
+WALL_DIRS = [os.path.join(SHARE, "shadow-niri", "wallpapers"),
+             os.path.join(HOME, "Pictures", "Wallpapers"),
+             os.path.join(HOME, "Pictures", "wallpapers")]
+USER_WALLS = WALL_DIRS[1]
+THUMBS = os.path.join(CACHE, "shadow-niri", "thumbs")
+RENDER_MARK = "// rendered by shadow-settings"
+
+DEFAULTS = {
+    "keyboard": {"layout": "us", "variant": "", "options": "", "repeat_delay": 250, "repeat_rate": 40},
+    "touchpad": {"tap": True, "natural_scroll": True},
+    "focus_follows_mouse": True,
+    "appearance": {"accent": "#5CFFE0", "gaps": 18, "ring_width": 1, "inactive_opacity": 0.82},
+    "idle": {"lock": 600, "screen_off": 900, "suspend": 0},
+    "outputs": {},
+    "wallpaper": {"path": "", "mode": "fill"},
+}
+
+ACCENTS = [("SIGNAL", "#5CFFE0"), ("GOLD", "#D4AA5A"), ("ALERT", "#FF8A3D"), ("WHITE", "#E8ECEC"),
+           ("VIOLET", "#B69CFF"), ("ROSE", "#FF6B9A"), ("LIME", "#B8F15A"), ("ICE", "#7AB8FF")]
+
+
+# ------------------------------------------------------------------ settings + niri render (no GTK)
+def deep_merge(base, over):
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_settings():
+    try:
+        with open(SETTINGS) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    return deep_merge(DEFAULTS, data)
+
+
+def save_settings(s):
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    # merge into what is on disk: shadow-wallpaper writes the same file
+    try:
+        with open(SETTINGS) as f:
+            disk = json.load(f)
+    except (OSError, ValueError):
+        disk = {}
+    merged = deep_merge(disk, s)
+    merged["outputs"] = s.get("outputs", {})          # removals must stick
+    # the wallpaper is owned by shadow-wallpaper: what is on disk wins over a stale copy in memory
+    merged["wallpaper"] = deep_merge(s.get("wallpaper", {}), disk.get("wallpaper", {}))
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(merged, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, SETTINGS)
+
+
+def kdl_str(v):
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _num(v, lo, hi, cast=int):
+    try:
+        v = cast(v)
+    except (TypeError, ValueError):
+        v = lo
+    return max(lo, min(hi, v))
+
+
+def _color(v, fallback="#5CFFE0"):
+    return v if isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", v) else fallback
+
+
+def render_outputs(outputs):
+    blocks = []
+    for name, o in sorted((outputs or {}).items()):
+        lines = [f"output {kdl_str(name)} {{"]
+        if o.get("off"):
+            lines.append("    off")
+        if o.get("mode"):
+            lines.append(f"    mode {kdl_str(o['mode'])}")
+        if o.get("scale"):
+            lines.append(f"    scale {_num(o['scale'], 0.5, 4.0, float):g}")
+        if o.get("transform") and o["transform"] != "normal":
+            lines.append(f"    transform {kdl_str(o['transform'])}")
+        if o.get("vrr"):
+            lines.append("    variable-refresh-rate")
+        lines.append("}")
+        blocks.append("\n".join(lines))
+    return "\n".join(blocks)
+
+
+def render_niri(s):
+    with open(TEMPLATE) as f:
+        src = f.read()
+    kb, tp, ap = s["keyboard"], s["touchpad"], s["appearance"]
+
+    def xkb():
+        parts = [f"layout {kdl_str(kb.get('layout') or 'us')};"]
+        if kb.get("variant"):
+            parts.append(f"variant {kdl_str(kb['variant'])};")
+        if kb.get("options"):
+            parts.append(f"options {kdl_str(kb['options'])};")
+        return "xkb { " + " ".join(parts) + " }"
+
+    def flag(on, text):
+        return text if on else f"// {text}   (off in 設定 SETTINGS)"
+
+    gen = {
+        "keyboard": xkb,
+        "repeat_delay": lambda: f"repeat-delay {_num(kb.get('repeat_delay'), 100, 2000)}",
+        "repeat_rate": lambda: f"repeat-rate {_num(kb.get('repeat_rate'), 1, 100)}",
+        "tap": lambda: flag(tp.get("tap"), "tap"),
+        "natural_scroll": lambda: flag(tp.get("natural_scroll"), "natural-scroll"),
+        "focus_follows_mouse": lambda: flag(s.get("focus_follows_mouse"), 'focus-follows-mouse max-scroll-amount="0%"'),
+        "gaps": lambda: f"gaps {_num(ap.get('gaps'), 0, 64)}",
+        "ring_width": lambda: f"width {_num(ap.get('ring_width'), 0, 8)}",
+        "accent": lambda: f"active-color {kdl_str(_color(ap.get('accent')))}",
+        "inactive_opacity": lambda: f"opacity {_num(ap.get('inactive_opacity'), 0.3, 1.0, float):.2f}",
+    }
+    out = []
+    for line in src.splitlines():
+        m = re.match(r"^(\s*)(.*?)\s*// @(\w+)\s*$", line)
+        if m and m.group(3) == "outputs":
+            block = render_outputs(s.get("outputs"))
+            out.append(block if block else "// (no monitor overrides — 設定 SETTINGS → DISPLAY)")
+            continue
+        if m and m.group(3) in gen:
+            out.append(m.group(1) + gen[m.group(3)]())
+            continue
+        out.append(line)
+    text = "\n".join(out) + "\n"
+    header = (f"{RENDER_MARK} from {TEMPLATE}\n"
+              "// Change things in 設定 SETTINGS (Mod+Comma) or in the template; edits here are overwritten.\n")
+    text = header + text
+    if os.path.isfile(EXTRA):
+        with open(EXTRA) as f:
+            text += "\n// ---- ~/.config/shadow-niri/niri-extra.kdl\n" + f.read() + "\n"
+    return text
+
+
+def apply_niri(s=None):
+    """Render + validate + write. Returns (ok, message)."""
+    s = s or load_settings()
+    try:
+        text = render_niri(s)
+    except OSError as e:
+        return False, f"template missing: {e}"
+    os.makedirs(os.path.dirname(NIRI_OUT), exist_ok=True)
+    tmp = NIRI_OUT + ".shadow-new"
+    with open(tmp, "w") as f:
+        f.write(text)
+    if shutil.which("niri"):
+        r = subprocess.run(["niri", "validate", "-c", tmp], capture_output=True, text=True)
+        if r.returncode != 0:
+            os.unlink(tmp)
+            return False, "niri rejected the new config — nothing written:\n" + (r.stderr or r.stdout).strip()[-800:]
+    # keep a hand-written config once (a symlink from older installs is simply replaced)
+    if os.path.isfile(NIRI_OUT) and not os.path.islink(NIRI_OUT):
+        with open(NIRI_OUT) as f:
+            first = f.readline()
+        if not first.startswith(RENDER_MARK):
+            shutil.copy2(NIRI_OUT, NIRI_OUT + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
+    if os.path.islink(NIRI_OUT):
+        os.unlink(NIRI_OUT)
+    os.replace(tmp, NIRI_OUT)
+    return True, "niri config updated"
+
+
+def cli():
+    a = sys.argv[1:]
+    if not a or a[0] in ("--page",) or a[0].startswith("--page="):
+        return False
+    if a[0] in ("-h", "--help"):
+        print(__doc__.strip())
+    elif a[0] == "--apply":
+        ok, msg = apply_niri()
+        print(("■ " if ok else "▲ ") + msg)
+        sys.exit(0 if ok else 1)
+    elif a[0] == "--get" and len(a) > 1:
+        v = load_settings()
+        for k in a[1].split("."):
+            v = v.get(k, "") if isinstance(v, dict) else ""
+        print(json.dumps(v) if isinstance(v, (dict, list)) else v)
+    else:
+        print(f"unknown option {a[0]} — see --help", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(0)
+
+
+cli()
+
+# ------------------------------------------------------------------ GTK app
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
+
+CSS = """
+window.shadow, window.shadow.background { background: #050607; color: #E8ECEC; }
+.shadow * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; }
+.shadow label { letter-spacing: 1px; }
+.sidebar { background: #0A0C0D; border-right: 1px solid #2A2F30; }
+.sidebar row { padding: 10px 16px; color: #8B9393; border-left: 2px solid transparent; background: transparent; }
+.sidebar row:hover { color: #E8ECEC; background: alpha(#E8ECEC, 0.04); }
+.sidebar row:selected { color: #050607; background: #E8ECEC; border-left: 2px solid @accent; }
+.sidebar row:selected label { color: #050607; }
+.brand { font-weight: 800; font-size: 15px; letter-spacing: 4px; padding: 18px 16px 4px 16px; color: #E8ECEC; }
+.brand-sub { color: #8B9393; font-size: 10px; letter-spacing: 3px; padding: 0 16px 14px 16px; }
+.page-title { font-size: 20px; font-weight: 800; letter-spacing: 4px; color: #E8ECEC; }
+.page-sub { color: #8B9393; font-size: 11px; letter-spacing: 2px; }
+.section { color: #8B9393; font-size: 10px; letter-spacing: 3px; margin-top: 18px; margin-bottom: 6px;
+           border-bottom: 1px solid #2A2F30; padding-bottom: 4px; }
+.card { border: 1px solid #2A2F30; background: #0A0C0D; padding: 4px 14px; }
+.setrow { padding: 9px 0; border-bottom: 1px solid #14181A; }
+.setrow:last-child { border-bottom: none; }
+.dim { color: #8B9393; font-size: 11px; }
+.ok { color: @accent; } .warn { color: #D4AA5A; } .bad { color: #FF8A3D; }
+.mono-big { font-size: 13px; color: #E8ECEC; }
+button { background: transparent; background-image: none; border: 1px solid #3A4142; border-radius: 0;
+         color: #E8ECEC; padding: 6px 12px; box-shadow: none; text-shadow: none; min-height: 0; }
+button:hover { border-color: #E8ECEC; background: alpha(#E8ECEC, 0.06); }
+button:active, button:checked { background: #E8ECEC; color: #050607; }
+button:checked label, button:active label { color: #050607; }
+button.accent-btn { border-color: @accent; color: @accent; }
+button.accent-btn:hover { background: alpha(@accent, 0.12); }
+button.swatch { min-width: 34px; min-height: 34px; padding: 0; }
+button.swatch.on { border: 2px solid #E8ECEC; }
+entry, spinbutton, dropdown > button, searchentry { background: #050607; color: #E8ECEC; border: 1px solid #3A4142;
+         border-radius: 0; box-shadow: none; min-height: 30px; }
+entry:focus-within, spinbutton:focus-within { border-color: @accent; }
+spinbutton button { border: none; border-left: 1px solid #2A2F30; }
+popover > contents { background: #0A0C0D; border: 1px solid #3A4142; border-radius: 0; color: #E8ECEC; }
+popover modelbutton:hover, popover row:hover { background: alpha(#E8ECEC, 0.08); }
+switch { background: #14181A; border: 1px solid #3A4142; border-radius: 0; min-width: 46px; min-height: 22px; padding: 2px; }
+switch image { color: transparent; }
+switch:checked { background: @accent; }
+switch slider { background: #8B9393; border-radius: 0; min-width: 20px; min-height: 20px; box-shadow: none; border: none; }
+switch:checked slider { background: #050607; }
+scale trough { background: #2A2F30; min-height: 2px; border-radius: 0; }
+scale highlight { background: @accent; border-radius: 0; }
+scale slider { background: #E8ECEC; border-radius: 0; min-width: 12px; min-height: 12px; margin: -6px; box-shadow: none; }
+flowboxchild { padding: 0; border: 1px solid #2A2F30; background: #0A0C0D; }
+flowboxchild:hover { border-color: #8B9393; }
+flowboxchild:selected, flowboxchild.current { border: 1px solid @accent; background: alpha(@accent, 0.08); }
+.thumb-label { color: #8B9393; font-size: 10px; padding: 4px 6px; }
+.preview { border: 1px solid #3A4142; }
+.toast { background: #E8ECEC; color: #050607; padding: 8px 16px; font-weight: 700; }
+.toast.bad { background: #FF8A3D; }
+.netrow { padding: 6px 0; border-bottom: 1px solid #14181A; }
+scrollbar slider { background: #3A4142; border-radius: 0; min-width: 4px; }
+"""
+
+
+def sh(cmd, timeout=6):
+    """Run a command, return stdout ('' on any failure)."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                           shell=isinstance(cmd, str))
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def run_ok(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stderr or r.stdout).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+
+
+def spawn(cmd):
+    try:
+        subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         shell=isinstance(cmd, str))
+    except OSError:
+        pass
+
+
+def term(app_class, *cmd):
+    spawn(["kitty", "--class", app_class, "-e", *cmd])
+
+
+def bg(work, done=None):
+    """Run work() in a thread, then done(result) on the GTK main loop."""
+    def runner():
+        try:
+            res = work()
+        except Exception as e:  # noqa: BLE001 — shown to the user, never fatal
+            res = e
+        if done:
+            GLib.idle_add(lambda: (done(res), False)[1])
+    threading.Thread(target=runner, daemon=True).start()
+
+
+def label(text, *classes, xalign=0.0, wrap=False, selectable=False):
+    lb = Gtk.Label(label=text, xalign=xalign)
+    lb.set_wrap(wrap)
+    lb.set_selectable(selectable)
+    for c in classes:
+        lb.add_css_class(c)
+    return lb
+
+
+def button(text, cb=None, *classes):
+    b = Gtk.Button(label=text)
+    for c in classes:
+        b.add_css_class(c)
+    if cb:
+        b.connect("clicked", lambda *_: cb())
+    return b
+
+
+def hbox(*kids, spacing=8):
+    b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
+    for k in kids:
+        b.append(k)
+    return b
+
+
+def vbox(*kids, spacing=0):
+    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+    for k in kids:
+        b.append(k)
+    return b
+
+
+def setrow(title, widget, sub=None):
+    left = vbox(label(title, "mono-big"))
+    if sub:
+        left.append(label(sub, "dim", wrap=True))
+    left.set_hexpand(True)
+    left.set_valign(Gtk.Align.CENTER)
+    widget.set_valign(Gtk.Align.CENTER)
+    r = hbox(left, widget, spacing=16)
+    r.add_css_class("setrow")
+    return r
+
+
+def card(*rows):
+    c = vbox(*rows)
+    c.add_css_class("card")
+    return c
+
+
+def section(text):
+    return label(text, "section")
+
+
+def switch(active, cb):
+    sw = Gtk.Switch(active=bool(active))
+    sw.connect("notify::active", lambda w, _p: cb(w.get_active()))
+    return sw
+
+
+def spin(value, lo, hi, step, cb, digits=0):
+    sp = Gtk.SpinButton.new_with_range(lo, hi, step)
+    sp.set_digits(digits)
+    sp.set_value(value)
+    sp.connect("value-changed", lambda w: cb(w.get_value()))
+    return sp
+
+
+def dropdown(options, current, cb):
+    """options: list of (value, text)."""
+    dd = Gtk.DropDown.new_from_strings([t for _, t in options])
+    vals = [v for v, _ in options]
+    if current in vals:
+        dd.set_selected(vals.index(current))
+    dd.connect("notify::selected", lambda w, _p: cb(vals[w.get_selected()]) if w.get_selected() < len(vals) else None)
+    return dd
+
+
+DURATIONS = [(0, "NEVER"), (60, "1 MIN"), (120, "2 MIN"), (300, "5 MIN"), (600, "10 MIN"), (900, "15 MIN"),
+             (1800, "30 MIN"), (3600, "1 HOUR")]
+
+
+class Settings(Gtk.ApplicationWindow):
+    PAGES = [("wallpaper", "壁紙", "WALLPAPER"), ("appearance", "外観", "APPEARANCE"), ("display", "表示", "DISPLAY"),
+             ("input", "入力", "INPUT"), ("sound", "音", "SOUND"), ("network", "網", "NETWORK"),
+             ("bluetooth", "藍", "BLUETOOTH"), ("power", "電", "POWER"), ("system", "系", "SYSTEM")]
+
+    def __init__(self, app):
+        super().__init__(application=app, title="設定 SETTINGS — SHADOW//NIRI")
+        self.add_css_class("shadow")
+        self.set_default_size(1080, 720)
+        self.s = load_settings()
+        self._apply_id = 0
+        self._css_provider = None
+        self.update_accent_css()
+
+        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        side = vbox(label("設定 SETTINGS", "brand"), label("SHADOW//NIRI", "brand-sub"))
+        side.add_css_class("sidebar")
+        side.set_size_request(220, -1)
+        self.nav = Gtk.ListBox()
+        self.nav.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.nav.add_css_class("sidebar")
+        for key, kanji, name in self.PAGES:
+            row = Gtk.ListBoxRow()
+            row.set_child(label(f"{kanji}  {name}"))
+            row.key = key
+            self.nav.append(row)
+        self.nav.connect("row-selected", self.on_nav)
+        side.append(self.nav)
+        spacer = Gtk.Box(vexpand=True)
+        side.append(spacer)
+        side.append(label("ESC CLOSE · CTRL+Q QUIT", "brand-sub"))
+        root.append(side)
+
+        right = Gtk.Overlay()
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+        self.stack.set_hexpand(True)
+        right.set_child(self.stack)
+        self.toast = label("", "toast", xalign=0.5)
+        self.toast.set_halign(Gtk.Align.CENTER)
+        self.toast.set_valign(Gtk.Align.END)
+        self.toast.set_margin_bottom(18)
+        self.toast.set_visible(False)
+        right.add_overlay(self.toast)
+        root.append(right)
+        self.set_child(root)
+        self.built = {}
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+
+    # ---- plumbing
+    def update_accent_css(self):
+        accent = _color(self.s["appearance"].get("accent"))
+        prov = Gtk.CssProvider()
+        css = f"@define-color accent {accent};\n" + CSS
+        try:
+            prov.load_from_string(css)                      # GTK >= 4.12
+        except AttributeError:
+            prov.load_from_data(css.encode())
+        disp = Gdk.Display.get_default()
+        if self._css_provider:
+            Gtk.StyleContext.remove_provider_for_display(disp, self._css_provider)
+        Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._css_provider = prov
+
+    def on_key(self, _c, keyval, _code, state):
+        if keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        if keyval in (Gdk.KEY_q, Gdk.KEY_w) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.close()
+            return True
+        return False
+
+    def notify(self, text, bad=False):
+        self.toast.set_label(text.splitlines()[0][:140] if text else "")
+        if bad:
+            self.toast.add_css_class("bad")
+        else:
+            self.toast.remove_css_class("bad")
+        self.toast.set_visible(True)
+        if getattr(self, "_toast_id", 0):
+            GLib.source_remove(self._toast_id)
+        self._toast_id = GLib.timeout_add(2600 if not bad else 6000, self._hide_toast)
+
+    def _hide_toast(self):
+        self.toast.set_visible(False)
+        self._toast_id = 0
+        return False
+
+    def save(self, niri=False):
+        save_settings(self.s)
+        if niri:
+            if self._apply_id:
+                GLib.source_remove(self._apply_id)
+            self._apply_id = GLib.timeout_add(450, self._apply_now)
+
+    def _apply_now(self):
+        self._apply_id = 0
+        ok, msg = apply_niri(self.s)
+        self.notify(("■ " if ok else "▲ ") + msg, bad=not ok)
+        if not ok:
+            print(msg, file=sys.stderr)
+        return False
+
+    def show_page(self, key):
+        for i, (k, _, _) in enumerate(self.PAGES):
+            if k == key:
+                self.nav.select_row(self.nav.get_row_at_index(i))
+                return
+        self.nav.select_row(self.nav.get_row_at_index(0))
+
+    def on_nav(self, _lb, row):
+        if not row:
+            return
+        key = row.key
+        if key not in self.built:
+            kanji, name = next((k, n) for kk, k, n in self.PAGES if kk == key)
+            body = getattr(self, "page_" + key)()
+            head = vbox(label(f"{kanji} {name}", "page-title"), spacing=2)
+            page = vbox(head, body, spacing=6)
+            page.set_margin_top(26)
+            page.set_margin_bottom(40)
+            page.set_margin_start(32)
+            page.set_margin_end(32)
+            sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            sc.set_child(page)
+            self.stack.add_named(sc, key)
+            self.built[key] = page
+        self.stack.set_visible_child_name(key)
+
+    # ================================================================ 壁紙 WALLPAPER
+    def page_wallpaper(self):
+        w = self.s["wallpaper"]
+        self.wall_preview = Gtk.Picture()
+        self.wall_preview.set_content_fit(Gtk.ContentFit.COVER)
+        self.wall_preview.set_size_request(480, 270)
+        self.wall_preview.add_css_class("preview")
+        self.wall_name = label("", "mono-big", wrap=True)
+        modes = [("fill", "FILL"), ("fit", "FIT"), ("center", "CENTER"), ("tile", "TILE"), ("stretch", "STRETCH")]
+        mode_dd = dropdown(modes, w.get("mode", "fill"), self.set_wall_mode)
+        info = vbox(label("CURRENT", "dim"), self.wall_name, spacing=4)
+        info.append(setrow("SCALING", mode_dd))
+        info.append(hbox(button("RANDOM", lambda: self.wall_cmd("random")),
+                         button("◀ PREV", lambda: self.wall_cmd("prev")),
+                         button("NEXT ▶", lambda: self.wall_cmd("next"))))
+        info.append(hbox(button("ADD IMAGES…", self.add_walls, "accent-btn"),
+                         button("OPEN FOLDER", self.open_wall_folder),
+                         button("RESCAN", self.load_walls)))
+        info.append(label("Mod+Shift+W cycles wallpapers. Your own go in ~/Pictures/Wallpapers.", "dim", wrap=True))
+        info.set_hexpand(True)
+        top = hbox(self.wall_preview, info, spacing=22)
+        top.set_margin_top(14)
+
+        self.wall_flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                                     column_spacing=10, row_spacing=10, max_children_per_line=6, min_children_per_line=3)
+        self.wall_flow.connect("child-activated", lambda _f, ch: self.set_wall(ch.path))
+        self.load_walls()
+        self.refresh_wall_preview()
+        return vbox(top, section("LIBRARY"), self.wall_flow, spacing=4)
+
+    def wall_files(self):
+        files, seen = [], set()
+        for d in WALL_DIRS:
+            if not os.path.isdir(d):
+                continue
+            for root, _dirs, names in os.walk(d, followlinks=True):
+                if root.count(os.sep) - d.count(os.sep) > 1:
+                    continue
+                for n in sorted(names):
+                    p = os.path.realpath(os.path.join(root, n))
+                    if n.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")) and p not in seen:
+                        seen.add(p)
+                        files.append(p)
+        return files
+
+    def load_walls(self):
+        child = self.wall_flow.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self.wall_flow.remove(child)
+            child = nxt
+        files = self.wall_files()
+        if not files:
+            self.wall_flow.append(label("No wallpapers yet — ADD IMAGES… or put files in ~/Pictures/Wallpapers", "dim"))
+            return
+        cur = os.path.realpath(self.s["wallpaper"].get("path") or "")
+        for p in files:
+            pic = Gtk.Picture()
+            pic.set_content_fit(Gtk.ContentFit.COVER)
+            pic.set_size_request(200, 112)
+            box = vbox(pic, label(os.path.basename(p), "thumb-label"))
+            ch = Gtk.FlowBoxChild()
+            ch.set_child(box)
+            ch.path = p
+            ch.set_tooltip_text(p.replace(HOME, "~", 1))
+            if p == cur:
+                ch.add_css_class("current")
+            self.wall_flow.append(ch)
+            bg(lambda p=p: self.thumb(p), lambda res, pic=pic: self._set_pic(pic, res))
+
+    @staticmethod
+    def thumb(path):
+        os.makedirs(THUMBS, exist_ok=True)
+        st = os.stat(path)
+        key = re.sub(r"[^A-Za-z0-9]", "_", path)[-120:] + f"_{int(st.st_mtime)}.png"
+        tp = os.path.join(THUMBS, key)
+        if not os.path.exists(tp):
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 400, 225, True)
+            pb.savev(tp, "png", [], [])
+        return tp
+
+    @staticmethod
+    def _set_pic(pic, res):
+        if isinstance(res, str):
+            pic.set_filename(res)
+
+    def refresh_wall_preview(self):
+        p = self.s["wallpaper"].get("path") or ""
+        if p and os.path.isfile(p):
+            self.wall_name.set_label(os.path.basename(p) + "\n" + os.path.dirname(p).replace(HOME, "~", 1))
+            bg(lambda: self.thumb(p), lambda res: self._set_pic(self.wall_preview, res))
+        else:
+            self.wall_name.set_label("none set — pick one below")
+        cur = os.path.realpath(p) if p else ""
+        ch = self.wall_flow.get_first_child()
+        while ch:
+            if getattr(ch, "path", None) == cur:
+                ch.add_css_class("current")
+            else:
+                ch.remove_css_class("current")
+            ch = ch.get_next_sibling()
+
+    def _wall_result(self, res):
+        ok, msg = res if isinstance(res, tuple) else (False, str(res))
+        fresh = load_settings()
+        self.s["wallpaper"] = fresh["wallpaper"]
+        self.refresh_wall_preview()
+        self.notify("■ wallpaper applied" if ok else "▲ " + msg, bad=not ok)
+
+    def set_wall(self, path):
+        mode = self.s["wallpaper"].get("mode", "fill")
+        bg(lambda: run_ok(["shadow-wallpaper", "set", path, mode]), self._wall_result)
+
+    def wall_cmd(self, cmd):
+        bg(lambda: run_ok(["shadow-wallpaper", cmd]), self._wall_result)
+
+    def set_wall_mode(self, mode):
+        self.s["wallpaper"]["mode"] = mode
+        if self.s["wallpaper"].get("path"):
+            bg(lambda: run_ok(["shadow-wallpaper", "mode", mode]), self._wall_result)
+        else:
+            self.save()
+
+    def add_walls(self):
+        dlg = Gtk.FileDialog(title="ADD WALLPAPERS")
+        flt = Gtk.FileFilter()
+        flt.set_name("Images")
+        for m in ("image/png", "image/jpeg", "image/webp", "image/bmp", "image/gif"):
+            flt.add_mime_type(m)
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        dlg.set_filters(store)
+
+        def done(d, res):
+            try:
+                files = d.open_multiple_finish(res)
+            except GLib.Error:
+                return
+            os.makedirs(USER_WALLS, exist_ok=True)
+            last = None
+            for i in range(files.get_n_items()):
+                src = files.get_item(i).get_path()
+                if not src:
+                    continue
+                dst = os.path.join(USER_WALLS, os.path.basename(src))
+                if os.path.realpath(src) != os.path.realpath(dst):
+                    shutil.copy2(src, dst)
+                last = dst
+            self.load_walls()
+            if last:
+                self.set_wall(os.path.realpath(last))
+        dlg.open_multiple(self, None, done)
+
+    def open_wall_folder(self):
+        os.makedirs(USER_WALLS, exist_ok=True)
+        if shutil.which("xdg-open") and sh(["xdg-mime", "query", "default", "inode/directory"]):
+            spawn(["xdg-open", USER_WALLS])
+        else:
+            spawn(["kitty", "--class", "yazi", "-e", "yazi", USER_WALLS])
+
+    # ================================================================ 外観 APPEARANCE
+    def page_appearance(self):
+        ap = self.s["appearance"]
+        sw_box = hbox(spacing=6)
+        self.swatches = []
+        for name, col in ACCENTS:
+            b = Gtk.Button()
+            b.add_css_class("swatch")
+            b.set_tooltip_text(f"{name} {col}")
+            prov = Gtk.CssProvider()
+            css = f"button {{ background: {col}; }}"
+            try:
+                prov.load_from_string(css)
+            except AttributeError:
+                prov.load_from_data(css.encode())
+            b.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+            b.col = col
+            b.connect("clicked", lambda w: self.set_accent(w.col))
+            self.swatches.append(b)
+            sw_box.append(b)
+        self.accent_entry = Gtk.Entry(text=ap.get("accent", "#5CFFE0"), max_length=9, width_chars=9)
+        self.accent_entry.connect("activate", lambda e: self.set_accent(e.get_text().strip()))
+        self.mark_swatch()
+
+        def setap(k, v, cast=int):
+            self.s["appearance"][k] = cast(v)
+            self.save(niri=True)
+
+        dark = sh(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"]) != "'prefer-light'"
+        return vbox(
+            section("ACCENT"),
+            card(setrow("FOCUS RING", sw_box, "the 1px ring around the focused window"),
+                 setrow("CUSTOM", self.accent_entry, "#RRGGBB, ↵ to apply")),
+            section("WINDOWS"),
+            card(setrow("GAPS", spin(ap.get("gaps", 18), 0, 64, 2, lambda v: setap("gaps", v)), "space between windows (px)"),
+                 setrow("RING WIDTH", spin(ap.get("ring_width", 1), 0, 8, 1, lambda v: setap("ring_width", v)), "0 hides it"),
+                 setrow("INACTIVE OPACITY", self.opacity_scale(ap), "unfocused windows fade to this")),
+            section("APPS"),
+            card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
+                 setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the HUD and dock"),
+                 setrow("NOTIFICATIONS", button("RELOAD SWAYNC", lambda: spawn(["swaync-client", "-R", "-rs"])),
+                        "re-read swaync config + style")),
+            spacing=4)
+
+    def opacity_scale(self, ap):
+        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.3, 1.0, 0.02)
+        sc.set_value(float(ap.get("inactive_opacity", 0.82)))
+        sc.set_size_request(220, -1)
+        sc.set_draw_value(True)
+        sc.set_digits(2)
+
+        def changed(w):
+            self.s["appearance"]["inactive_opacity"] = round(w.get_value(), 2)
+            self.save(niri=True)
+        sc.connect("value-changed", changed)
+        return sc
+
+    def mark_swatch(self):
+        cur = self.s["appearance"].get("accent", "").upper()
+        for b in self.swatches:
+            (b.add_css_class if b.col.upper() == cur else b.remove_css_class)("on")
+
+    def set_accent(self, col):
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", col or ""):
+            self.notify("▲ colour must look like #5CFFE0", bad=True)
+            return
+        self.s["appearance"]["accent"] = col.upper()
+        self.accent_entry.set_text(col.upper())
+        self.mark_swatch()
+        self.update_accent_css()
+        self.save(niri=True)
+
+    def set_dark(self, on):
+        bg(lambda: run_ok(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
+                           "prefer-dark" if on else "default"]),
+           lambda r: self.notify("■ colour scheme set" if r[0] else "▲ " + r[1], bad=not r[0]))
+
+    def reload_waybar(self):
+        sh("pkill -x waybar")
+        GLib.timeout_add(400, lambda: (spawn(["waybar"]), False)[1])
+        self.notify("■ waybar restarted")
+
+    # ================================================================ 表示 DISPLAY
+    def page_display(self):
+        self.disp_box = vbox(spacing=4)
+        self.disp_box.append(label("reading outputs…", "dim"))
+        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
+        return vbox(label("Changes are written to the niri config and applied at once.", "dim", wrap=True),
+                    self.disp_box, spacing=4)
+
+    def fill_display(self, raw):
+        while (c := self.disp_box.get_first_child()):
+            self.disp_box.remove(c)
+        try:
+            outs = json.loads(raw) if isinstance(raw, str) and raw else {}
+        except ValueError:
+            outs = {}
+        if not outs:
+            self.disp_box.append(label("niri isn't answering (not in a niri session?) — saved overrides:", "dim"))
+            for name in self.s["outputs"]:
+                self.disp_box.append(self.output_card(name, {}))
+            return
+        for name, o in sorted(outs.items()):
+            self.disp_box.append(self.output_card(name, o))
+
+    def output_card(self, name, o):
+        saved = self.s["outputs"].setdefault(name, {})
+        modes, cur_mode = [("", "AUTO (preferred)")], saved.get("mode", "")
+        seen = set()
+        for m in o.get("modes") or []:
+            v = f"{m['width']}x{m['height']}@{m['refresh_rate'] / 1000:.3f}"
+            if v in seen:
+                continue
+            seen.add(v)
+            t = f"{m['width']}×{m['height']} @ {m['refresh_rate'] / 1000:.2f} Hz" + ("  ★" if m.get("is_preferred") else "")
+            modes.append((v, t))
+        logical = o.get("logical") or {}
+        scale = float(saved.get("scale") or logical.get("scale") or 1.0)
+        tf_cur = saved.get("transform") or (logical.get("transform") or "normal").lower()
+        transforms = [(t, t.upper()) for t in ("normal", "90", "180", "270", "flipped", "flipped-90",
+                                                 "flipped-180", "flipped-270")]
+
+        def set_(k, v):
+            if v in ("", None):
+                saved.pop(k, None)
+            else:
+                saved[k] = v
+            self.save(niri=True)
+
+        desc = " ".join(x for x in (o.get("make"), o.get("model")) if x) or "saved override"
+        cur = ""
+        if o.get("modes") and o.get("current_mode") is not None:
+            m = o["modes"][o["current_mode"]]
+            cur = f"  ·  now {m['width']}×{m['height']} @ {m['refresh_rate'] / 1000:.2f} Hz"
+        vrr_ok = o.get("vrr_supported", False)
+        rows = [label(f"{name}", "mono-big"), label(desc + cur, "dim"),
+                setrow("MODE", dropdown(modes, cur_mode, lambda v: set_("mode", v))),
+                setrow("SCALE", spin(scale, 0.5, 4.0, 0.25, lambda v: set_("scale", round(v, 2)), digits=2),
+                       "1.0 · 1.25 · 1.5 · 2.0 for HiDPI"),
+                setrow("ROTATION", dropdown(transforms, tf_cur, lambda v: set_("transform", v)))]
+        if vrr_ok:
+            rows.append(setrow("VARIABLE REFRESH", switch(saved.get("vrr"), lambda v: set_("vrr", v or None))))
+        rows.append(setrow("FORGET", button("RESET", lambda: self.reset_output(name)), "drop the overrides for this output"))
+        c = card(*rows)
+        c.set_margin_top(10)
+        return c
+
+    def reset_output(self, name):
+        self.s["outputs"].pop(name, None)
+        self.save(niri=True)
+        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
+
+    # ================================================================ 入力 INPUT
+    def page_input(self):
+        kb, tp = self.s["keyboard"], self.s["touchpad"]
+
+        def ent(key, placeholder):
+            e = Gtk.Entry(text=kb.get(key, ""), placeholder_text=placeholder, width_chars=18)
+
+            def commit(w, *_):
+                kb[key] = w.get_text().strip()
+                self.save(niri=True)
+            e.connect("activate", commit)
+            fc = Gtk.EventControllerFocus()
+            fc.connect("leave", lambda *_: commit(e))
+            e.add_controller(fc)
+            return e
+
+        def setk(k, v):
+            kb[k] = int(v)
+            self.save(niri=True)
+
+        def sett(k, v):
+            tp[k] = bool(v)
+            self.save(niri=True)
+
+        def setffm(v):
+            self.s["focus_follows_mouse"] = bool(v)
+            self.save(niri=True)
+
+        return vbox(
+            section("KEYBOARD"),
+            card(setrow("LAYOUT", ent("layout", "us"), "xkb layouts, comma separated: us,jp"),
+                 setrow("VARIANT", ent("variant", ""), "e.g. colemak, dvorak, intl"),
+                 setrow("OPTIONS", ent("options", ""), "e.g. grp:alt_shift_toggle,caps:escape"),
+                 setrow("REPEAT DELAY", spin(kb.get("repeat_delay", 250), 100, 2000, 10, lambda v: setk("repeat_delay", v)), "ms"),
+                 setrow("REPEAT RATE", spin(kb.get("repeat_rate", 40), 1, 100, 1, lambda v: setk("repeat_rate", v)), "keys / s")),
+            section("TOUCHPAD + MOUSE"),
+            card(setrow("TAP TO CLICK", switch(tp.get("tap"), lambda v: sett("tap", v))),
+                 setrow("NATURAL SCROLL", switch(tp.get("natural_scroll"), lambda v: sett("natural_scroll", v))),
+                 setrow("FOCUS FOLLOWS MOUSE", switch(self.s.get("focus_follows_mouse"), setffm),
+                        "hovering a window focuses it (never scrolls the strip)")),
+            section("KEYS"),
+            card(setrow("ALL SHORTCUTS", button("SHOW  Mod+F1", lambda: spawn(["niri", "msg", "action", "show-hotkey-overlay"]))),
+                 setrow("EXTRA RULES", button("EDIT", self.edit_extra), "your own window-rules / outputs, kept across updates")),
+            spacing=4)
+
+    def edit_extra(self):
+        if not os.path.exists(EXTRA):
+            os.makedirs(os.path.dirname(EXTRA), exist_ok=True)
+            with open(EXTRA, "w") as f:
+                f.write("// Your own niri rules — appended to the rendered config. Top-level nodes only, e.g.\n"
+                        "// window-rule {\n//     match app-id=\"^firefox$\"\n//     default-column-width { proportion 0.66667; }\n// }\n")
+        editor = os.environ.get("EDITOR", "nano")
+        spawn(["kitty", "--class", "shadow-edit", "-e", "sh", "-c",
+               f'{editor} "$1" && shadow-settings --apply; printf "↵ close"; read _', "sh", EXTRA])
+
+    # ================================================================ 音 SOUND
+    def page_sound(self):
+        self.sound_box = vbox(spacing=4)
+        self.fill_sound()
+        return vbox(self.sound_box,
+                    section("MORE"),
+                    card(setrow("MIXER", button("OPEN PAVUCONTROL", lambda: spawn(["pavucontrol"])),
+                                "per-app volume, profiles, ports")),
+                    spacing=4)
+
+    @staticmethod
+    def wp_volume(target):
+        out = sh(["wpctl", "get-volume", target])
+        m = re.search(r"Volume:\s*([\d.]+)", out)
+        return (float(m.group(1)) if m else 0.0), ("MUTED" in out), bool(out)
+
+    def fill_sound(self):
+        while (c := self.sound_box.get_first_child()):
+            self.sound_box.remove(c)
+        for title, target in (("OUTPUT", "@DEFAULT_AUDIO_SINK@"), ("INPUT", "@DEFAULT_AUDIO_SOURCE@")):
+            vol, muted, ok = self.wp_volume(target)
+            self.sound_box.append(section(title))
+            if not ok:
+                self.sound_box.append(card(label("no device (is PipeWire running?)", "dim")))
+                continue
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+            sc.set_value(round(vol * 100))
+            sc.set_size_request(300, -1)
+            sc.set_draw_value(True)
+            sc.connect("value-changed", lambda w, t=target: spawn(["wpctl", "set-volume", "-l", "1.0", t,
+                                                                    f"{int(w.get_value())}%"]))
+            mute = switch(muted, lambda v, t=target: spawn(["wpctl", "set-mute", t, "1" if v else "0"]))
+            devs = self.pa_devices("sinks" if title == "OUTPUT" else "sources")
+            rows = [setrow("VOLUME", sc), setrow("MUTE", mute)]
+            if devs:
+                default = sh(["pactl", "get-default-sink" if title == "OUTPUT" else "get-default-source"])
+                rows.insert(0, setrow("DEVICE", dropdown(devs, default, lambda v, k=title: spawn(
+                    ["pactl", "set-default-sink" if k == "OUTPUT" else "set-default-source", v]))))
+            self.sound_box.append(card(*rows))
+
+    @staticmethod
+    def pa_devices(kind):
+        raw = sh(["pactl", "-f", "json", "list", kind])
+        try:
+            items = json.loads(raw) if raw else []
+        except ValueError:
+            return []
+        return [(d["name"], d.get("description") or d["name"]) for d in items
+                if not d["name"].endswith(".monitor")]
+
+    # ================================================================ 網 NETWORK
+    def page_network(self):
+        wifi_on = sh(["nmcli", "radio", "wifi"]) == "enabled"
+        self.net_status = label(sh(["shadow-wifi", "status"]) or "—", "ok")
+        self.net_list = vbox()
+        top = card(setrow("WI-FI", switch(wifi_on, self.set_wifi)),
+                   setrow("CONNECTED", self.net_status),
+                   setrow("CAMPUS", hbox(button("UC-SECURE", lambda: term("shadow-net", "sh", "-c",
+                                                 "shadow-wifi campus ucalgary; read -rp '↵ close' _")),
+                                         button("EDUROAM", lambda: term("shadow-net", "sh", "-c",
+                                                 "shadow-wifi campus eduroam; read -rp '↵ close' _"))),
+                          "PEAP / MSCHAPv2, asks for user + password"),
+                   setrow("TROUBLE", hbox(button("REPAIR", lambda: term("shadow-net", "sh", "-c",
+                                                 "shadow-wifi repair; read -rp '↵ close' _")),
+                                          button("NETWORK PANEL", lambda: term("shadow-net", "shadow-net")),
+                                          button("ADVANCED", lambda: spawn(["nm-connection-editor"]))),
+                          "repair ladder · 網 panel (Mod+N) · NetworkManager editor"))
+        head = hbox(section("NETWORKS"), spacing=8)
+        head.get_first_child().set_hexpand(True)
+        rescan = button("RESCAN", self.scan_wifi)
+        rescan.set_valign(Gtk.Align.END)
+        head.append(rescan)
+        self.scan_wifi(rescan=False)
+        return vbox(section("STATUS"), top, head, card(self.net_list), spacing=4)
+
+    def set_wifi(self, on):
+        bg(lambda: run_ok(["nmcli", "radio", "wifi", "on" if on else "off"]),
+           lambda r: (self.notify("■ Wi-Fi " + ("on" if on else "off")) if r[0] else self.notify("▲ " + r[1], True),
+                      GLib.timeout_add(2500, lambda: (self.scan_wifi(False), False)[1])))
+
+    def scan_wifi(self, rescan=True):
+        while (c := self.net_list.get_first_child()):
+            self.net_list.remove(c)
+        self.net_list.append(label("scanning…", "dim"))
+
+        def work():
+            return sh(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list",
+                       "--rescan", "yes" if rescan else "auto"], timeout=20)
+        bg(work, self.fill_wifi)
+
+    def fill_wifi(self, raw):
+        while (c := self.net_list.get_first_child()):
+            self.net_list.remove(c)
+        self.net_status.set_label(sh(["shadow-wifi", "status"]) or "—")
+        if not isinstance(raw, str) or not raw:
+            self.net_list.append(label("no networks (Wi-Fi off or no adapter)", "dim"))
+            return
+        nets = {}
+        for line in raw.splitlines():
+            parts = re.split(r"(?<!\\):", line)
+            if len(parts) < 4:
+                continue
+            inuse, ssid, sig, sec = parts[0], parts[1].replace("\\:", ":"), parts[2], ":".join(parts[3:])
+            if not ssid:
+                continue
+            sig = int(sig) if sig.isdigit() else 0
+            if ssid not in nets or inuse == "*" or sig > nets[ssid][1]:
+                nets[ssid] = (inuse == "*", sig, sec)
+        known = set(sh(["nmcli", "-t", "-f", "NAME", "connection", "show"]).splitlines())
+        for ssid, (active, sig, sec) in sorted(nets.items(), key=lambda kv: (not kv[1][0], -kv[1][1])):
+            bars = "▂▄▆█"[: max(1, min(4, sig // 25 + 1))]
+            l1 = label(("★ " if active else "  ") + ssid, "mono-big" if not active else "ok")
+            l1.set_hexpand(True)
+            meta = label(f"{bars:<4} {sig:>3}%  {sec or 'OPEN'}{'  · SAVED' if ssid in known else ''}", "dim")
+            if active:
+                act = button("DISCONNECT", lambda s=ssid: self.wifi_down(s))
+            else:
+                act = button("CONNECT", lambda s=ssid, e=sec, k=(ssid in known): self.wifi_connect(s, e, k))
+            r = hbox(l1, meta, act, spacing=14)
+            r.add_css_class("netrow")
+            self.net_list.append(r)
+
+    def wifi_down(self, ssid):
+        bg(lambda: run_ok(["nmcli", "connection", "down", "id", ssid]),
+           lambda r: (self.notify("■ disconnected" if r[0] else "▲ " + r[1], not r[0]), self.scan_wifi(False)))
+
+    def wifi_connect(self, ssid, sec, known):
+        if "802.1X" in sec and not known:
+            self.notify("enterprise network — use UC-SECURE / EDUROAM or the network panel")
+            term("shadow-net", "shadow-net")
+            return
+        if known or not sec or sec in ("--",):
+            cmd = ["nmcli", "connection", "up", "id", ssid] if known else ["nmcli", "device", "wifi", "connect", ssid]
+            self.notify(f"connecting to {ssid}…")
+            bg(lambda: run_ok(cmd, timeout=45), lambda r: self._connected(ssid, r))
+            return
+        self.ask_password(ssid)
+
+    def _connected(self, ssid, r):
+        ok, msg = r if isinstance(r, tuple) else (False, str(r))
+        self.notify(f"■ connected to {ssid}" if ok else "▲ " + msg, bad=not ok)
+        self.scan_wifi(False)
+
+    def ask_password(self, ssid):
+        dlg = Gtk.Window(transient_for=self, modal=True, title=f"網 {ssid}")
+        dlg.add_css_class("shadow")
+        dlg.set_default_size(420, -1)
+        pw = Gtk.PasswordEntry(show_peek_icon=True)
+        pw.set_hexpand(True)
+
+        def go(*_):
+            secret = pw.get_text()
+            dlg.close()
+            self.notify(f"connecting to {ssid}…")
+            bg(lambda: run_ok(["nmcli", "device", "wifi", "connect", ssid, "password", secret], timeout=45),
+               lambda r: self._connected(ssid, r))
+        pw.connect("activate", go)
+        box = vbox(label(f"PASSWORD FOR {ssid}", "page-sub"), pw,
+                   hbox(button("CANCEL", dlg.close), button("CONNECT", go, "accent-btn")), spacing=12)
+        box.set_margin_top(20)
+        box.set_margin_bottom(20)
+        box.set_margin_start(20)
+        box.set_margin_end(20)
+        dlg.set_child(box)
+        dlg.present()
+        pw.grab_focus()
+
+    # ================================================================ 藍 BLUETOOTH
+    def page_bluetooth(self):
+        powered = "Powered: yes" in sh(["bluetoothctl", "show"])
+        self.bt_list = vbox()
+        head = hbox(section("DEVICES"), spacing=8)
+        head.get_first_child().set_hexpand(True)
+        scan = button("SCAN 10 S", self.bt_scan)
+        scan.set_valign(Gtk.Align.END)
+        head.append(scan)
+        self.bt_fill()
+        return vbox(section("ADAPTER"),
+                    card(setrow("BLUETOOTH", switch(powered, self.bt_power)),
+                         setrow("MORE", button("OPEN bluetoothctl", lambda: term("shadow-bt", "bluetoothctl")),
+                                "pairing PINs, trust, advanced")),
+                    head, card(self.bt_list), spacing=4)
+
+    def bt_power(self, on):
+        if on:
+            sh(["rfkill", "unblock", "bluetooth"])
+        bg(lambda: run_ok(["bluetoothctl", "power", "on" if on else "off"]),
+           lambda r: (self.notify("■ Bluetooth " + ("on" if on else "off")) if r[0] else self.notify("▲ " + r[1], True),
+                      self.bt_fill()))
+
+    def bt_scan(self):
+        self.notify("scanning for 10 s…")
+        bg(lambda: sh(["bluetoothctl", "--timeout", "10", "scan", "on"], timeout=15), lambda _r: self.bt_fill())
+
+    def bt_fill(self):
+        while (c := self.bt_list.get_first_child()):
+            self.bt_list.remove(c)
+
+        def work():
+            devs = []
+            paired = {ln.split(" ", 2)[1] for ln in sh(["bluetoothctl", "devices", "Paired"]).splitlines()
+                      if ln.startswith("Device ")}
+            for ln in sh(["bluetoothctl", "devices"]).splitlines():
+                p = ln.split(" ", 2)
+                if len(p) < 3 or p[0] != "Device":
+                    continue
+                info = sh(["bluetoothctl", "info", p[1]])
+                devs.append((p[1], p[2], "Connected: yes" in info, p[1] in paired or "Paired: yes" in info))
+            return devs
+
+        def done(devs):
+            while (c := self.bt_list.get_first_child()):
+                self.bt_list.remove(c)
+            if not isinstance(devs, list) or not devs:
+                self.bt_list.append(label("no devices — turn Bluetooth on and SCAN", "dim"))
+                return
+            for mac, name, conn, paired in sorted(devs, key=lambda d: (not d[2], not d[3], d[1])):
+                l1 = label(("★ " if conn else "  ") + name, "ok" if conn else "mono-big")
+                l1.set_hexpand(True)
+                st = label("CONNECTED" if conn else ("PAIRED" if paired else "NEW"), "dim")
+                acts = hbox(spacing=6)
+                if conn:
+                    acts.append(button("DISCONNECT", lambda m=mac: self.bt_do(["disconnect", m])))
+                elif paired:
+                    acts.append(button("CONNECT", lambda m=mac: self.bt_do(["connect", m])))
+                else:
+                    acts.append(button("PAIR", lambda m=mac: self.bt_pair(m), "accent-btn"))
+                if paired:
+                    acts.append(button("FORGET", lambda m=mac: self.bt_do(["remove", m])))
+                r = hbox(l1, st, acts, spacing=14)
+                r.add_css_class("netrow")
+                self.bt_list.append(r)
+        self.bt_list.append(label("reading…", "dim"))
+        bg(work, done)
+
+    def bt_do(self, args):
+        bg(lambda: run_ok(["bluetoothctl", *args], timeout=25),
+           lambda r: (self.notify(("■ " if r[0] else "▲ ") + (r[1].splitlines()[-1] if r[1] else args[0]), not r[0]),
+                      self.bt_fill()))
+
+    def bt_pair(self, mac):
+        self.notify("pairing…")
+        bg(lambda: run_ok(["sh", "-c", f"bluetoothctl pair {mac} && bluetoothctl trust {mac} && bluetoothctl connect {mac}"],
+                          timeout=40),
+           lambda r: (self.notify("■ paired" if r[0] else "▲ pairing failed — try bluetoothctl", not r[0]), self.bt_fill()))
+
+    # ================================================================ 電 POWER
+    def page_power(self):
+        idle = self.s["idle"]
+        prof = sh(["powerprofilesctl", "get"])
+        pbox = hbox(spacing=6)
+        group = None
+        for val, text in (("power-saver", "QUIET"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE")):
+            b = Gtk.ToggleButton(label=text)
+            if group:
+                b.set_group(group)
+            else:
+                group = b
+            b.set_active(prof == val)
+            b.connect("toggled", lambda w, v=val: w.get_active() and self.set_profile(v))
+            pbox.append(b)
+
+        rows = [setrow("PROFILE", pbox if prof else label("power-profiles-daemon isn't running", "dim"),
+                       "power-profiles-daemon")]
+        bl = sh(["brightnessctl", "-m"])
+        if bl:
+            try:
+                pct = int(bl.split(",")[3].rstrip("%"))
+            except (IndexError, ValueError):
+                pct = 50
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 100, 1)
+            sc.set_value(pct)
+            sc.set_size_request(300, -1)
+            sc.set_draw_value(True)
+            sc.connect("value-changed", lambda w: spawn(["brightnessctl", "-q", "set", f"{int(w.get_value())}%"]))
+            rows.append(setrow("BRIGHTNESS", sc))
+
+        def set_idle(k, v):
+            self.s["idle"][k] = int(v)
+            self.save()
+            spawn(["shadow-idle", "restart"])
+            self.notify("■ idle times applied")
+
+        bat = sh("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1")
+        limit = sh("cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n1")
+        batt = [setrow("BATTERY", label(f"{bat}%" if bat else "no battery", "mono-big"))]
+        if limit:
+            lim = dropdown([(str(v), f"{v} %") for v in (60, 70, 80, 90, 100)], limit,
+                           lambda v: term("shadow-power", "sh", "-c", f"shadow-power charge {v}; read -rp '↵ close' _"))
+            batt.append(setrow("CHARGE LIMIT", lim, "stops charging here; kinder to the cell (asks for sudo)"))
+        return vbox(section("PERFORMANCE"), card(*rows),
+                    section("IDLE"),
+                    card(setrow("LOCK AFTER", dropdown(DURATIONS, idle.get("lock", 600), lambda v: set_idle("lock", v))),
+                         setrow("SCREEN OFF AFTER", dropdown(DURATIONS, idle.get("screen_off", 900),
+                                                             lambda v: set_idle("screen_off", v))),
+                         setrow("SUSPEND AFTER", dropdown(DURATIONS, idle.get("suspend", 0), lambda v: set_idle("suspend", v)),
+                                "the screen always locks before sleep"),
+                         setrow("LOCK NOW", button("施錠 LOCK", lambda: spawn(["hyprlock"])))),
+                    section("BATTERY"), card(*batt),
+                    section("SESSION"),
+                    card(setrow("SUSPEND", button("SUSPEND", lambda: spawn(["systemctl", "suspend"]))),
+                         setrow("RESTART", button("REBOOT", lambda: self.confirm("Reboot now?", ["systemctl", "reboot"]))),
+                         setrow("SHUT DOWN", button("POWER OFF", lambda: self.confirm("Power off now?", ["systemctl", "poweroff"]))),
+                         setrow("LOG OUT", button("退出 LOG OUT", lambda: self.confirm("Leave niri?", ["niri", "msg", "action", "quit", "-s"])))),
+                    spacing=4)
+
+    def set_profile(self, v):
+        bg(lambda: run_ok(["powerprofilesctl", "set", v]),
+           lambda r: (self.notify(("■ profile " + v) if r[0] else "▲ " + r[1], not r[0]), sh("pkill -RTMIN+9 waybar")))
+
+    def confirm(self, text, cmd):
+        dlg = Gtk.AlertDialog(message=text, buttons=["CANCEL", "YES"], cancel_button=0, default_button=0)
+
+        def done(d, res):
+            try:
+                if d.choose_finish(res) == 1:
+                    spawn(cmd)
+            except GLib.Error:
+                pass
+        dlg.choose(self, None, done)
+
+    # ================================================================ 系 SYSTEM
+    def page_system(self):
+        info = card(label("reading…", "dim"))
+        self.sys_info = info
+
+        def work():
+            os_name = sh(". /etc/os-release && echo \"$PRETTY_NAME\"")
+            mem = sh("free -h | awk '/^Mem/{print $3\" / \"$2}'")
+            pk = sh("pacman -Qq 2>/dev/null | wc -l")
+            gpu = sh("lspci 2>/dev/null | grep -iE 'vga|3d' | head -n1 | cut -d: -f3-")
+            cpu = sh("awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo")
+            return [("HOST", os.uname().nodename), ("OS", os_name), ("KERNEL", os.uname().release),
+                    ("NIRI", sh(["niri", "--version"])), ("CPU", cpu), ("GPU", gpu.strip()), ("MEMORY", mem),
+                    ("PACKAGES", pk), ("UPTIME", sh(["uptime", "-p"]).replace("up ", "")),
+                    ("SHADOW//NIRI", sh(["git", "-C", REPO, "log", "-1", "--format=%h %cs"]) or REPO)]
+
+        def done(rows):
+            while (c := info.get_first_child()):
+                info.remove(c)
+            if not isinstance(rows, list):
+                info.append(label(str(rows), "dim"))
+                return
+            for k, v in rows:
+                info.append(setrow(k, label(v or "—", "dim", selectable=True)))
+        bg(work, done)
+
+        def rerender():
+            ok, msg = apply_niri(self.s)
+            self.notify(("■ " if ok else "▲ ") + msg, bad=not ok)
+
+        return vbox(section("THIS MACHINE"), info,
+                    section("MAINTENANCE"),
+                    card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
+                         setrow("修理 FIX CENTER", button("OPEN", lambda: term("shadow-fix", "shadow-fix")), "Mod+Shift+H"),
+                         setrow("処理 TASKS", button("OPEN", lambda: term("shadow-tasks", "btop")), "Ctrl+Shift+Esc"),
+                         setrow("SHADOW//NIRI", button("UPDATE FROM GIT", self.self_update),
+                                "git pull in the repo, re-render configs"),
+                         setrow("NIRI CONFIG", button("RE-RENDER", rerender), NIRI_OUT)),
+                    spacing=4)
+
+    def self_update(self):
+        term("shadow-update", "sh", "-c",
+             f'cd "{REPO}" && git pull --ff-only && ./install.sh --user; printf "↵ close"; read _')
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="shadow.niri.Settings",
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
+
+    def do_command_line(self, cmdline):
+        args = cmdline.get_arguments()[1:]
+        page = None
+        for i, a in enumerate(args):
+            if a.startswith("--page="):
+                page = a.split("=", 1)[1]
+            elif a == "--page" and i + 1 < len(args):
+                page = args[i + 1]
+        if not self.win:
+            self.win = Settings(self)
+            self.win.connect("close-request", lambda *_: (self.quit(), False)[1])
+        self.win.show_page(page or "wallpaper")
+        self.win.present()
+        return 0
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("shadow.niri.Settings")
+    sys.exit(App().run(sys.argv))

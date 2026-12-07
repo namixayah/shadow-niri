@@ -2,6 +2,23 @@
 
 A monochrome, terminal-first Arch Linux environment on the **niri** scrollable-tiling Wayland compositor, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar: one top HUD plus a thin left dock, with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
 
+## One-line install
+
+On Arch (a fresh install with a normal user in `wheel` and a network connection is enough), as that user:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
+```
+
+That installs git, clones the repo to `~/shadow-niri` and runs `./install.sh`: packages, tools, configs, wallpapers, the rendered niri config and the services. Then log out and start niri (`niri-session` from a TTY). Options go after `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --boot   # + GRUB / Plymouth / greetd theme
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --yes    # no questions
+```
+
+`--boot=plymouth,greetd` picks boot parts, `--dir PATH` / `--branch B` / `--repo URL` change where it comes from. Running it again updates the clone (fast-forward only) and re-applies everything; your settings are kept. Run as root (e.g. in the archinstall chroot) it hands over to `archinstall/setup.sh`.
+
 ## Palette — mono-01 + Shadow gold
 
 | Role   | Hex       | Used for |
@@ -20,10 +37,14 @@ Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
 
 | Path | Component |
 |------|-----------|
-| `niri/config.kdl` | compositor: 1px signal focus ring, square corners, fast springs, Shadow key map, bilingual hotkey overlay (訓練 FIELD TRAINING-lite), Shadow's session fixes (Qt `wayland;xcb`, Java non-reparenting, Electron/Firefox/SDL Wayland), polkit agent, post-update triage |
+| `niri/config.kdl` | compositor (a template: 設定 SETTINGS renders it to `~/.config/niri/config.kdl` with your values): 1px signal focus ring, square corners, fast springs, Shadow key map, bilingual hotkey overlay (訓練 FIELD TRAINING-lite), Shadow's session fixes (Qt `wayland;xcb`, Java non-reparenting, Electron/Firefox/SDL Wayland), polkit agent, post-update triage |
 | `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). Left dock (56 px): ✦ start, running apps (signal edge = focused, dim edge = running), tray at the foot. Nothing is shown in two places and nothing sits under the windows |
 | `swaync/` | notifications + 速 QUICK SETTINGS (`Mod+A`): Wi-Fi, Bluetooth, airplane, mute, brightness, volume, network / update / power / lock |
-| `fuzzel/fuzzel.ini` | 始 START / 起動 LAUNCH |
+| `bin/shadow-apps` | 始 START app drawer (`Mod+Space`, ✦ in the dock): full-screen overlay with icons, search over names / keywords / commands, category tabs (影 SHADOW, 符号 DEV, 網 INTERNET, 映 MEDIA, …), pinned apps (right-click or `Ctrl+P`), arrow keys + ↵, Esc or a second `Mod+Space` closes it. Layer-shell overlay via gtk4-layer-shell, a floating window without it |
+| `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the dock): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
+| `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
+| `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
+| `fuzzel/fuzzel.ini` | 起動 LAUNCH quick launcher (`Mod+D`) with Papirus icons |
 | `kitty/kitty.conf` | terminal with the `◢ SHADOW TUI` HUD strip on top |
 | `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper, Caps Lock warning, AUTHORIZED ACCESS ONLY |
 | `starship.toml` | `▌SHADOW ~/ ❯` prompt |
@@ -33,17 +54,21 @@ Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
 | `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
 | `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
-| `art/wallpaper.svg` | contour lines + Vitruvian figure, rendered to PNG at install |
+| `art/wallpapers/*.svg` | contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers` |
 | `boot/` | GRUB theme, Plymouth splash with LUKS prompt, greetd + tuigreet login — `boot/install-boot.sh` |
 
-## Install
+## Install from a clone
 
 ```sh
-cd ~/shadow-niri
-chmod +x install.sh && ./install.sh
+git clone https://github.com/namixayah/shadow-niri ~/shadow-niri && cd ~/shadow-niri
+./install.sh                          # add --boot for the boot chain, --yes for no questions
 niri-session                          # from a TTY
 shadow-wifi campus ucalgary           # campus Wi-Fi (asks for user + password)
 ```
+
+### Settings, and where they live
+
+Everything 設定 SETTINGS changes is saved in `~/.config/shadow-niri/settings.json`. The niri config is no longer a symlink: it is rendered from `niri/config.kdl` (lines marked `// @key` get your values, monitors go in at `// @outputs`), checked with `niri validate`, and only then written, so a bad value never breaks the session. `shadow-settings --apply` re-renders it by hand. Rules of your own go in `~/.config/shadow-niri/niri-extra.kdl` (top-level nodes, appended at the end) and survive updates. An existing hand-edited `config.kdl` is kept as `config.kdl.bak-DATE` the first time.
 
 ### During a fresh install (archinstall)
 
@@ -83,7 +108,8 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 
 | Key | Action |
 |-----|--------|
-| `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 start / 起動 launcher |
+| `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 app drawer / 起動 quick launcher |
+| `Mod+Comma` · `Mod+Shift+W` | 設定 settings · 壁紙 next wallpaper |
 | `Mod+A` · `Mod+W` | 速 quick settings · 卓 widgets |
 | `Mod+N` · `Mod+Shift+H` · `Mod+U` | 網 network · 修理 fix center · 更新 update |
 | `Ctrl+Shift+Esc` | 処理 tasks (btop) |
@@ -110,10 +136,13 @@ Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live 
 
 ```
 niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
-bin/        shadow-wifi · shadow-net · shadow-fix · shadow-update · shadow-power · shadow-widgets
-art/        wallpaper.svg (rendered to PNG at install)
+bin/        shadow-apps · shadow-settings · shadow-wallpaper · shadow-idle
+            shadow-wifi · shadow-net · shadow-fix · shadow-update · shadow-power · shadow-widgets
+applications/  .desktop entries for 設定 SETTINGS and 始 START
+art/        wallpapers/*.svg (rendered to PNG at install)
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
 docs/       mockups/
-install.sh  packages + links (--system / --user / --yes)
+get.sh      one-line installer (curl … | bash)
+install.sh  packages + links (--system / --user / --yes / --boot)
 archinstall/ setup.sh + user_configuration.json (install during archinstall)
 ```
