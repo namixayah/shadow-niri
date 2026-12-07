@@ -10,6 +10,16 @@ On Arch (a fresh install with a normal user in `wheel` and a network connection 
 curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 ```
 
+### Already installed? Update to the app drawer + settings version
+
+If **Mod+Comma opens the niri config in nano**, or `shadow-settings` / `shadow-apps` say *command not found*, you're on the older version. One command switches `~/shadow-niri` to the new one and installs everything (it asks for your sudo password once; local edits are stashed, not lost):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/ccr-90bedfc7-gvlm3u/get.sh | bash -s -- --branch ccr-90bedfc7-gvlm3u
+```
+
+It worked when the key list at the end shows **Mod+Comma 設定 settings**. Mod+Space (app drawer) and Mod+Comma (settings) work right away; log out and back in once so the dock shows ✦ and 設. Once this branch is merged into `main`, the plain one-liner above does the same.
+
 That installs git, clones the repo to `~/shadow-niri` and runs `./install.sh`: packages, tools, configs, wallpapers, the rendered niri config and the services. Then log out and start niri (`niri-session` from a TTY). Options go after `bash -s --`:
 
 ```sh
@@ -68,7 +78,7 @@ shadow-wifi campus ucalgary           # campus Wi-Fi (asks for user + password)
 
 ### The app drawer or settings don't open
 
-Open a terminal (`Mod+Return`) and run:
+First make sure you have the new version: if Mod+Comma opens nano, run the update command from [Already installed?](#already-installed-update-to-the-app-drawer--settings-version). Then open a terminal (`Mod+Return`) and run:
 
 ```sh
 ~/shadow-niri/bin/shadow-doctor          # what's wrong (opens each app for 4 s as a test)
