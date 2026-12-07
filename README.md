@@ -66,6 +66,17 @@ niri-session                          # from a TTY
 shadow-wifi campus ucalgary           # campus Wi-Fi (asks for user + password)
 ```
 
+### The app drawer or settings don't open
+
+Open a terminal (`Mod+Return`) and run:
+
+```sh
+~/shadow-niri/bin/shadow-doctor          # what's wrong (opens each app for 4 s as a test)
+~/shadow-niri/bin/shadow-doctor --fix    # repair it: packages, /usr/local/bin links, niri + waybar config
+```
+
+The usual cause is a `git pull` without re-running `./install.sh`: the new tools aren't linked into `/usr/local/bin` and the GTK4 packages aren't installed, so the dock and hotkeys call commands that don't exist. When an app does crash, it now shows a notification and logs to `~/.local/state/shadow-niri/`.
+
 ### Settings, and where they live
 
 Everything 設定 SETTINGS changes is saved in `~/.config/shadow-niri/settings.json`. The niri config is no longer a symlink: it is rendered from `niri/config.kdl` (lines marked `// @key` get your values, monitors go in at `// @outputs`), checked with `niri validate`, and only then written, so a bad value never breaks the session. `shadow-settings --apply` re-renders it by hand. Rules of your own go in `~/.config/shadow-niri/niri-extra.kdl` (top-level nodes, appended at the end) and survive updates. An existing hand-edited `config.kdl` is kept as `config.kdl.bak-DATE` the first time.
@@ -151,7 +162,7 @@ Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live 
 
 ```
 niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
-bin/        shadow-apps · shadow-settings · shadow-wallpaper · shadow-idle
+bin/        shadow-apps · shadow-settings · shadow-wallpaper · shadow-idle · shadow-doctor
             shadow-wifi · shadow-net · shadow-fix · shadow-update · shadow-power · shadow-widgets
 applications/  .desktop entries for 設定 SETTINGS and 始 START
 art/        wallpapers/*.svg (rendered to PNG at install)

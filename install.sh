@@ -162,6 +162,7 @@ cat <<'EOF'
   Start from a TTY:    niri-session      (or pick "Niri" in your display manager)
   Campus Wi-Fi:        shadow-wifi campus ucalgary     /  shadow-wifi campus eduroam
   Boot chain (opt-in): ./boot/install-boot.sh --dry-run   then without --dry-run
+  Something won't open: shadow-doctor   (shadow-doctor --fix repairs it)
   Keys: Mod+Return term · Mod+Space 始 apps · Mod+D quick launch · Mod+Comma 設定 settings
         Mod+Shift+W next wallpaper · Mod+A quick · Mod+W widgets · Mod+N net
         Mod+Shift+H fix · Mod+U update · Mod+H/L columns · Mod+O overview · Mod+F1 all keys

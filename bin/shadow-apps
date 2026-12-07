@@ -15,10 +15,21 @@ import shlex
 import subprocess
 import sys
 
-LAYER_LIB = "/usr/lib/libgtk4-layer-shell.so"
-WANT_LAYER = "--window" not in sys.argv and os.environ.get("WAYLAND_DISPLAY")
+LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
+                               "/usr/lib64/libgtk4-layer-shell.so") if os.path.exists(p)), "")
+_STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri")
+# If the overlay ever crashed before it showed up, use a plain window from then on (shadow-doctor resets it).
+LAYER_BROKEN = os.path.join(_STATE, "apps-layer-broken")
+LAYER_STARTING = os.path.join(_STATE, "apps-layer-starting")
+if os.path.exists(LAYER_STARTING) and "LD_PRELOAD" not in os.environ:
+    os.makedirs(_STATE, exist_ok=True)
+    os.replace(LAYER_STARTING, LAYER_BROKEN)
+WANT_LAYER = ("--window" not in sys.argv and os.environ.get("WAYLAND_DISPLAY")
+              and not os.environ.get("SHADOW_APPS_WINDOW") and not os.path.exists(LAYER_BROKEN))
 # gtk4-layer-shell has to be loaded before libwayland-client: re-exec once with it preloaded
-if WANT_LAYER and os.path.exists(LAYER_LIB) and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
+if WANT_LAYER and LAYER_LIB and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
+    os.makedirs(_STATE, exist_ok=True)
+    open(LAYER_STARTING, "w").close()
     env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
     os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
 
@@ -26,10 +37,41 @@ if any(a in ("-h", "--help") for a in sys.argv[1:]):
     print(__doc__.strip())
     sys.exit(0)
 
-import gi  # noqa: E402
 
-gi.require_version("Gtk", "4.0")
-gi.require_version("Gdk", "4.0")
+# ---- crash guard: started from a hotkey or the dock, errors would vanish into the journal.
+# Log them to ~/.local/state/shadow-niri/shadow-apps.log and show a notification that says what to do.
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri")
+
+
+def fail(title, detail):
+    import subprocess as _sp
+    import traceback as _tb
+    os.makedirs(STATE_DIR, exist_ok=True)
+    log = os.path.join(STATE_DIR, "shadow-apps.log")
+    with open(log, "a") as f:
+        f.write(time_stamp() + " " + title + "\n" + (detail or _tb.format_exc()) + "\n")
+    print(title + "\n" + (detail or _tb.format_exc()), file=sys.stderr)
+    try:
+        _sp.run(["notify-send", "-u", "critical", "-a", "始 START", title,
+                 (detail or "").strip().splitlines()[-1:][0] if detail else "details: " + log + " · fix: shadow-doctor"],
+                timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
+    sys.exit(1)
+
+
+def time_stamp():
+    import time as _t
+    return _t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+try:
+    import gi  # noqa: E402
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+except (ImportError, ValueError) as _e:
+    fail("始 START can't start: GTK4 for Python is missing",
+         f"{_e}\nInstall it: sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 LayerShell = None
@@ -191,7 +233,11 @@ class Drawer(Gtk.ApplicationWindow):
         self.layer = bool(LayerShell and LayerShell.is_supported())
 
         if self.layer:
-            LayerShell.init_for_window(self)
+            try:
+                LayerShell.init_for_window(self)
+            except Exception:  # noqa: BLE001 — fall back to a window
+                self.layer = False
+        if self.layer:
             LayerShell.set_namespace(self, "shadow-apps")
             LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
             for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
@@ -496,8 +542,13 @@ class App(Gtk.Application):
             prov.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.win = Drawer(self)
-        self.win.present()
+        try:
+            self.win = Drawer(self)
+            # it showed up: the overlay works on this machine
+            self.win.connect("map", lambda *_: os.path.exists(LAYER_STARTING) and os.unlink(LAYER_STARTING))
+            self.win.present()
+        except Exception:  # noqa: BLE001
+            fail("始 START crashed while opening", None)
 
 
 if __name__ == "__main__":

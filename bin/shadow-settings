@@ -357,6 +357,10 @@ def render_niri(s):
             continue
         out.append(line)
     text = "\n".join(out) + "\n"
+    # Shadow tools by full path: hotkeys work even if /usr/local/bin hasn't got the newest ones linked
+    text = re.sub(r'(spawn(?:-at-startup)? )"(shadow-[a-z]+)"',
+                  lambda m: m.group(1) + kdl_str(os.path.join(HERE, m.group(2)))
+                  if os.path.isfile(os.path.join(HERE, m.group(2))) else m.group(0), text)
     header = (f"{RENDER_MARK} from {TEMPLATE}\n"
               "// Change things in 設定 SETTINGS (Mod+Comma) or in the template; edits here are overwritten.\n")
     text = header + text
@@ -474,10 +478,41 @@ def cli():
 cli()
 
 # ------------------------------------------------------------------ GTK app
-import gi  # noqa: E402
 
-gi.require_version("Gtk", "4.0")
-gi.require_version("Gdk", "4.0")
+# ---- crash guard: started from a hotkey or the dock, errors would vanish into the journal.
+# Log them to ~/.local/state/shadow-niri/shadow-settings.log and show a notification that says what to do.
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri")
+
+
+def fail(title, detail):
+    import subprocess as _sp
+    import traceback as _tb
+    os.makedirs(STATE_DIR, exist_ok=True)
+    log = os.path.join(STATE_DIR, "shadow-settings.log")
+    with open(log, "a") as f:
+        f.write(time_stamp() + " " + title + "\n" + (detail or _tb.format_exc()) + "\n")
+    print(title + "\n" + (detail or _tb.format_exc()), file=sys.stderr)
+    try:
+        _sp.run(["notify-send", "-u", "critical", "-a", "設定 SETTINGS", title,
+                 (detail or "").strip().splitlines()[-1:][0] if detail else "details: " + log + " · fix: shadow-doctor"],
+                timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
+    sys.exit(1)
+
+
+def time_stamp():
+    import time as _t
+    return _t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+try:
+    import gi  # noqa: E402
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+except (ImportError, ValueError) as _e:
+    fail("設定 SETTINGS can't start: GTK4 for Python is missing",
+         f"{_e}\nInstall it: sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
@@ -1787,7 +1822,7 @@ class Settings(Gtk.ApplicationWindow):
 
     def self_update(self):
         term("shadow-update", "sh", "-c",
-             f'cd "{REPO}" && git pull --ff-only && ./install.sh --user; printf "↵ close"; read _')
+             f'cd "{REPO}" && git pull --ff-only && ./install.sh && bin/shadow-doctor; printf "↵ close"; read _')
 
 
 class App(Gtk.Application):
@@ -1805,7 +1840,10 @@ class App(Gtk.Application):
             elif a == "--page" and i + 1 < len(args):
                 page = args[i + 1]
         if not self.win:
-            self.win = Settings(self)
+            try:
+                self.win = Settings(self)
+            except Exception:  # noqa: BLE001
+                fail("設定 SETTINGS crashed while opening", None)
             self.win.connect("close-request", lambda *_: (self.quit(), False)[1])
         self.win.show_page(page or "wallpaper")
         self.win.present()

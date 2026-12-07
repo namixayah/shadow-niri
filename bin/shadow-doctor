@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# shadow-doctor — why don't 始 START (app drawer) / 設定 SETTINGS / the Shadow tools open? Finds out, and fixes it.
+#
+#   shadow-doctor          check everything, change nothing
+#   shadow-doctor --fix    also repair: packages, /usr/local/bin links, niri config, bars (asks sudo once)
+#
+# Run it from a terminal (Mod+Return). Works from the repo too: ~/shadow-niri/bin/shadow-doctor
+set -uo pipefail
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+REPO=$(dirname "$HERE")
+CFG=${XDG_CONFIG_HOME:-$HOME/.config}
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri
+FIX=0; [[ ${1:-} == --fix ]] && FIX=1
+W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; S=$'\e[38;2;92;255;224m'; G=$'\e[38;2;212;170;90m'; A=$'\e[38;2;255;138;61m'; Z=$'\e[0m'
+ok()   { printf '  %s✓%s %s\n' "$S" "$Z" "$*"; }
+bad()  { printf '  %s✗ %s%s\n' "$A" "$*" "$Z"; PROBLEMS=$((PROBLEMS + 1)); }
+note() { printf '  %s· %s%s\n' "$D" "$*" "$Z"; }
+head_() { printf '\n%s%s%s\n' "$W" "$*" "$Z"; }
+PROBLEMS=0; FIXES=()
+
+printf '%s診断 SHADOW-DOCTOR%s  %s%s%s\n' "$W" "$Z" "$D" "$REPO" "$Z"
+
+# ------------------------------------------------------------------ 1. the repo has the apps at all
+head_ "REPO"
+if [[ -f $REPO/bin/shadow-apps && -f $REPO/bin/shadow-settings ]]; then
+  ok "app drawer + settings are in this clone ($(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$REPO" log -1 --format=%h 2>/dev/null))"
+else
+  bad "this clone has no shadow-apps / shadow-settings — it's an older version"
+fi
+
+# ------------------------------------------------------------------ 2. packages
+head_ "PACKAGES"
+NEED=(python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme jq swaybg swayidle libnotify librsvg)
+MISSING=()
+for p in "${NEED[@]}"; do pacman -Q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
+if (( ${#MISSING[@]} )); then
+  bad "missing: ${MISSING[*]}"
+  FIXES+=("sudo pacman -S --needed --noconfirm ${MISSING[*]}")
+else
+  ok "all installed"
+fi
+if python3 -c 'import gi; gi.require_version("Gtk","4.0"); from gi.repository import Gtk' 2>/dev/null; then
+  ok "Python can load GTK4"
+else
+  bad "Python can't load GTK4: $(python3 -c 'import gi; gi.require_version("Gtk","4.0"); from gi.repository import Gtk' 2>&1 | tail -n1)"
+fi
+if python3 -c 'import gi; gi.require_version("Gtk4LayerShell","1.0")' 2>/dev/null; then
+  ok "gtk4-layer-shell available (drawer opens as a full-screen overlay)"
+else
+  note "no gtk4-layer-shell for Python — the drawer opens as a normal window instead"
+fi
+
+# ------------------------------------------------------------------ 3. commands on PATH (waybar, swaync and niri call them by name)
+head_ "COMMANDS (/usr/local/bin)"
+LINKS=()
+for t in "$REPO"/bin/*; do
+  n=$(basename "$t")
+  [[ -x $t ]] || { bad "$n isn't executable"; FIXES+=("chmod +x '$t'"); }
+  dst=/usr/local/bin/$n
+  if [[ $(readlink -f "$dst" 2>/dev/null) == "$(readlink -f "$t")" ]]; then
+    continue
+  elif [[ -e $dst ]]; then
+    bad "$n on PATH points somewhere else: $(readlink -f "$dst")"
+  else
+    bad "$n isn't on PATH — clicks and hotkeys that call it do nothing"
+  fi
+  LINKS+=("$n")
+done
+(( ${#LINKS[@]} )) || ok "every Shadow tool is linked"
+(( ${#LINKS[@]} )) && FIXES+=("links")
+
+# ------------------------------------------------------------------ 4. the desktop actually calls them
+head_ "DESKTOP"
+NCFG=$CFG/niri/config.kdl
+if [[ -L $NCFG ]]; then
+  bad "niri config is still the old symlink — Mod+Space / Mod+Comma aren't bound to the new apps"
+  FIXES+=("render")
+elif [[ -f $NCFG ]] && head -n1 "$NCFG" | grep -q 'rendered by shadow-settings'; then
+  if grep -q 'shadow-apps' "$NCFG"; then ok "niri: Mod+Space → app drawer, Mod+Comma → settings"
+  else bad "niri config is rendered from an old template"; FIXES+=("render"); fi
+else
+  bad "niri config isn't the SHADOW//NIRI one (or is missing)"
+  FIXES+=("render")
+fi
+if grep -q shadow-apps "$CFG/waybar/config.jsonc" 2>/dev/null; then ok "waybar: ✦ opens the drawer, 設 opens settings"
+else bad "waybar config is old or not linked"; FIXES+=("waybar"); fi
+if [[ -n ${NIRI_SOCKET:-} ]]; then ok "inside a niri session"
+else note "not inside niri (run this from a terminal in the desktop for the live test)"; fi
+if [[ -f $STATE/apps-layer-broken ]]; then
+  note "the drawer's overlay crashed once, so it opens as a window — --fix tries the overlay again"
+  FIXES+=("layer")
+fi
+
+# ------------------------------------------------------------------ 5. live test: start each app for a moment
+if [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
+  head_ "LIVE TEST (each window opens for 4 s)"
+  for app in shadow-settings shadow-apps; do
+    err=$(mktemp)
+    timeout 4 python3 "$REPO/bin/$app" >/dev/null 2>"$err"; rc=$?
+    if (( rc == 124 )); then ok "$app opens"
+    else
+      bad "$app exits right away (code $rc):"
+      grep -v -e 'Gtk-WARNING' -e '^$' "$err" | tail -n 6 | sed 's/^/      /'
+    fi
+    rm -f "$err"
+  done
+fi
+
+# ------------------------------------------------------------------ 6. recorded crashes
+for log in "$STATE"/shadow-apps.log "$STATE"/shadow-settings.log; do
+  [[ -s $log ]] || continue
+  head_ "LAST ERROR — $(basename "$log")"
+  tail -n 8 "$log" | sed 's/^/    /'
+done
+
+# ------------------------------------------------------------------ repair
+echo
+if (( PROBLEMS == 0 )); then
+  printf '%s■ all good.%s Mod+Space app drawer · Mod+Comma settings\n' "$S" "$Z"; exit 0
+fi
+if (( ! FIX )); then
+  printf '%s■ %d problem(s).%s Repair them:  %sshadow-doctor --fix%s   (or %s/bin/shadow-doctor --fix)\n' \
+    "$G" "$PROBLEMS" "$Z" "$W" "$Z" "$REPO"; exit 1
+fi
+
+head_ "REPAIRING"
+for f in "${FIXES[@]}"; do
+  case $f in
+    links)
+      echo "  linking ${#LINKS[@]} tool(s) into /usr/local/bin (sudo)"
+      for n in "${LINKS[@]}"; do sudo ln -sfn "$REPO/bin/$n" "/usr/local/bin/$n"; done ;;
+    render)
+      echo "  rendering the niri config"; "$REPO/bin/shadow-settings" --apply ;;
+    waybar)
+      mkdir -p "$CFG/waybar"
+      for x in config.jsonc style.css; do
+        [[ -e $CFG/waybar/$x && ! -L $CFG/waybar/$x ]] && mv "$CFG/waybar/$x" "$CFG/waybar/$x.bak-$(date +%s)"
+        ln -sfn "$REPO/waybar/$x" "$CFG/waybar/$x"
+      done
+      echo "  waybar config linked" ;;
+    layer)
+      rm -f "$STATE/apps-layer-broken" "$STATE/apps-layer-starting"; echo "  drawer overlay re-enabled" ;;
+    *) echo "  \$ $f"; eval "$f" ;;
+  esac
+done
+# links for the .desktop entries + bars reloaded
+mkdir -p "$HOME/.local/share/applications"
+for d in "$REPO"/applications/*.desktop; do ln -sfn "$d" "$HOME/.local/share/applications/$(basename "$d")"; done
+if [[ -n ${NIRI_SOCKET:-} ]]; then
+  pkill -x waybar 2>/dev/null; (setsid -f waybar >/dev/null 2>&1 &)
+  echo "  waybar restarted"
+fi
+: > "$STATE/shadow-apps.log" 2>/dev/null; : > "$STATE/shadow-settings.log" 2>/dev/null
+printf '\n%s■ repaired.%s Try Mod+Space and Mod+Comma. Still broken? run shadow-doctor again and send me the output.\n' "$S" "$Z"
