@@ -74,11 +74,17 @@ main() {
   fi
 
   if [[ -d $dir/.git ]]; then
-    say "updating $dir ($branch)"
-    git -C "$dir" fetch --depth 1 origin "$branch"
-    if ! git -C "$dir" merge --ff-only FETCH_HEAD; then
-      die "$dir has local changes that block a fast-forward — commit or stash them, then run this again"
+    say "updating $dir → $branch"
+    git -C "$dir" remote set-url origin "$repo" 2>/dev/null || git -C "$dir" remote add origin "$repo"
+    git -C "$dir" fetch origin "$branch" || die "could not fetch $branch from $repo (offline? typo in --branch?)"
+    # local edits are kept in a stash instead of blocking the update
+    if [[ -n $(git -C "$dir" status --porcelain --untracked-files=no) ]]; then
+      git -C "$dir" stash push -m "shadow-niri get.sh $(date +%F-%H%M)" >/dev/null \
+        && say "your local edits were stashed (git -C $dir stash list)"
     fi
+    # switch to the branch and match the remote exactly — works from main, an old branch or a shallow clone
+    git -C "$dir" checkout -q -B "$branch" FETCH_HEAD || die "could not switch $dir to $branch"
+    git -C "$dir" branch -q --set-upstream-to="origin/$branch" 2>/dev/null || true
   elif [[ -e $dir ]]; then
     die "$dir exists and isn't a git clone — move it away or pass --dir PATH"
   else
