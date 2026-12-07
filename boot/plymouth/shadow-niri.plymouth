@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=SHADOW//NIRI
+Description=Vitruvian HUD boot splash with LUKS prompt, mono-01 palette
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/shadow-niri
+ScriptFile=/usr/share/plymouth/themes/shadow-niri/shadow-niri.script

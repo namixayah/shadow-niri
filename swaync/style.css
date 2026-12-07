@@ -1,0 +1,47 @@
+/* SHADOW//NIRI — notifications + 速 quick settings (swaync) */
+@define-color void #050607; @define-color panel #0A0C0D; @define-color line #2A2F30;
+@define-color edge #3A4142; @define-color dim #8B9393; @define-color fg #E8ECEC;
+@define-color signal #5CFFE0; @define-color gold #D4AA5A; @define-color alert #FF8A3D;
+
+* { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; font-size: 12px; border-radius: 0; }
+
+.notification-row { outline: none; }
+.notification {
+  background: alpha(@panel, 0.95); border: 1px solid @edge; padding: 4px;
+  margin: 6px 12px; box-shadow: none;
+}
+.notification.critical { border-color: @alert; }
+.notification.critical .summary { color: @alert; }
+.summary { color: @fg; font-weight: 700; letter-spacing: 1px; }
+.body, .time { color: @dim; }
+.notification-action, .close-button {
+  background: transparent; color: @dim; border: 1px solid @edge;
+}
+.notification-action:hover { border-color: @fg; color: @fg; }
+.notification-default-action:hover { background: alpha(@fg, 0.04); }
+
+.control-center {
+  background: alpha(@void, 0.96); border: 1px solid @fg;
+  box-shadow: 0 0 28px alpha(@fg, 0.12);
+}
+.widget-title { color: @fg; font-weight: 700; letter-spacing: 3px; margin: 14px; }
+.widget-title > button { background: transparent; color: @dim; border: 1px solid @edge; }
+
+.widget-buttons-grid { padding: 8px 12px; }
+.widget-buttons-grid > flowbox > flowboxchild > button {
+  background: transparent; color: @dim; border: 1px solid @edge; padding: 12px; margin: 3px;
+}
+.widget-buttons-grid > flowbox > flowboxchild > button.toggle:checked {
+  background: @fg; color: @void; border-color: @fg;
+}
+.widget-buttons-grid > flowbox > flowboxchild > button:hover { border-color: @signal; }
+
+.widget-volume, .widget-backlight { padding: 6px 14px; color: @dim; }
+trough { background: @line; min-height: 2px; }
+highlight { background: @fg; min-height: 3px; }
+slider { background: @signal; min-width: 10px; min-height: 10px; }
+
+.widget-dnd { margin: 8px 14px; color: @dim; }
+.widget-dnd > switch { background: @line; border: 1px solid @edge; }
+.widget-dnd > switch:checked { background: @signal; }
+.widget-dnd > switch slider { background: @fg; }

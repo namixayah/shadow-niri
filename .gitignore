@@ -1,0 +1,8 @@
+# rendered at install time
+*.png
+*.pf2
+# editor / OS noise
+*.swp
+*~
+.DS_Store
+Thumbs.db

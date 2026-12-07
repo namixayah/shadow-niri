@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# shadow-power — 電 POWER. Power profile (power-profiles-daemon) and battery charge limit.
+#   shadow-power waybar | cycle | charge [60-100|status]
+set -uo pipefail
+BAT=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -n1)
+
+label() { case $1 in power-saver) echo QUIET ;; balanced) echo BALANCED ;; performance) echo PERFORMANCE ;; *) echo "${1^^}" ;; esac; }
+
+case ${1:-waybar} in
+  waybar)
+    p=$(powerprofilesctl get 2>/dev/null || echo unknown)
+    on_ac=$(cat /sys/class/power_supply/A*/online 2>/dev/null | head -n1)
+    printf '{"text":"%s %s","class":"%s","tooltip":"電 POWER — click to cycle profile"}\n' \
+      "$([[ $on_ac == 1 ]] && echo AC || echo BAT)" "$(label "$p")" "$p" ;;
+  cycle)
+    case $(powerprofilesctl get) in
+      power-saver) n=balanced ;; balanced) n=performance ;; *) n=power-saver ;;
+    esac
+    powerprofilesctl set "$n" && notify-send -a "電 POWER" "Profile: $(label "$n")"
+    pkill -RTMIN+9 waybar 2>/dev/null ;;
+  charge)
+    f="$BAT/charge_control_end_threshold"
+    [[ -w $f || -e $f ]] || { echo "this battery has no charge limit in the kernel interface"; exit 1; }
+    if [[ ${2:-status} == status ]]; then echo "charge limit: $(cat "$f")%"; exit; fi
+    v=$2; (( v >= 60 && v <= 100 )) || { echo "60-100"; exit 1; }
+    # write only when it changes (firmware NVRAM — Shadow's write budget rule), then read it back
+    [[ $(cat "$f") == "$v" ]] && { echo "already $v%"; exit; }
+    echo "$v" | sudo tee "$f" >/dev/null
+    [[ $(cat "$f") == "$v" ]] && echo "charge limit: $v%" || echo "firmware refused $v%"
+    ;;
+  *) sed -n '2,3p' "$0" ;;
+esac

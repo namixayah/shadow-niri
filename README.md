@@ -1,0 +1,98 @@
+# SHADOW//NIRI
+
+A monochrome, terminal-first Arch Linux environment on the **niri** scrollable-tiling Wayland compositor, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar: one top HUD plus a thin left dock, with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
+
+## Palette — mono-01 + Shadow gold
+
+| Role   | Hex       | Used for |
+|--------|-----------|----------|
+| VOID   | `#050607` | backgrounds |
+| LINE   | `#2A2F30` | dividers, inactive borders |
+| DIM    | `#8B9393` | labels, secondary text |
+| FG     | `#E8ECEC` | primary text, active borders, selected rows |
+| SIGNAL | `#5CFFE0` | focus ring, prompt, live data, Wi-Fi OK |
+| GOLD   | `#D4AA5A` | 更新 updates, repairs applied (from Shadow TUI) |
+| ALERT  | `#FF8A3D` | urgent, low battery, errors |
+
+Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
+
+## What's included
+
+| Path | Component |
+|------|-----------|
+| `niri/config.kdl` | compositor: 1px signal focus ring, square corners, fast springs, Shadow key map, bilingual hotkey overlay (訓練 FIELD TRAINING-lite), Shadow's session fixes (Qt `wayland;xcb`, Java non-reparenting, Electron/Firefox/SDL Wayland), polkit agent, post-update triage |
+| `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). Left dock (56 px): ✦ start, running apps (signal edge = focused, dim edge = running), tray at the foot. Nothing is shown in two places and nothing sits under the windows |
+| `swaync/` | notifications + 速 QUICK SETTINGS (`Mod+A`): Wi-Fi, Bluetooth, airplane, mute, brightness, volume, network / update / power / lock |
+| `fuzzel/fuzzel.ini` | 始 START / 起動 LAUNCH |
+| `kitty/kitty.conf` | terminal with the `◢ SHADOW TUI` HUD strip on top |
+| `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper, Caps Lock warning, AUTHORIZED ACCESS ONLY |
+| `starship.toml` | `▌SHADOW ~/ ❯` prompt |
+| `bin/shadow-wifi` | `campus ucalgary` (UC-Secure + AirUC-Secure fallback) / `campus eduroam`, PEAP/MSCHAPv2 against the system CAs + `ucalgary.ca`; `repair` ladder (CA → SECLEVEL=1 → PEAP version → MAC permanent → ARP/renew → SECLEVEL=0), stops after a rejected password; live EAP/TLS `log` |
+| `bin/shadow-net` | 網 NETWORK panel (`Mod+N`): ↵ connect · c UC-Secure · e eduroam · R repair · F fix device · L log |
+| `bin/shadow-fix` | 修理 FIX CENTER (`Mod+Shift+H`): polkit, xwayland-satellite, portals, dark GTK, Discord update loop, VS Code keyring, Chromium-family flags, Intel VA-API, greetd keyring; login checks (faillock, wheel, expiry, Caps Lock); triage after updates |
+| `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
+| `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
+| `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
+| `art/wallpaper.svg` | contour lines + Vitruvian figure, rendered to PNG at install |
+| `boot/` | GRUB theme, Plymouth splash with LUKS prompt, greetd + tuigreet login — `boot/install-boot.sh` |
+
+## Install
+
+```sh
+cd ~/shadow-niri
+chmod +x install.sh && ./install.sh
+niri-session                          # from a TTY
+shadow-wifi campus ucalgary           # campus Wi-Fi (asks for user + password)
+```
+
+### Boot chain (opt-in)
+
+```sh
+./boot/install-boot.sh --dry-run      # print every command, change nothing
+./boot/install-boot.sh                # asks before GRUB, Plymouth and greetd, one at a time
+./boot/install-boot.sh --plymouth     # only one part
+```
+
+- **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`, fonts made with `grub-mkfont` from JetBrains Mono, `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
+- **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box), adds `quiet splash`, rebuilds the initramfs.
+- **greetd:** tuigreet styled to match; F2 command line, F3 session, F12 power.
+
+Every edited file is backed up as `*.shadow-bak-DATE`.
+
+## Keys
+
+| Key | Action |
+|-----|--------|
+| `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 start / 起動 launcher |
+| `Mod+A` · `Mod+W` | 速 quick settings · 卓 widgets |
+| `Mod+N` · `Mod+Shift+H` · `Mod+U` | 網 network · 修理 fix center · 更新 update |
+| `Ctrl+Shift+Esc` | 処理 tasks (btop) |
+| `Mod+H` `Mod+L` / `Mod+J` `Mod+K` | focus column / window |
+| `Mod+Ctrl+H/L` | move column |
+| `Mod+Tab` | next window |
+| `Mod+O` | overview |
+| `Mod+T` | tabbed column |
+| `Mod+R` / `Mod+F` | cycle width / maximize column |
+| `Mod+1-9` · `Mod+Ctrl+←/→` | workspace 壱–玖 · previous / next |
+| `Mod+Shift+B` | hide / show the bars |
+| `Mod+Alt+L` | 施錠 lock |
+| `Mod+F1` | every key, with its bilingual title |
+
+## Not carried over from Shadow TUI
+
+Shadow TUI 10.0 runs on its own compositor; these need its daemons and have no niri equivalent here: the habit-learning power daemon (`LEARNING d/7`, NPU card), kinetic unfold animations, the Lua self-healing layer, GitHub state sync, and the optional security package. The mockups show them as design targets.
+
+## Mockups
+
+Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live on the design canvas. Their sources are in `docs/mockups/*.dc.html`; they render inside the canvas editor, not as standalone pages.
+
+## Layout of this repository
+
+```
+niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
+bin/        shadow-wifi · shadow-net · shadow-fix · shadow-update · shadow-power · shadow-widgets
+art/        wallpaper.svg (rendered to PNG at install)
+boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
+docs/       mockups/
+install.sh  packages + links
+```

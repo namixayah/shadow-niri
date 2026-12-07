@@ -1,0 +1,250 @@
+// SHADOW//NIRI — niri compositor config
+// ~/.config/niri/config.kdl   (validate: niri validate)
+// Palette: void #050607 · line #2A2F30 · dim #8B9393 · fg #E8ECEC · signal #5CFFE0 · alert #FF8A3D
+
+input {
+    keyboard {
+        xkb { layout "us"; }
+        repeat-delay 250
+        repeat-rate 40
+    }
+    touchpad {
+        tap
+        natural-scroll
+        dwt
+    }
+    focus-follows-mouse max-scroll-amount="0%"
+    warp-mouse-to-focus
+}
+
+// Adjust to your monitor: `niri msg outputs`
+// output "eDP-1" {
+//     mode "2880x1800@120"
+//     scale 1.5
+// }
+
+layout {
+    gaps 18
+    center-focused-column "on-overflow"
+    always-center-single-column
+    background-color "#050607"
+
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }
+    default-column-width { proportion 0.5; }
+
+    // Thin HUD frame: 1px signal ring on the focused window, nothing on the rest
+    focus-ring {
+        width 1
+        active-color "#5CFFE0"
+        inactive-color "#2A2F30"
+    }
+    border {
+        width 1
+        active-color "#E8ECEC"
+        inactive-color "#2A2F30"
+        urgent-color "#FF8A3D"
+    }
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=0
+        color "#E8ECEC22"
+        inactive-color "#00000000"
+    }
+    tab-indicator {
+        width 2
+        gap 6
+        active-color "#5CFFE0"
+        inactive-color "#3A4142"
+    }
+    insert-hint { color "#5CFFE033"; }
+}
+
+overview {
+    zoom 0.45
+    backdrop-color "#020303"
+}
+
+prefer-no-csd
+screenshot-path "~/Pictures/Screenshots/shadow_%Y-%m-%d_%H-%M-%S.png"
+hotkey-overlay { skip-at-startup; }
+
+// Session fixes carried over from Shadow TUI Restricted (system/shadow-session):
+// Qt falls back to X11 instead of crashing, Java apps stop opening grey, Firefox/Electron/SDL go native.
+environment {
+    QT_QPA_PLATFORM "wayland;xcb"
+    SDL_VIDEODRIVER "wayland,x11"
+    MOZ_ENABLE_WAYLAND "1"
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    _JAVA_AWT_WM_NONREPARENTING "1"
+    XDG_CURRENT_DESKTOP "niri"
+}
+
+spawn-at-startup "waybar"
+spawn-at-startup "swaync"
+spawn-at-startup "xwayland-satellite"
+spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+spawn-at-startup "sh" "-c" "swaybg -i ~/.local/share/shadow-niri/wallpaper.png -m fill -c '#050607'"
+spawn-at-startup "swayidle" "-w" "timeout" "600" "hyprlock" "timeout" "900" "niri msg action power-off-monitors" "before-sleep" "hyprlock"
+// After an update, triage what broke (Shadow: "repairs after updates, never during")
+spawn-at-startup "sh" "-c" "sleep 20; shadow-fix triage --notify"
+
+// Fast, sharp motion — no bounce
+animations {
+    workspace-switch { spring damping-ratio=1.0 stiffness=900 epsilon=0.0001; }
+    horizontal-view-movement { spring damping-ratio=1.0 stiffness=700 epsilon=0.0001; }
+    window-open { duration-ms 160; curve "ease-out-expo"; }
+    window-close { duration-ms 120; curve "ease-out-quad"; }
+}
+
+// Square everything; terminals slightly translucent over the grid
+window-rule {
+    geometry-corner-radius 0
+    clip-to-geometry true
+    draw-border-with-background false
+}
+window-rule {
+    match app-id="^kitty$"
+    opacity 0.95
+}
+window-rule {
+    match is-active=false
+    opacity 0.82
+}
+window-rule {
+    match app-id="^pavucontrol$"
+    match app-id="^nm-connection-editor$"
+    open-floating true
+}
+// Shadow tools (網 network, 修理 fix, 更新 update, 卓 widgets) open as floating HUD panels
+window-rule {
+    match app-id="^shadow-"
+    open-floating true
+    default-column-width { fixed 980; }
+    default-window-height { fixed 640; }
+    border { active-color "#5CFFE0"; }
+}
+window-rule {
+    match app-id="^shadow-widgets$"
+    default-column-width { fixed 560; }
+    default-window-height { fixed 520; }
+    default-floating-position x=24 y=24 relative-to="bottom-left"
+}
+
+layer-rule {
+    match namespace="^notifications$"
+    block-out-from "screencast"
+}
+
+binds {
+    // 訓練 FIELD TRAINING: niri's hotkey overlay lists every bilingual title below
+    Mod+Shift+Slash { show-hotkey-overlay; }
+    Mod+F1          { show-hotkey-overlay; }
+
+    // Launch — Shadow TUI key map
+    Mod+Return hotkey-overlay-title="端末 TERMINAL"        { spawn "kitty"; }
+    Mod+Space  hotkey-overlay-title="始 START"             { spawn "fuzzel" "--prompt=始 ❯ "; }
+    Mod+D      hotkey-overlay-title="起動 LAUNCH"          { spawn "fuzzel"; }
+    Mod+E      hotkey-overlay-title="書類 FILES"           { spawn "kitty" "--class" "yazi" "-e" "yazi"; }
+    Mod+N      hotkey-overlay-title="網 NETWORK"           { spawn "kitty" "--class" "shadow-net" "-e" "shadow-net"; }
+    Mod+A      hotkey-overlay-title="速 QUICK SETTINGS"    { spawn "swaync-client" "-t" "-sw"; }
+    Mod+W      hotkey-overlay-title="卓 WIDGETS"           { spawn "kitty" "--class" "shadow-widgets" "-e" "shadow-widgets"; }
+    Mod+U      hotkey-overlay-title="更新 UPDATE"          { spawn "kitty" "--class" "shadow-update" "-e" "shadow-update"; }
+    Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "kitty" "--class" "shadow-fix" "-e" "shadow-fix"; }
+    Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "kitty" "-e" "sh" "-c" "${EDITOR:-nano} ~/.config/niri/config.kdl"; }
+    Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
+    Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "hyprlock"; }
+    Mod+Escape { spawn "hyprlock"; }
+    Mod+Shift+N { spawn "swaync-client" "-C"; }
+
+    // Windows / columns (vim keys + arrows)
+    Mod+Q { close-window; }
+    Mod+H     { focus-column-left; }
+    Mod+L     { focus-column-right; }
+    Mod+J     { focus-window-or-workspace-down; }
+    Mod+K     { focus-window-or-workspace-up; }
+    Mod+Left  { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Down  { focus-window-or-workspace-down; }
+    Mod+Up    { focus-window-or-workspace-up; }
+    Mod+Ctrl+H { move-column-left; }
+    Mod+Ctrl+L { move-column-right; }
+    Mod+Ctrl+J { move-window-down-or-to-workspace-down; }
+    Mod+Ctrl+K { move-window-up-or-to-workspace-up; }
+    Mod+Shift+Left  { move-column-to-monitor-left; }
+    Mod+Shift+Right { move-column-to-monitor-right; }
+    Mod+Home { focus-column-first; }
+    Mod+End  { focus-column-last; }
+    Mod+Tab  { focus-window-down-or-column-right; }
+    Mod+Shift+Tab { focus-window-up-or-column-left; }
+
+    Mod+BracketLeft  { consume-or-expel-window-left; }
+    Mod+BracketRight { consume-or-expel-window-right; }
+    Mod+Period { expel-window-from-column; }
+    Mod+T      { toggle-column-tabbed-display; }
+
+    Mod+O repeat=false { toggle-overview; }
+    Mod+R { switch-preset-column-width; }
+    Mod+Shift+R { reset-window-height; }
+    Mod+F { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+C { center-column; }
+    Mod+V { toggle-window-floating; }
+    Mod+Shift+V { switch-focus-between-floating-and-tiling; }
+    Mod+Minus { set-column-width "-10%"; }
+    Mod+Equal { set-column-width "+10%"; }
+
+    // Workspaces
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+6 { focus-workspace 6; }
+    Mod+7 { focus-workspace 7; }
+    Mod+8 { focus-workspace 8; }
+    Mod+9 { focus-workspace 9; }
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+Shift+2 { move-column-to-workspace 2; }
+    Mod+Shift+3 { move-column-to-workspace 3; }
+    Mod+Shift+4 { move-column-to-workspace 4; }
+    Mod+Shift+5 { move-column-to-workspace 5; }
+    Mod+Shift+6 { move-column-to-workspace 6; }
+    Mod+Shift+7 { move-column-to-workspace 7; }
+    Mod+Shift+8 { move-column-to-workspace 8; }
+    Mod+Shift+9 { move-column-to-workspace 9; }
+    Mod+Grave { focus-workspace-previous; }
+    Mod+Ctrl+Left  { focus-workspace-up; }
+    Mod+Ctrl+Right { focus-workspace-down; }
+
+    // Scroll the strip with the wheel
+    Mod+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+    Mod+WheelScrollUp   cooldown-ms=150 { focus-workspace-up; }
+    Mod+WheelScrollRight { focus-column-right; }
+    Mod+WheelScrollLeft  { focus-column-left; }
+    Mod+Shift+WheelScrollDown { focus-column-right; }
+    Mod+Shift+WheelScrollUp   { focus-column-left; }
+
+    // Media / hardware
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1.0" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute        allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn "brightnessctl" "set" "5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "set" "5%-"; }
+
+    // Capture
+    Print      { screenshot; }
+    Ctrl+Print { screenshot-screen; }
+    Alt+Print  { screenshot-window; }
+
+    // Session
+    Mod+Shift+Escape { toggle-keyboard-shortcuts-inhibit; }
+    Mod+Shift+B hotkey-overlay-title="HIDE / SHOW BARS" { spawn "pkill" "-SIGUSR1" "waybar"; }
+    Mod+Shift+E hotkey-overlay-title="退出 LOG OUT" { quit; }
+    Mod+Shift+P { power-off-monitors; }
+}

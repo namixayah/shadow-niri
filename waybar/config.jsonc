@@ -1,0 +1,119 @@
+// SHADOW//NIRI — waybar   (~/.config/waybar/config.jsonc)
+// No taskbar. The top HUD holds every readout (each shown once); a thin left rail is the dock.
+[
+  {
+    "name": "hud",
+    "layer": "top",
+    "position": "top",
+    "height": 40,
+    "spacing": 0,
+    "modules-left": ["custom/brand", "niri/workspaces", "niri/window"],
+    "modules-center": ["clock#hud", "custom/date"],
+    "modules-right": ["battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update"],
+
+    "custom/brand": { "format": "SHADOW//NIRI", "tooltip": false, "on-click": "fuzzel --prompt='始 ❯ '" },
+
+    "niri/workspaces": {
+      "format": "{icon}",
+      "format-icons": {
+        "1": "壱", "2": "弐", "3": "参", "4": "肆", "5": "伍",
+        "6": "陸", "7": "漆", "8": "捌", "9": "玖", "default": "◇"
+      }
+    },
+
+    // Bilingual label for the focused app, like the Shadow title bars (端末 TERMINAL)
+    "niri/window": {
+      "format": "{app_id}",
+      "max-length": 40,
+      "rewrite": {
+        "kitty": "▌端末 TERMINAL",
+        "firefox": "▌閲覧 BROWSER",
+        "(code|code-oss|Code)": "▌符号 CODE",
+        "yazi": "▌書類 FILES",
+        "shadow-tasks": "▌処理 TASKS",
+        "shadow-net": "▌網 NETWORK",
+        "shadow-fix": "▌修理 FIX CENTER",
+        "shadow-update": "▌更新 UPDATE",
+        "shadow-widgets": "▌卓 WIDGETS"
+      }
+    },
+
+    "clock#hud": { "interval": 1, "format": "{:%H:%M:%S}", "tooltip": false,
+                   "on-click": "kitty --class shadow-widgets -e shadow-widgets" },
+    // date with the Japanese weekday (月 火 水 …), no ja_JP locale needed
+    "custom/date": {
+      "exec": "set -- 月 火 水 木 金 土 日; shift $(( $(date +%u) - 1 )); echo \"$(date +%m-%d) $1\"",
+      "interval": 60,
+      "tooltip": false,
+      "on-click": "kitty --class shadow-widgets -e shadow-widgets"
+    },
+    "pulseaudio": {
+      "format": "音 {volume}",
+      "format-muted": "音 MUTE",
+      "on-click": "swaync-client -t -sw",
+      "on-click-right": "pavucontrol"
+    },
+    // gold 更新 badge; empty (and hidden) when there is nothing to install
+    "custom/update": {
+      "exec": "shadow-update --waybar",
+      "return-type": "json",
+      "interval": 3600,
+      "signal": 8,
+      "on-click": "kitty --class shadow-update -e shadow-update"
+    },
+
+    "battery": {
+      "interval": 20,
+      "states": { "warning": 25, "critical": 12 },
+      "format": "BAT {capacity}% {power:.1f}W",
+      "format-charging": "BAT {capacity}% ▲",
+      "format-plugged": "AC {capacity}%"
+    },
+    "temperature": {
+      "critical-threshold": 90,
+      "format": "PKG {temperatureC}°C",
+      "format-critical": "▲ PKG {temperatureC}°C"
+    },
+    "custom/power": {
+      "exec": "shadow-power waybar",
+      "return-type": "json",
+      "interval": 15,
+      "on-click": "shadow-power cycle",
+      "signal": 9
+    },
+    "custom/wifi": {
+      "exec": "shadow-wifi waybar",
+      "return-type": "json",
+      "interval": 10,
+      "on-click": "kitty --class shadow-net -e shadow-net"
+    }
+  },
+
+  // The dock: a thin rail on the left replaces the taskbar. Start on top, running apps
+  // below it, tray at the foot. Clock, Wi-Fi, battery and volume live only in the HUD above,
+  // so nothing is shown twice and no bar sits under the windows.
+  {
+    "name": "dock",
+    "layer": "top",
+    "position": "left",
+    "width": 56,
+    "spacing": 8,
+    "modules-left": ["custom/start", "wlr/taskbar"],
+    "modules-right": ["tray"],
+
+    "custom/start": {
+      "format": "✦",
+      "tooltip-format": "始 START — Mod+Space",
+      "on-click": "fuzzel --prompt='始 ❯ '"
+    },
+    "wlr/taskbar": {
+      "format": "{icon}",
+      "icon-size": 20,
+      "tooltip-format": "{title}",
+      "on-click": "activate",
+      "on-click-middle": "close",
+      "ignore-list": ["shadow-widgets"]
+    },
+    "tray": { "icon-size": 16, "spacing": 10 }
+  }
+]

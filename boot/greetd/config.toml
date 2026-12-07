@@ -1,0 +1,9 @@
+# SHADOW//NIRI — login screen (greetd + tuigreet), /etc/greetd/config.toml
+# Static console login in the spirit of shadow-greet: AUTHORIZED ACCESS ONLY,
+# F2 command line (TERMINAL UI), F3 session switch, F12 power menu.
+[terminal]
+vt = 1
+
+[default_session]
+user = "greeter"
+command = "tuigreet --time --time-format '%H:%M  %Y-%m-%d' --remember --remember-user-session --asterisks --asterisks-char '■' --greeting 'SHADOW//NIRI — AUTHORIZED ACCESS ONLY' --window-padding 2 --container-padding 2 --prompt-padding 1 --theme 'border=white;title=white;greet=gray;prompt=cyan;input=white;time=white;action=gray;button=cyan;container=black' --power-shutdown 'systemctl poweroff' --power-reboot 'systemctl reboot' --cmd niri-session"

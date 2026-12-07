@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SHADOW//NIRI apps and flyouts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&amp;family=Chakra+Petch:wght@500;600;700&amp;family=Noto+Sans+JP:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050607}
+a{color:#5CFFE0}a:hover{color:#E8ECEC}
+.l{font:500 11px/1.4 'JetBrains Mono','Noto Sans JP',monospace;letter-spacing:.14em;text-transform:uppercase;color:#8B9393}
+.p{border:1px solid #3A4142;background:rgba(10,12,13,.92);display:flex;flex-direction:column;min-width:0}
+.tb{display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 14px;border-bottom:1px solid #2A2F30;flex:none}
+.b{background:transparent;border:1px solid #3A4142;color:#8B9393;font:500 11px 'Noto Sans JP',monospace;letter-spacing:.1em;padding:8px 10px;min-height:34px}
+.r{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #1A1E1F;font-size:13px}
+.ok{color:#5CFFE0}.wa{color:#D4AA5A}.er{color:#FF8A3D}
+</style>
+</helmet>
+<div style="width:1920px;height:1200px;box-sizing:border-box;padding:44px 56px;background:#050607;color:#E8ECEC;font-family:'JetBrains Mono','Noto Sans JP',monospace;background-image:linear-gradient(rgba(232,236,236,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(232,236,236,.025) 1px,transparent 1px);background-size:40px 40px;display:flex;flex-direction:column;gap:26px">
+
+<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1px solid #2A2F30;padding-bottom:16px">
+<div>
+<div class="l" style="margin-bottom:6px">// 03 — SHADOW APPS ON NIRI</div>
+<h1 style="margin:0;font:700 42px 'Chakra Petch',sans-serif;letter-spacing:.12em">NETWORK · FIX · FLYOUTS · POWER · UPDATE</h1>
+</div>
+<div class="l" style="text-align:right;line-height:1.9">EACH OPENS AS A NIRI COLUMN OR LAYER-SHELL FLYOUT<br>UC-SECURE / EDUROAM · SELF-REPAIR · LEARNING POWER</div>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:26px;flex:1;min-height:0">
+
+<!-- 1 network -->
+<div class="p" style="border-color:#E8ECEC">
+<div class="tb"><span class="l" style="color:#E8ECEC">網 NETWORK // SHADOW-NET</span><span class="l">MOD+N</span></div>
+<div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;min-height:0">
+<div>
+<div class="r"><span><span class="ok">★</span> UC-Secure</span><span class="l ok">−61 DBM · PEAP/TLS1.2 OK</span></div>
+<div class="r"><span>&nbsp; AirUC-Secure</span><span class="l">−70 DBM · FALLBACK</span></div>
+<div class="r"><span>&nbsp; eduroam</span><span class="l">−64 DBM · SAVED</span></div>
+</div>
+<div style="border:1px solid #3A4142;padding:10px 12px">
+<div class="l" style="color:#E8ECEC;margin-bottom:6px">CAMPUS SETUP // UCALGARY PRESET</div>
+<div style="font-size:12px;line-height:1.75;color:#8B9393">
+<div>EAP ......... PEAP / MSCHAPv2</div>
+<div>USER ........ first half of your email</div>
+<div>CA .......... system bundle · domain ucalgary.ca</div>
+<div>EDUROAM ..... full email · realm-checked</div>
+</div>
+</div>
+<div style="font-size:12px;line-height:1.7;background:#0A0C0D;border:1px solid #2A2F30;padding:8px 12px">
+<div class="l" style="margin-bottom:4px">LIVE EAP/TLS LOG</div>
+<div style="color:#8B9393">21:46:58 assoc UC-Secure ch36 ......... <span class="ok">ok</span></div>
+<div style="color:#8B9393">21:46:59 tls handshake ............... <span class="er">alert</span></div>
+<div style="color:#8B9393">21:46:59 repair: SECLEVEL=1 (scoped) .. <span class="wa">applied</span></div>
+<div style="color:#8B9393">21:47:01 mschapv2 / dhcp ............ <span class="ok">ok</span></div>
+</div>
+<div class="l">↵ CONNECT · C UC-SECURE · E EDUROAM · R REPAIR · F FIX DEVICE</div>
+</div>
+</div>
+
+<!-- 2 fix center -->
+<div class="p">
+<div class="tb"><span class="l" style="color:#E8ECEC">修理 FIX CENTER</span><span class="l">MOD+SHIFT+H</span></div>
+<div style="display:flex;gap:4px;padding:12px 16px 0">
+<span class="l" style="background:#E8ECEC;color:#050607;padding:4px 8px">ISSUES</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">TASKS</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">LOGIN</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">UPDATE</span>
+</div>
+<div style="padding:8px 16px;font-size:12px">
+<div class="r"><span>Polkit agent missing</span><span class="er">INSTALL</span></div>
+<div class="r"><span>X11 apps → xwayland-satellite</span><span class="ok">✓</span></div>
+<div class="r"><span>Portals → gnome + gtk</span><span class="ok">✓</span></div>
+<div class="r"><span>Java grey windows → NONREPARENTING</span><span class="ok">✓</span></div>
+<div class="r"><span>Discord update loop → SKIP_HOST_UPDATE</span><span class="wa">FIX</span></div>
+<div class="r"><span>VS Code keyring → gnome-libsecret</span><span class="wa">FIX</span></div>
+<div class="r"><span>Firefox VA-API → intel-media-driver</span><span class="wa">FIX</span></div>
+<div class="r"><span>Keyring unlock at login (pam, optional)</span><span class="ok">✓</span></div>
+</div>
+<div style="display:flex;gap:6px;padding:4px 16px 14px;margin-top:auto">
+<button class="b" type="button" style="background:#E8ECEC;color:#050607;border-color:#E8ECEC">FIX ALL</button><button class="b" type="button">NO-PASSWORD ONLY</button><button class="b" type="button">PICK…</button>
+</div>
+</div>
+
+<!-- 3 quick settings -->
+<div class="p">
+<div class="tb"><span class="l" style="color:#E8ECEC">速 QUICK SETTINGS</span><span class="l">MOD+A</span></div>
+<div style="padding:14px 16px;display:flex;flex-direction:column;gap:14px">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<button class="b" type="button" style="text-align:left;background:#E8ECEC;color:#050607;border-color:#E8ECEC;padding:12px">網 WI-FI<br>UC-SECURE</button>
+<button class="b" type="button" style="text-align:left;padding:12px">藍 BLUETOOTH<br>OFF</button>
+<button class="b" type="button" style="text-align:left;padding:12px">機 AIRPLANE<br>OFF</button>
+<button class="b" type="button" style="text-align:left;padding:12px">音 MUTE<br>OFF</button>
+</div>
+<div>
+<div class="l" style="display:flex;justify-content:space-between"><span>輝 BRIGHTNESS</span><span>64</span></div>
+<div style="position:relative;height:16px;margin-top:6px"><div style="position:absolute;top:7px;left:0;right:0;height:1px;background:#3A4142"></div><div style="position:absolute;top:6px;left:0;width:64%;height:3px;background:#E8ECEC"></div><div style="position:absolute;left:64%;top:2px;width:10px;height:10px;background:#5CFFE0"></div></div>
+</div>
+<div>
+<div class="l" style="display:flex;justify-content:space-between"><span>音 VOLUME</span><span>62</span></div>
+<div style="position:relative;height:16px;margin-top:6px"><div style="position:absolute;top:7px;left:0;right:0;height:1px;background:#3A4142"></div><div style="position:absolute;top:6px;left:0;width:62%;height:3px;background:#E8ECEC"></div><div style="position:absolute;left:62%;top:2px;width:10px;height:10px;background:#5CFFE0"></div></div>
+</div>
+<div class="l" style="display:flex;justify-content:space-between;border-top:1px solid #2A2F30;padding-top:10px"><span>電 BAT 73% · 3H 40M LEFT</span><span>設定 · 施錠</span></div>
+</div>
+</div>
+
+<!-- 4 widgets -->
+<div class="p">
+<div class="tb"><span class="l" style="color:#E8ECEC">卓 WIDGETS</span><span class="l">MOD+W</span></div>
+<div style="padding:14px 16px;display:flex;gap:18px">
+<div style="flex:1;min-width:0">
+<div style="font:700 44px 'Chakra Petch',sans-serif;letter-spacing:.08em;line-height:1">21:47</div>
+<div class="l" style="margin-top:6px">MON 07 DEC 2026</div>
+<div style="font:500 13px 'Noto Sans JP',sans-serif;color:#8B9393;margin-top:2px">2026年12月7日 月曜日</div>
+<div style="margin-top:14px;border:1px solid #D4AA5A;padding:10px">
+<div class="l wa">更新 UPDATE READY</div>
+<button class="b" type="button" style="margin-top:8px;background:#D4AA5A;color:#050607;border-color:#D4AA5A">INSTALL NOW</button>
+</div>
+</div>
+<div style="width:200px">
+<div class="l" style="margin-bottom:6px">DECEMBER // 十二月</div>
+<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;font-size:11px;text-align:center">
+<sc-for list="{{ heads }}" as="h" hint-placeholder-count="7"><span style="color:#3A4142;padding:2px 0">{{ h }}</span></sc-for>
+<sc-for list="{{ days }}" as="d" hint-placeholder-count="35"><span style="{{ d.style }}">{{ d.n }}</span></sc-for>
+</div>
+</div>
+</div>
+<div style="padding:0 16px 14px">
+<div class="l" style="margin-bottom:6px">WORKSPACES // EDP-1 · DP-1</div>
+<div style="display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;font:500 12px 'Noto Sans JP';text-align:center">
+<span style="border:1px solid #3A4142;padding:4px 0;color:#8B9393">壱</span><span style="border:1px solid #3A4142;padding:4px 0;color:#8B9393">弐</span><span style="border:1px solid #E8ECEC;padding:4px 0;background:#E8ECEC;color:#050607">参</span><span style="border:1px solid #3A4142;padding:4px 0;color:#8B9393">肆</span><span style="border:1px solid #2A2F30;padding:4px 0;color:#3A4142">伍</span><span style="border:1px solid #2A2F30;padding:4px 0;color:#3A4142">陸</span><span style="border:1px solid #2A2F30;padding:4px 0;color:#3A4142">漆</span><span style="border:1px solid #2A2F30;padding:4px 0;color:#3A4142">捌</span><span style="border:1px solid #2A2F30;padding:4px 0;color:#3A4142">玖</span>
+</div>
+</div>
+</div>
+
+<!-- 5 power -->
+<div class="p">
+<div class="tb"><span class="l" style="color:#E8ECEC">電 POWER // SHADOW-POWERD</span><span class="l">LEARNING 4/7</span></div>
+<div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+<div>
+<div class="l" style="margin-bottom:6px">MODE</div>
+<div style="display:flex;gap:4px;flex-wrap:wrap">
+<span class="l" style="background:#E8ECEC;color:#050607;padding:4px 8px">AUTO</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">PERFORMANCE</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">BALANCED</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">QUIET</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">COOL</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">LOW-POWER</span>
+</div>
+</div>
+<div>
+<div class="l" style="margin-bottom:6px">CHARGING // SMART → 60–80 % (82 % ON AC THIS WEEK)</div>
+<div style="display:flex;gap:4px">
+<span class="l" style="border:1px solid #5CFFE0;color:#5CFFE0;padding:4px 8px">SMART</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">ADAPTIVE</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">60–80 %</span><span class="l" style="border:1px solid #3A4142;padding:4px 8px">100 % ONCE</span>
+</div>
+</div>
+<div>
+<div class="l" style="margin-bottom:6px">HABIT MODEL // DAY 4 OF 7 · RELEARNS AFTER PACMAN -SYU</div>
+<div style="display:flex;gap:3px"><span style="flex:1;height:8px;background:#5CFFE0"></span><span style="flex:1;height:8px;background:#5CFFE0"></span><span style="flex:1;height:8px;background:#5CFFE0"></span><span style="flex:1;height:8px;background:#5CFFE0"></span><span style="flex:1;height:8px;background:#2A2F30"></span><span style="flex:1;height:8px;background:#2A2F30"></span><span style="flex:1;height:8px;background:#2A2F30"></span></div>
+</div>
+<div style="font-size:12px">
+<div class="r"><span>firefox</span><span class="l">2.1 W</span></div>
+<div class="r"><span>kitty</span><span class="l">0.3 W</span></div>
+</div>
+</div>
+</div>
+
+<!-- 6 update -->
+<div class="p">
+<div class="tb"><span class="l" style="color:#E8ECEC">更新 UPDATE</span><span class="l">MOD+U</span></div>
+<div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;flex:1">
+<div style="display:flex;justify-content:space-between;align-items:center">
+<div><div style="font:700 20px 'Chakra Petch',sans-serif;letter-spacing:.08em" class="wa">12 PACKAGES READY</div><div class="l">STAGED · BUILT AT IDLE PRIORITY · ON AC</div></div>
+<span class="l" style="border:1px solid #3A4142;padding:4px 8px">CHECK</span>
+</div>
+<div style="font-size:12px">
+<div class="r"><span>linux-zen</span><span class="l">KERNEL · RELEARN</span></div>
+<div class="r"><span>niri</span><span class="l">COMPOSITOR</span></div>
+<div class="r"><span>mesa</span><span class="l">GRAPHICS</span></div>
+<div class="r"><span>+ 9 more</span><span class="l">LIBRARIES</span></div>
+</div>
+<div class="l">SNAPSHOT BEFORE · REPAIRS RUN AFTER, NEVER DURING · LOGIN PAUSED WHILE WRITING</div>
+<div style="display:flex;gap:6px;margin-top:auto">
+<button class="b" type="button" style="background:#D4AA5A;color:#050607;border-color:#D4AA5A">UPDATE</button><button class="b" type="button">UNDO LAST UPDATE</button>
+</div>
+</div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1200}}'>
+class Component extends DCLogic {
+renderVals() {
+const days = [];
+for (let i = 0; i < 1; i++) days.push({ n: '', style: 'padding:3px 0' });
+for (let d = 1; d <= 31; d++) {
+days.push({ n: String(d), style: d === 7 ? 'padding:3px 0;background:#5CFFE0;color:#050607;font-weight:700' : 'padding:3px 0;color:#8B9393' });
+}
+return { heads: ['月','火','水','木','金','土','日'], days };
+}
+}
+</script>
+</body>
+</html>

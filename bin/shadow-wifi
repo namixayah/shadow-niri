@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# shadow-wifi — UC-Secure / AirUC-Secure / eduroam setup and step-by-step repair (NetworkManager).
+# Ported from Shadow TUI Restricted core/src/wifi.rs: same presets, same repair ladder.
+#
+#   shadow-wifi campus ucalgary [--user NAME]     UC-Secure + AirUC-Secure (user = first half of your email)
+#   shadow-wifi campus eduroam  [--user EMAIL]    eduroam (user = your FULL email, realm-checked)
+#   shadow-wifi repair [PROFILE]                  run the repair ladder until it connects
+#   shadow-wifi status | log | waybar [--short]
+set -uo pipefail
+
+PREFIX="shadow-"
+CA_BUNDLE="/etc/ssl/certs/ca-certificates.crt"
+REALM="ucalgary.ca"
+
+die() { echo "■ shadow-wifi: $*" >&2; exit 1; }
+say() { printf '  %-34s %s\n' "$1" "$2"; }
+command -v nmcli >/dev/null || die "nmcli not found — install networkmanager and enable NetworkManager.service"
+
+iface() { nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}'; }
+
+# Store the password through nmcli's editor on stdin, so it never appears on a command line.
+set_secret() {  # set_secret PROFILE PASSWORD
+  printf 'set 802-1x.password %s\nsave persistent\nquit\n' "$2" | nmcli connection edit "$1" >/dev/null
+}
+
+add_profile() {  # add_profile SSID IDENTITY DOMAIN PRIORITY PASSWORD
+  local ssid=$1 ident=$2 domain=$3 prio=$4 pw=$5 name="${PREFIX}$1"
+  nmcli connection delete "$name" >/dev/null 2>&1 || true
+  nmcli connection add type wifi con-name "$name" ifname "*" ssid "$ssid" \
+    wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 \
+    802-1x.identity "$ident" 802-1x.password-flags 0 \
+    802-1x.ca-cert "$CA_BUNDLE" 802-1x.domain-suffix-match "$domain" \
+    connection.autoconnect yes connection.autoconnect-priority "$prio" >/dev/null \
+    || die "could not create $name"
+  set_secret "$name" "$pw"
+  say "$ssid" "PEAP/MSCHAPv2 · CA system · $domain · saved"
+}
+
+campus() {
+  local preset=${1:-} user=""
+  shift || true
+  [[ ${1:-} == --user ]] && user=${2:-}
+  case $preset in
+    ucalgary)
+      [[ -n $user ]] || read -rp "UCalgary username (first half of your email): " user
+      user=${user%%@*}   # UC-Secure wants the part before @
+      ;;
+    eduroam)
+      [[ -n $user ]] || read -rp "eduroam username (your FULL email): " user
+      [[ $user == *@* ]] || user="$user@$REALM"
+      ;;
+    *) die "campus ucalgary|eduroam [--user NAME]" ;;
+  esac
+  read -rsp "password (stored by NetworkManager, never on a command line): " pw; echo
+  echo "■ 網 CAMPUS SETUP // $preset"
+  if [[ $preset == ucalgary ]]; then
+    add_profile "UC-Secure"    "$user" "$REALM" 30 "$pw"
+    add_profile "AirUC-Secure" "$user" "$REALM" 20 "$pw"
+    say "" "AirUC-Secure is the fallback while UCalgary is mid-rename"
+  else
+    add_profile "eduroam" "$user" "${user#*@}" 10 "$pw"
+  fi
+  unset pw
+  up_profile "${PREFIX}$([[ $preset == ucalgary ]] && echo UC-Secure || echo eduroam)" \
+    || echo "  ▲ not connected yet — run: shadow-wifi repair"
+}
+
+up_profile() {  # returns 0 when connected; 2 on a password failure
+  local out
+  out=$(nmcli --wait 30 connection up "$1" 2>&1) && return 0
+  if grep -qiE 'secrets were required|no secrets|802-1x.*password' <<<"$out"; then return 2; fi
+  # UCalgary: if this SSID isn't in range, the other one may be.
+  if [[ $1 == "${PREFIX}UC-Secure" ]] && nmcli -t connection show | grep -q "^${PREFIX}AirUC-Secure:"; then
+    echo "  UC-Secure not in range here — trying AirUC-Secure (UCalgary is mid-rename)"
+    nmcli --wait 30 connection up "${PREFIX}AirUC-Secure" >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+
+modify() { nmcli connection modify "$@" >/dev/null 2>&1; }
+
+repair() {
+  local name=${1:-}
+  if [[ -z $name ]]; then
+    name=$(nmcli -t -f NAME connection show | grep -m1 "^${PREFIX}") || die "no shadow- Wi-Fi profile; run: shadow-wifi campus ucalgary"
+  fi
+  local dev; dev=$(iface)
+  echo "■ 網 REPAIR LADDER // $name"
+  local -a steps=(ca-system tls-seclevel1 peapver mac-permanent arp-renew tls-seclevel0)
+  for s in "${steps[@]}"; do
+    case $s in
+      ca-system)     modify "$name" 802-1x.ca-cert "$CA_BUNDLE" 802-1x.system-ca-certs yes ;;
+      tls-seclevel1) modify "$name" 802-1x.openssl-ciphers "DEFAULT:@SECLEVEL=1" ;;
+      tls-seclevel0) modify "$name" 802-1x.openssl-ciphers "DEFAULT@SECLEVEL=0" ;;
+      peapver)       local cur; cur=$(nmcli -g 802-1x.phase1-peapver connection show "$name")
+                     modify "$name" 802-1x.phase1-peapver "$([[ $cur == 1 ]] && echo 0 || echo 1)" ;;
+      mac-permanent) modify "$name" 802-11-wireless.cloned-mac-address permanent 802-11-wireless.mac-address-randomization never ;;
+      arp-renew)     [[ -n $dev ]] && ip neigh flush dev "$dev" 2>/dev/null; nmcli connection down "$name" >/dev/null 2>&1 ;;
+    esac
+    up_profile "$name"; rc=$?
+    if (( rc == 0 )); then say "$s" "applied · CONNECTED"; check_internet; return 0; fi
+    if (( rc == 2 )); then say "$s" "password rejected — stopping (never retried twice)"; return 1; fi
+    say "$s" "applied · still down"
+  done
+  echo "  ✗ every step tried. Live log: shadow-wifi log"
+  return 1
+}
+
+check_internet() {
+  if ! curl -fsS --max-time 5 -o /dev/null https://archlinux.org 2>/dev/null; then
+    echo "  connected but no internet — try DNS-over-TLS: resolvectl dnsovertls \"$(iface)\" yes"
+  fi
+}
+
+status_line() {  # prints: SSID DBM EAP_STATE CLASS
+  local dev ssid dbm eap name
+  dev=$(iface); [[ -n $dev ]] || { echo "NO-WIFI - - down"; return; }
+  name=$(nmcli -t -f NAME,DEVICE connection show --active | awk -F: -v d="$dev" '$2==d{print $1; exit}')
+  [[ -n $name ]] || { echo "OFFLINE - - down"; return; }
+  ssid=$(nmcli -g 802-11-wireless.ssid connection show "$name")
+  dbm=$(iw dev "$dev" link 2>/dev/null | awk '/signal/{print $2}')
+  if [[ -n $(nmcli -g 802-1x.eap connection show "$name" 2>/dev/null) ]]; then
+    if [[ -n $(nmcli -g 802-1x.openssl-ciphers connection show "$name" 2>/dev/null) ]]; then eap="PEAP/TLS1.2 OK"; else eap="PEAP/TLS OK"; fi
+  else eap="PSK OK"; fi
+  echo "$ssid ${dbm:--} $eap ok"
+}
+
+case ${1:-status} in
+  campus) shift; campus "$@" ;;
+  repair) shift; repair "${1:-}" ;;
+  log)    journalctl -fu NetworkManager -u wpa_supplicant | grep --line-buffered -iE 'eap|tls|peap|mschap|802-1x|assoc|dhcp' ;;
+  status) read -r ssid dbm eap cls < <(status_line); echo "$ssid ${dbm}dBm $eap" ;;
+  waybar)
+    read -r ssid dbm eap cls < <(status_line)
+    if [[ ${2:-} == --short ]]; then text="網 ${dbm}"; [[ $cls == down ]] && text="網 ✗"
+    else text="$ssid ${dbm}dBm $eap"; [[ $cls == down ]] && text="□ $ssid"; fi
+    printf '{"text":"%s","class":"%s","tooltip":"%s"}\n' "$text" "$cls" "$ssid · $eap · click: 網 NETWORK"
+    ;;
+  *) sed -n '2,9p' "$0"; exit 1 ;;
+esac

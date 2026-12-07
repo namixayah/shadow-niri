@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# shadow-widgets — 卓 WIDGETS (Mod+W): clock, bilingual date, calendar, system, update, workspaces.
+W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; S=$'\e[38;2;92;255;224m'; G=$'\e[38;2;212;170;90m'; B=$'\e[1m'; Z=$'\e[0m'
+KANJI=(壱 弐 参 肆 伍 陸 漆 捌 玖)
+WD=(月 火 水 木 金 土 日)
+tput civis; trap 'tput cnorm' EXIT
+while true; do
+  clear
+  printf '\n  %s%s%s\n' "$B$W" "$(date '+%H:%M:%S')" "$Z"
+  printf '  %s%s%s\n' "$D" "$(date '+%a %d %b %Y' | tr a-z A-Z)" "$Z"
+  printf '  %s%s年%s月%s日 %s曜日%s\n\n' "$D" "$(date +%Y)" "$(date +%-m)" "$(date +%-d)" "${WD[$(( $(date +%u) - 1 ))]}" "$Z"
+  cal -m | sed "s/^/  /; s/\b$(date +%-d)\b/$S&$Z/"
+  echo
+  bat=$(cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1)
+  printf '  %s電%s %s%%   %s網%s %s\n' "$D" "$Z" "${bat:--}" "$D" "$Z" "$(shadow-wifi status 2>/dev/null)"
+  n=$(grep -c . "${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri/updates.list" 2>/dev/null); n=${n:-0}
+  (( n > 0 )) && printf '  %s更新 UPDATE READY — %s packages (Mod+U)%s\n' "$G" "$n" "$Z"
+  if command -v jq >/dev/null; then
+    printf '\n  %sWORKSPACES%s  ' "$D" "$Z"
+    niri msg -j workspaces 2>/dev/null | jq -r 'sort_by(.idx)[] | "\(.idx) \(.is_focused)"' | while read -r i f; do
+      k=${KANJI[$((i-1))]:-◇}
+      [[ $f == true ]] && printf '%s[%s]%s ' "$S" "$k" "$Z" || printf '%s ' "$k"
+    done
+    echo
+  fi
+  printf '\n  %sQ CLOSE%s' "$D" "$Z"
+  read -rsn1 -t 5 k && [[ $k == q ]] && exit 0
+done

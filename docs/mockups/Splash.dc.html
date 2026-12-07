@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SHADOW//NIRI Plymouth boot splash</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&amp;family=Chakra+Petch:wght@600;700&amp;family=Noto+Sans+JP:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050607}
+a{color:#5CFFE0}a:hover{color:#E8ECEC}
+.l{font:500 12px/1.4 'JetBrains Mono','Noto Sans JP',monospace;letter-spacing:.16em;text-transform:uppercase;color:#8B9393}
+.spin{animation:sp 6s linear infinite;transform-origin:960px 470px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</helmet>
+<div style="position:relative;width:1920px;height:1080px;overflow:hidden;background:#050607;color:#E8ECEC;font-family:'JetBrains Mono',monospace">
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" aria-hidden="true" style="position:absolute;left:0;top:0">
+<g fill="none" stroke="#E8ECEC">
+<rect x="840" y="350" width="240" height="240" stroke-opacity=".2"/>
+<circle cx="960" cy="470" r="150" stroke-opacity=".14"/>
+<circle cx="960" cy="470" r="124" stroke-opacity=".5" stroke-dasharray="2 8" class="spin"/>
+<circle cx="960" cy="470" r="92" stroke-opacity=".9"/>
+<path d="M840 350 L1080 590 M1080 350 L840 590" stroke-opacity=".07"/>
+<path d="M960 378 A92 92 0 0 1 1052 470" stroke="#5CFFE0" stroke-width="3" class="spin"/>
+</g>
+<path d="M960 446 L966 464 L984 470 L966 476 L960 494 L954 476 L936 470 L954 464 Z" fill="#E8ECEC"/>
+</svg>
+
+<div style="position:absolute;left:0;right:0;top:650px;text-align:center">
+<div style="font:700 30px 'Chakra Petch',sans-serif;letter-spacing:.32em">SHADOW<span style="color:#5CFFE0">//</span>NIRI</div>
+</div>
+
+<!-- LUKS prompt -->
+<div style="position:absolute;left:760px;top:724px;width:400px;display:flex;flex-direction:column;gap:10px;align-items:center">
+<div class="l" style="color:#E8ECEC">暗号 DECRYPT // CRYPTROOT</div>
+<div style="width:400px;box-sizing:border-box;border:1px solid #E8ECEC;height:46px;display:flex;align-items:center;justify-content:center;gap:12px">
+<span style="width:8px;height:8px;background:#E8ECEC"></span><span style="width:8px;height:8px;background:#E8ECEC"></span><span style="width:8px;height:8px;background:#E8ECEC"></span><span style="width:8px;height:8px;background:#E8ECEC"></span><span style="width:8px;height:8px;background:#E8ECEC"></span><span style="width:8px;height:8px;background:#5CFFE0"></span>
+</div>
+</div>
+
+<div style="position:absolute;left:660px;top:880px;width:600px">
+<div style="height:2px;background:#2A2F30"><div style="width:38%;height:2px;background:#E8ECEC"></div></div>
+<div class="l" style="display:flex;justify-content:space-between;margin-top:10px"><span>SYS.INIT // WAITING FOR PASSPHRASE</span><span>38%</span></div>
+</div>
+<div class="l" style="position:absolute;left:0;right:0;bottom:56px;text-align:center;color:#8B9393">ESC // SHOW BOOT LOG</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

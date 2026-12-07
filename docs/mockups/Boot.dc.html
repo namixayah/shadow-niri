@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SHADOW//NIRI GRUB boot menu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&amp;family=Chakra+Petch:wght@600;700&amp;family=Noto+Sans+JP:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050607}
+a{color:#5CFFE0}a:hover{color:#E8ECEC}
+.l{font:500 12px/1.4 'JetBrains Mono','Noto Sans JP',monospace;letter-spacing:.16em;text-transform:uppercase;color:#8B9393}
+</style>
+</helmet>
+<div style="position:relative;width:1920px;height:1080px;overflow:hidden;background:#050607;color:#E8ECEC;font-family:'JetBrains Mono',monospace">
+
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" aria-hidden="true" style="position:absolute;left:0;top:0">
+<g fill="none" stroke="#E8ECEC" stroke-opacity=".06">
+<path d="M0 230 C320 160 520 320 860 250 S1400 140 1920 280"/>
+<path d="M0 820 C300 780 700 920 1080 840 S1600 740 1920 860"/>
+<path d="M0 960 C380 900 640 1060 1000 980 S1560 900 1920 1000"/>
+</g>
+<g fill="none" stroke="#E8ECEC" stroke-opacity=".12">
+<circle cx="960" cy="560" r="400"/>
+<rect x="600" y="200" width="720" height="720"/>
+<path d="M600 200 L1320 920 M1320 200 L600 920" stroke-opacity=".05"/>
+<circle cx="960" cy="560" r="290" stroke-dasharray="3 9"/>
+</g>
+<g fill="none" stroke="#E8ECEC" stroke-width="2">
+<path d="M48 76 V48 H76 M1872 76 V48 H1844 M48 1004 V1032 H76 M1872 1004 V1032 H1844"/>
+</g>
+<circle cx="960" cy="160" r="3" fill="#5CFFE0"/>
+</svg>
+
+<div style="position:absolute;left:0;right:0;top:92px;text-align:center">
+<div style="font:700 40px 'Chakra Petch',sans-serif;letter-spacing:.3em">SHADOW<span style="color:#5CFFE0">//</span>NIRI</div>
+<div class="l" style="margin-top:8px">起動 BOOT // SELECT SYSTEM</div>
+</div>
+
+<div class="l" style="position:absolute;left:92px;top:92px;line-height:2"><span style="display:inline-block;width:7px;height:7px;background:#E8ECEC;margin-right:8px"></span>LOADER: GRUB 2 // EFI<br><span style="display:inline-block;width:7px;height:7px;background:#E8ECEC;margin-right:8px"></span>DISPLAY: AUTO // GFXPAYLOAD KEEP</div>
+<div class="l" style="position:absolute;right:92px;top:92px;line-height:2;text-align:right">TARGET: ARCH LINUX // ROLLING<br>SESSION: NIRI // WAYLAND</div>
+
+<!-- boot menu -->
+<div style="position:absolute;left:653px;top:432px;width:614px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;height:44px;background:#E8ECEC;color:#050607;font-size:17px;font-weight:700"><span style="width:4px;height:44px;background:#5CFFE0;margin-right:16px"></span>Arch Linux</div>
+<div style="display:flex;align-items:center;height:44px;color:#8B9393;font-size:17px;padding-left:20px">Advanced options for Arch Linux</div>
+<div style="display:flex;align-items:center;height:44px;color:#8B9393;font-size:17px;padding-left:20px">UEFI Firmware Settings</div>
+</div>
+
+<!-- timeout -->
+<div style="position:absolute;left:653px;top:640px;width:614px">
+<div style="height:2px;background:#2A2F30"><div style="width:62%;height:2px;background:#5CFFE0"></div></div>
+<div class="l" style="text-align:center;margin-top:12px">AUTO-BOOT IN 3 S</div>
+</div>
+
+<div class="l" style="position:absolute;left:0;right:0;bottom:84px;text-align:center">↑ ↓ SELECT · ↵ BOOT · E EDIT · C CONSOLE</div>
+<div class="l" style="position:absolute;left:92px;bottom:84px;color:#3A4142;color:#8B9393">LLJ:07 // BOOT : 001</div>
+<div class="l" style="position:absolute;right:92px;bottom:84px">51.0784° N // 114.1300° W</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+/* SHADOW//NIRI — waybar HUD + left dock   (~/.config/waybar/style.css) */
+@define-color void   #050607;
+@define-color line   #2A2F30;
+@define-color edge   #3A4142;
+@define-color dim    #8B9393;
+@define-color fg     #E8ECEC;
+@define-color signal #5CFFE0;
+@define-color gold   #D4AA5A;
+@define-color alert  #FF8A3D;
+
+* {
+  font-family: "JetBrains Mono", "Noto Sans CJK JP", "JetBrainsMono Nerd Font", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 1.5px;
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+}
+
+window#waybar { background: alpha(@void, 0.94); color: @dim; }
+window#waybar.hud     { border-bottom: 1px solid @line; }
+
+tooltip { background: @void; border: 1px solid @fg; }
+tooltip label { color: @fg; }
+
+/* ---------- HUD (top) ---------- */
+#custom-brand {
+  color: @fg; font-weight: 700; font-size: 13px; letter-spacing: 3px;
+  padding: 0 18px; border-right: 1px solid @line;
+}
+#workspaces { padding: 0 8px; }
+#workspaces button {
+  color: @dim; padding: 0 9px; margin: 7px 2px;
+  border: 1px solid @edge; background: transparent; font-size: 13px;
+}
+#workspaces button:hover { border-color: @fg; color: @fg; box-shadow: none; }
+#workspaces button.active,
+#workspaces button.focused { background: @fg; color: @void; border-color: @fg; }
+#workspaces button.urgent { border-color: @alert; color: @alert; }
+
+#window { color: @fg; padding: 0 14px; }
+#clock.hud { color: @fg; font-size: 15px; font-weight: 700; letter-spacing: 4px; }
+
+#battery, #temperature, #custom-power, #custom-wifi, #custom-learn {
+  padding: 0 10px; color: @dim; border-left: 1px solid @line;
+}
+#custom-wifi.ok      { color: @signal; }
+#custom-wifi.repair  { color: @gold; }
+#custom-wifi.down    { color: @alert; }
+
+#temperature.critical,
+#battery.warning:not(.charging) { color: @alert; }
+#battery.critical:not(.charging) { color: @void; background: @alert; }
+
+/* the HUD also carries volume, the date and the update badge (no taskbar any more) */
+#custom-date { color: @dim; padding: 0 0 0 10px; font-size: 12px; }
+#pulseaudio { padding: 0 10px; color: @dim; border-left: 1px solid @line; }
+#custom-update { padding: 0 10px; margin: 9px 0 9px 8px; }
+#custom-update.ready { background: @gold; color: @void; font-weight: 700; }
+#custom-update.none { padding: 0; margin: 0; }
+
+/* ---------- dock (left rail) ---------- */
+window#waybar.dock { border-right: 1px solid @line; background: alpha(@void, 0.94); }
+#custom-start {
+  color: @fg; font-size: 18px; margin: 10px 8px 6px 8px; min-height: 38px;
+  border: 1px solid @fg;
+}
+#custom-start:hover { background: alpha(@signal, 0.15); }
+
+#taskbar { margin-top: 6px; }
+#taskbar button {
+  min-height: 38px; margin: 3px 8px; padding: 0;
+  border: 1px solid @edge; border-left: 2px solid @dim;     /* running */
+}
+#taskbar button.active {                                     /* focused */
+  background: alpha(@fg, 0.08); border-left: 2px solid @signal;
+}
+#taskbar button.minimized { border-left: 2px dashed @dim; }
+#taskbar button:hover { border-color: @fg; }
+
+#tray { margin-bottom: 12px; }

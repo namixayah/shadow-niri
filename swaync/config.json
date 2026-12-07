@@ -1,0 +1,43 @@
+{
+  "$schema": "/etc/xdg/swaync/configSchema.json",
+  "positionX": "right",
+  "positionY": "top",
+  "layer": "overlay",
+  "control-center-layer": "top",
+  "control-center-width": 420,
+  "control-center-margin-top": 14,
+  "control-center-margin-right": 14,
+  "control-center-margin-bottom": 14,
+  "notification-window-width": 400,
+  "timeout": 6,
+  "timeout-low": 4,
+  "timeout-critical": 0,
+  "fit-to-screen": false,
+  "hide-on-clear": true,
+  "notification-icon-size": 0,
+  "widgets": ["title", "buttons-grid", "backlight", "volume", "dnd", "notifications"],
+  "widget-config": {
+    "title": { "text": "速 QUICK SETTINGS", "clear-all-button": true, "button-text": "CLEAR" },
+    "dnd": { "text": "DO NOT DISTURB" },
+    "backlight": { "label": "輝 " },
+    "volume": { "label": "音 " },
+    "buttons-grid": {
+      "actions": [
+        { "label": "網 WI-FI", "type": "toggle", "active": true,
+          "command": "sh -c '[ \"$SWAYNC_TOGGLE_STATE\" = true ] && nmcli radio wifi on || nmcli radio wifi off'",
+          "update-command": "sh -c '[ \"$(nmcli radio wifi)\" = enabled ] && echo true || echo false'" },
+        { "label": "藍 BLUETOOTH", "type": "toggle",
+          "command": "sh -c '[ \"$SWAYNC_TOGGLE_STATE\" = true ] && bluetoothctl power on || bluetoothctl power off'",
+          "update-command": "sh -c 'bluetoothctl show | grep -q \"Powered: yes\" && echo true || echo false'" },
+        { "label": "機 AIRPLANE", "type": "toggle",
+          "command": "sh -c '[ \"$SWAYNC_TOGGLE_STATE\" = true ] && rfkill block all || rfkill unblock all'" },
+        { "label": "音 MUTE", "type": "toggle",
+          "command": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
+        { "label": "網 NETWORK", "command": "kitty --class shadow-net -e shadow-net" },
+        { "label": "更新 UPDATE", "command": "kitty --class shadow-update -e shadow-update" },
+        { "label": "電 POWER", "command": "shadow-power cycle" },
+        { "label": "施錠 LOCK", "command": "hyprlock" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# shadow-update — 更新 UPDATE (Mod+U). Checks only when asked; installs only when you press U.
+# Shadow rules kept: sleep is held off while pacman writes, repairs run AFTER the update, never during.
+#   shadow-update            interactive
+#   shadow-update --waybar   badge for the top HUD (cached for an hour)
+set -uo pipefail
+W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; G=$'\e[38;2;212;170;90m'; Z=$'\e[0m'
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri; mkdir -p "$STATE"
+CACHE="$STATE/updates.list"
+
+refresh() { checkupdates 2>/dev/null > "$CACHE.tmp"; mv "$CACHE.tmp" "$CACHE"; }
+
+if [[ ${1:-} == --waybar ]]; then
+  [[ -f $CACHE && $(( $(date +%s) - $(stat -c %Y "$CACHE") )) -lt 3600 ]] || refresh
+  n=$(grep -c . "$CACHE" 2>/dev/null); n=${n:-0}
+  if (( n > 0 )); then printf '{"text":"更新 %s","class":"ready","tooltip":"%s packages ready — click to install"}\n' "$n" "$n"
+  else printf '{"text":"","class":"none"}\n'; fi
+  exit 0
+fi
+
+command -v checkupdates >/dev/null || { echo "install pacman-contrib for checkupdates"; exit 1; }
+while true; do
+  clear
+  printf '%s更新 UPDATE%s\n\n' "$W" "$Z"
+  if [[ -s $CACHE ]]; then
+    printf '  %s%s PACKAGES READY%s\n\n' "$G" "$(grep -c . "$CACHE")" "$Z"
+    head -n 18 "$CACHE" | sed 's/^/  /'
+    grep -qE '^linux(-zen|-lts)? ' "$CACHE" && printf '\n  %skernel update included — reboot afterwards%s\n' "$D" "$Z"
+  else
+    printf '  %sno updates staged — press C to check%s\n' "$D" "$Z"
+  fi
+  printf '\n  %sC CHECK · U UPDATE · S SNAPSHOTS · Q CLOSE%s\n' "$D" "$Z"
+  read -rsn1 k
+  case $k in
+    c|C) echo "  checking…"; refresh ;;
+    u|U)
+      # snap-pac (if installed) takes a snapper snapshot before and after automatically
+      systemd-inhibit --what=sleep:shutdown:handle-lid-switch --who="shadow-update" --why="pacman is writing files" \
+        sudo pacman -Syu
+      refresh
+      pkill -RTMIN+8 waybar 2>/dev/null
+      echo; echo "  ■ triage (after the update, never during):"
+      rm -f "$STATE/pacman-db.stamp"; shadow-fix triage
+      read -rp "  ↵ back" _ ;;
+    s|S)
+      if command -v snapper >/dev/null; then sudo snapper list | tail -n 10
+        echo "  undo: sudo snapper undochange PRE..POST"
+      else echo "  no snapper — install snapper + snap-pac for UNDO LAST UPDATE"; fi
+      read -rp "  ↵ back" _ ;;
+    q|Q) exit 0 ;;
+  esac
+done

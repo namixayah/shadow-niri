@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# shadow-net — 網 NETWORK panel (Mod+N). Keys as in Shadow TUI's shadow-net:
+#   ↵ connect (nmtui) · c UC-Secure · e eduroam · R repair · F fix device · l live EAP/TLS log · r rescan · q close
+W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; S=$'\e[38;2;92;255;224m'; Z=$'\e[0m'
+while true; do
+  clear
+  printf '%s網 NETWORK // SHADOW-NET%s\n\n' "$W" "$Z"
+  printf '  %sACTIVE%s  %s\n\n' "$D" "$Z" "$S$(shadow-wifi status)$Z"
+  nmcli -f IN-USE,SSID,SIGNAL,SECURITY device wifi list 2>/dev/null | head -n 12 | sed "s/^/  /"
+  printf '\n  %s↵ CONNECT · C UC-SECURE · E EDUROAM · R REPAIR · F FIX DEVICE · L LOG · r RESCAN · Q CLOSE%s\n' "$D" "$Z"
+  read -rsn1 k
+  case $k in
+    "")  nmtui-connect ;;
+    c)   shadow-wifi campus ucalgary; read -rp "  ↵ back" _ ;;
+    e)   shadow-wifi campus eduroam;  read -rp "  ↵ back" _ ;;
+    R)   shadow-wifi repair;          read -rp "  ↵ back" _ ;;
+    F)   echo "  restarting NetworkManager and the Wi-Fi radio (asks for your password)"
+         sudo systemctl restart NetworkManager && nmcli radio wifi off && sleep 1 && nmcli radio wifi on
+         read -rp "  ↵ back" _ ;;
+    l|L) echo "  Ctrl+C to stop"; shadow-wifi log ;;
+    r)   nmcli device wifi rescan 2>/dev/null; sleep 2 ;;
+    q|Q) exit 0 ;;
+  esac
+done

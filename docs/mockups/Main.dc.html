@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SHADOW//NIRI desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&amp;family=Chakra+Petch:wght@500;600;700&amp;family=Noto+Sans+JP:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050607}
+a{color:#5CFFE0}a:hover{color:#E8ECEC}
+.l{font:500 11px/1.4 'JetBrains Mono','Noto Sans JP',monospace;letter-spacing:.14em;text-transform:uppercase;color:#8B9393}
+.w{position:absolute;border:1px solid #3A4142;background:rgba(10,12,13,.9)}
+.f{border-color:#E8ECEC;box-shadow:0 0 0 1px rgba(92,255,224,.35),0 0 28px rgba(232,236,236,.18)}
+.tb{display:flex;justify-content:space-between;align-items:center;height:30px;padding:0 12px;border-bottom:1px solid #2A2F30}
+.sq{display:inline-block;width:7px;height:7px;background:#E8ECEC;margin-right:8px;vertical-align:1px}
+.nd{position:absolute;width:6px;height:6px;background:#5CFFE0;box-shadow:0 0 8px #5CFFE0}
+.spin{animation:sp 24s linear infinite;transform-origin:220px 184px}
+.lt{animation:pl 3s ease-in-out infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@keyframes pl{50%{opacity:.35}}
+</style>
+</helmet>
+<div style="position:relative;width:1920px;height:1080px;overflow:hidden;background:#050607;color:#E8ECEC;font-family:'JetBrains Mono','Noto Sans JP',monospace">
+
+<!-- background: contours, Vitruvian figure, travelling lights -->
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" aria-hidden="true" style="position:absolute;left:0;top:0">
+<g fill="none" stroke="#E8ECEC" stroke-opacity=".07" stroke-width="1">
+<path d="M0 210 C320 140 520 300 860 230 S1400 120 1920 260"/>
+<path d="M0 420 C260 380 560 520 900 450 S1500 330 1920 470"/>
+<path d="M0 640 C380 580 640 760 1000 660 S1560 560 1920 700"/>
+<path d="M0 860 C300 820 700 960 1080 880 S1600 780 1920 900"/>
+<path d="M120 0 C200 220 90 420 260 620 S180 980 300 1080" stroke-opacity=".04"/>
+<path d="M1700 0 C1620 260 1780 460 1640 700 S1760 960 1680 1080" stroke-opacity=".04"/>
+</g>
+<g fill="none" stroke="#E8ECEC" stroke-opacity=".11">
+<circle cx="960" cy="520" r="430"/>
+<rect x="580" y="140" width="760" height="760"/>
+<path d="M580 140 L1340 900 M1340 140 L580 900 M960 90 V950 M530 520 H1390"/>
+<circle cx="960" cy="520" r="300" stroke-dasharray="3 9"/>
+</g>
+<path d="M0 420 C260 380 560 520 900 450 S1500 330 1920 470" fill="none" stroke="#5CFFE0" stroke-opacity=".35" stroke-width="1.2" stroke-dasharray="90 1800"/>
+<circle cx="540" cy="474" r="3" fill="#E8ECEC" class="lt"/><circle cx="540" cy="474" r="14" fill="#5CFFE0" fill-opacity=".12" class="lt"/>
+<circle cx="1490" cy="590" r="3" fill="#E8ECEC" class="lt"/><circle cx="1490" cy="590" r="14" fill="#5CFFE0" fill-opacity=".12"/>
+<circle cx="960" cy="520" r="4" fill="#E8ECEC" fill-opacity=".6"/>
+</svg>
+
+<!-- left rail = the dock (replaces the taskbar): start, running apps, tray -->
+<nav aria-label="Dock" style="position:absolute;z-index:3;left:0;top:52px;width:56px;height:1028px;box-sizing:border-box;background:rgba(5,6,7,.94);border-right:1px solid #2A2F30;display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:8px">
+<button type="button" aria-label="Start" style="width:40px;height:40px;border:1px solid #E8ECEC;background:transparent;display:flex;align-items:center;justify-content:center;padding:0"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 1 L13 9 L21 11 L13 13 L11 21 L9 13 L1 11 L9 9 Z" fill="none" stroke="#E8ECEC" stroke-width="1.2"/></svg></button>
+<div style="width:24px;height:1px;background:#2A2F30;margin:4px 0"></div>
+<button type="button" aria-label="Terminal, focused" style="position:relative;width:40px;height:40px;border:1px solid #3A4142;background:rgba(232,236,236,.08);display:flex;align-items:center;justify-content:center;padding:0"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6 L8 10 L3 14 M10 15 H17" fill="none" stroke="#E8ECEC" stroke-width="1.4"/></svg><span style="position:absolute;left:-9px;top:8px;bottom:8px;width:2px;background:#5CFFE0"></span></button>
+<button type="button" aria-label="Files, running" style="position:relative;width:40px;height:40px;border:1px solid #3A4142;background:transparent;display:flex;align-items:center;justify-content:center;padding:0"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5 H8 L10 7 H18 V16 H2 Z" fill="none" stroke="#8B9393" stroke-width="1.3"/></svg><span style="position:absolute;left:-9px;top:15px;bottom:15px;width:2px;background:#8B9393"></span></button>
+<button type="button" aria-label="Tasks, running" style="position:relative;width:40px;height:40px;border:1px solid #3A4142;background:transparent;display:flex;align-items:center;justify-content:center;padding:0"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16 V11 M7 16 V6 M11 16 V9 M15 16 V4" fill="none" stroke="#8B9393" stroke-width="1.6"/></svg><span style="position:absolute;left:-9px;top:15px;bottom:15px;width:2px;background:#8B9393"></span></button>
+<button type="button" aria-label="Network, running" style="position:relative;width:40px;height:40px;border:1px solid #3A4142;background:transparent;display:flex;align-items:center;justify-content:center;padding:0"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8 C7 3 13 3 18 8 M5 11 C8 8 12 8 15 11 M8 14 C9 13 11 13 12 14" fill="none" stroke="#8B9393" stroke-width="1.3"/></svg><span style="position:absolute;left:-9px;top:15px;bottom:15px;width:2px;background:#8B9393"></span></button>
+<button type="button" aria-label="Browser" style="width:40px;height:40px;border:1px solid #2A2F30;background:transparent;display:flex;align-items:center;justify-content:center;padding:0"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="#8B9393" stroke-width="1.3"/><path d="M2.5 10 H17.5 M10 2.5 C6 6 6 14 10 17.5 C14 14 14 6 10 2.5" fill="none" stroke="#8B9393" stroke-width="1"/></svg></button>
+<div style="width:1px;flex:1;background:linear-gradient(#2A2F30,transparent)"></div>
+<div class="l" style="writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px">TRAY</div>
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 L11 10 L8 13 V3 L11 6 L5 12" fill="none" stroke="#8B9393" stroke-width="1.2"/></svg>
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" fill="none" stroke="#8B9393" stroke-width="1.2"/><path d="M5 8 H11" stroke="#8B9393" stroke-width="1.2"/></svg>
+</nav>
+
+<!-- top HUD bar -->
+<div style="position:absolute;z-index:4;left:0;right:0;top:0;height:52px;box-sizing:border-box;border-bottom:1px solid #2A2F30;background:rgba(5,6,7,.94);display:flex;align-items:center;justify-content:space-between;padding:0 24px 0 16px">
+<div style="display:flex;align-items:center;gap:18px">
+<div style="font:700 18px 'Chakra Petch',sans-serif;letter-spacing:.18em">SHADOW<span style="color:#5CFFE0">//</span>NIRI</div>
+<div style="display:flex;gap:5px;font:500 13px 'Noto Sans JP',sans-serif">
+<span style="border:1px solid #3A4142;color:#8B9393;padding:3px 9px">壱</span>
+<span style="border:1px solid #3A4142;color:#8B9393;padding:3px 9px">弐</span>
+<span style="border:1px solid #E8ECEC;color:#050607;background:#E8ECEC;padding:3px 9px">参</span>
+<span style="border:1px solid #3A4142;color:#8B9393;padding:3px 9px">肆</span>
+<span style="border:1px solid #3A4142;color:#8B9393;padding:3px 9px">伍</span>
+</div>
+<span class="l" style="color:#E8ECEC">▌端末 TERMINAL <span style="color:#8B9393">// KITTY ~/</span></span>
+</div>
+<div style="font:700 22px 'Chakra Petch',sans-serif;letter-spacing:.2em">21:47:09 <span style="font:500 13px 'Noto Sans JP';color:#8B9393;letter-spacing:.1em">12-07 月</span></div>
+<div class="l" style="display:flex;gap:12px;align-items:center">
+<span>BAT 73% −6.4W</span><span style="color:#3A4142">│</span>
+<span>PKG 48°C</span><span style="color:#3A4142">│</span>
+<span>AC QUIET</span><span style="color:#3A4142">│</span>
+<span style="color:#5CFFE0">UC-SECURE −61DBM PEAP/TLS1.2 OK</span><span style="color:#3A4142">│</span>
+<span>音 62</span>
+<span style="font:700 11px 'Noto Sans JP';letter-spacing:.12em;background:#D4AA5A;color:#050607;padding:4px 9px">更新 12</span>
+</div>
+</div>
+
+<!-- spec readouts -->
+<div style="position:absolute;left:84px;top:66px;display:flex;gap:56px">
+<div class="l" style="line-height:1.8"><span class="sq"></span>SYSTEM: ARCH LINUX // ROLLING<br><span class="sq"></span>COMPOSITOR: NIRI // SCROLL-TILING</div>
+<div class="l" style="line-height:1.8"><span class="sq"></span>SHELL: SHADOW TUI RESTRICTED<br><span class="sq"></span>FOCUS: 列 C02 // 窓 W01</div>
+<div class="l" style="line-height:1.8"><span class="sq"></span>POWER: AC // QUIET PROFILE<br><span class="sq"></span>RENDER: 2560×1600 @ 1.5 // 60HZ BAT</div>
+</div>
+
+<!-- previous column, peeking -->
+<div class="w" style="left:-250px;top:124px;width:320px;height:940px;opacity:.45">
+<div class="tb"><span class="l">書類 FILES // YAZI</span><span class="l">C01</span></div>
+</div>
+
+<!-- focused column: terminal -->
+<div class="w f" style="left:96px;top:124px;width:880px;height:940px">
+<div class="tb"><span class="l" style="color:#E8ECEC"><span class="sq" style="background:#5CFFE0"></span>端末 TERMINAL // KITTY ~/ // ZSH</span><span class="l">— □ ✕</span></div>
+<div style="display:flex;align-items:center;gap:14px;margin:12px 18px 0;border-bottom:1px solid #2A2F30;padding-bottom:8px;font-size:13px">
+<span style="background:#E8ECEC;color:#050607;font-weight:700;padding:3px 10px">◢ SHADOW TUI</span>
+<span><span style="color:#8B9393">OPR</span> shadow@arch</span>
+<span><span style="color:#8B9393">LOC</span> ~/</span>
+<span style="margin-left:auto;color:#5CFFE0">T+00:00:02</span>
+</div>
+<div style="display:flex;gap:40px;padding:26px 36px 0">
+<svg width="210" height="210" viewBox="0 0 230 230" aria-hidden="true" style="flex:none">
+<g fill="none" stroke="#E8ECEC" stroke-width="1.4">
+<path d="M115 14 L214 214 L162 186 L115 150 L68 186 L16 214 Z"/>
+<path d="M115 44 L188 196 L115 136 L42 196 Z" stroke="#8B9393"/>
+<path d="M115 74 L160 170 L115 128 L70 170 Z" stroke="#3A4142"/>
+</g>
+<circle cx="115" cy="14" r="3" fill="#5CFFE0"/>
+</svg>
+<div style="font-size:14px;line-height:1.8">
+<div style="font:700 18px 'Chakra Petch',sans-serif;letter-spacing:.14em;margin-bottom:6px">shadow<span style="color:#5CFFE0">@</span>arch</div>
+<div><span style="color:#8B9393">OS ......</span> Arch Linux x86_64</div>
+<div><span style="color:#8B9393">KERNEL ..</span> linux-zen</div>
+<div><span style="color:#8B9393">WM ......</span> niri (scrollable tiling)</div>
+<div><span style="color:#8B9393">SHELL ...</span> zsh + starship</div>
+<div><span style="color:#8B9393">NET .....</span> UC-Secure // PEAP MSCHAPv2</div>
+<div><span style="color:#8B9393">THEME ...</span> SHADOW//NIRI mono-01</div>
+<div style="display:flex;gap:4px;margin-top:8px"><span style="width:28px;height:12px;background:#050607;border:1px solid #3A4142"></span><span style="width:28px;height:12px;background:#2A2F30"></span><span style="width:28px;height:12px;background:#8B9393"></span><span style="width:28px;height:12px;background:#E8ECEC"></span><span style="width:28px;height:12px;background:#5CFFE0"></span><span style="width:28px;height:12px;background:#D4AA5A"></span><span style="width:28px;height:12px;background:#FF8A3D"></span></div>
+</div>
+</div>
+<div style="margin:22px 36px 0;border:1px solid #3A4142;padding:12px 16px;width:330px;font-size:13px;line-height:1.7">
+<div style="color:#5CFFE0">SHADOW TUI // TERMINAL</div>
+<div><span style="color:#8B9393">UPLINK ...........</span> OK</div>
+<div><span style="color:#8B9393">CRYPTO ...........</span> OK</div>
+<div><span style="color:#8B9393">SHELL ............</span> ZSH</div>
+</div>
+<div style="padding:18px 36px 0;font-size:14px;line-height:1.85">
+<div><span style="color:#5CFFE0">▌SHADOW</span> <span style="color:#8B9393">~/</span> ❯ shadow-wifi campus ucalgary --user jane.doe</div>
+<div style="color:#8B9393">UC-Secure ......... PEAP/MSCHAPv2 · CA system · ucalgary.ca · saved</div>
+<div style="color:#8B9393">AirUC-Secure ...... fallback while UCalgary is mid-rename · saved</div>
+<div><span style="color:#5CFFE0">▌SHADOW</span> <span style="color:#8B9393">~/</span> ❯ <span style="display:inline-block;width:9px;height:17px;background:#E8ECEC;vertical-align:-3px"></span></div>
+</div>
+<div class="nd" style="left:-4px;top:-4px"></div><div class="nd" style="right:-4px;top:-4px"></div><div class="nd" style="left:-4px;bottom:-4px"></div><div class="nd" style="right:-4px;bottom:-4px"></div>
+<div class="l" style="position:absolute;left:36px;bottom:16px">LLJ:07 // FAST : 003 // TTY:PTS/2</div>
+<div class="l" style="position:absolute;right:20px;bottom:16px">880 × 940 // PROPORTION 0.50</div>
+</div>
+
+<!-- column 3: schematic + task cards -->
+<div class="w" style="left:1000px;top:124px;width:640px;height:372px">
+<div class="tb"><span class="l">体系 SYSTEM // SCHEMATIC</span><span class="l">C03.W01</span></div>
+<svg width="640" height="340" viewBox="0 0 640 340" aria-hidden="true">
+<g fill="none" stroke="#E8ECEC" stroke-width="1.2">
+<rect x="90" y="54" width="260" height="260" stroke="#3A4142"/>
+<circle cx="220" cy="184" r="150" stroke="#2A2F30"/>
+<circle cx="220" cy="184" r="112" stroke="#8B9393" stroke-dasharray="2 8" class="spin"/>
+<circle cx="220" cy="184" r="78"/>
+<circle cx="220" cy="184" r="28" stroke="#5CFFE0"/>
+<path d="M90 54 L350 314 M350 54 L90 314" stroke="#2A2F30"/>
+<path d="M220 106 A78 78 0 0 1 298 184" stroke="#5CFFE0" stroke-width="3"/>
+<path d="M280 130 L360 70 H620 M290 230 L370 280 H620" stroke="#8B9393"/>
+<path d="M220 172 L224 180 L232 184 L224 188 L220 196 L216 188 L208 184 L216 180 Z" fill="#E8ECEC" stroke="none"/>
+</g>
+<g font-family="JetBrains Mono, monospace" font-size="11" letter-spacing="1.5" fill="#8B9393">
+<text x="370" y="62">■ CPU.CORE // LOAD 23%</text>
+<text x="370" y="272">■ NPU // INTEL · BUSY 4%</text>
+<text x="370" y="140" fill="#E8ECEC" font-size="22" font-family="Chakra Petch, sans-serif" letter-spacing="3">UPTIME 04:12:55</text>
+<text x="370" y="166">OP:67 // NIRI-IPC OK</text>
+<text x="370" y="186">HEALER // 0 PENDING FIXES</text>
+</g>
+</svg>
+</div>
+
+<div class="w" style="left:1000px;top:512px;width:640px;height:552px">
+<div class="tb"><span class="l">処理 TASKS // CTRL+SHIFT+ESC</span><span class="l">C03.W02</span></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px">
+<div style="border:1px solid #2A2F30;padding:10px"><div class="l">CPU</div><div style="font:700 22px 'Chakra Petch';margin:4px 0">23%</div><div style="display:flex;gap:2px"><span style="flex:1;height:6px;background:#E8ECEC"></span><span style="flex:1;height:6px;background:#E8ECEC"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span></div></div>
+<div style="border:1px solid #2A2F30;padding:10px"><div class="l">MEM · PSI 0.0</div><div style="font:700 22px 'Chakra Petch';margin:4px 0">9.4G</div><div style="display:flex;gap:2px"><span style="flex:1;height:6px;background:#E8ECEC"></span><span style="flex:1;height:6px;background:#E8ECEC"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span></div></div>
+<div style="border:1px solid #5CFFE0;padding:10px"><div class="l" style="color:#5CFFE0">NPU · LEARN 4/7</div><div style="font:700 22px 'Chakra Petch';margin:4px 0">4%</div><div style="display:flex;gap:2px"><span style="flex:1;height:6px;background:#5CFFE0"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span><span style="flex:1;height:6px;background:#2A2F30"></span></div></div>
+<div style="border:1px solid #2A2F30;padding:10px"><div class="l">GPU · ARC 140V</div><div style="font:700 22px 'Chakra Petch';margin:4px 0">11%</div></div>
+<div style="border:1px solid #2A2F30;padding:10px"><div class="l">POWER · PKG</div><div style="font:700 22px 'Chakra Petch';margin:4px 0">6.4W</div></div>
+<div style="border:1px solid #2A2F30;padding:10px"><div class="l">I/O · NET</div><div style="font:700 22px 'Chakra Petch';margin:4px 0">18M/S</div></div>
+</div>
+<div style="padding:4px 22px 0;font-size:12px;line-height:1.8;color:#8B9393">
+<div style="display:flex;justify-content:space-between;color:#E8ECEC"><span>PID &nbsp; NAME</span><span>CPU% &nbsp; MEM &nbsp; ~W</span></div>
+<div style="display:flex;justify-content:space-between"><span>1204 &nbsp;niri</span><span>3.1 &nbsp; 212M &nbsp; 0.9</span></div>
+<div style="display:flex;justify-content:space-between"><span>1388 &nbsp;kitty</span><span>1.4 &nbsp; 96M &nbsp; 0.3</span></div>
+<div style="display:flex;justify-content:space-between"><span>1412 &nbsp;waybar</span><span>0.6 &nbsp; 48M &nbsp; 0.1</span></div>
+<div style="display:flex;justify-content:space-between"><span>1460 &nbsp;swaync</span><span>0.2 &nbsp; 31M &nbsp; 0.0</span></div>
+<div style="display:flex;justify-content:space-between"><span>1502 &nbsp;pipewire</span><span>0.4 &nbsp; 22M &nbsp; 0.1</span></div>
+<div style="display:flex;justify-content:space-between"><span>1733 &nbsp;yazi</span><span>0.0 &nbsp; 18M &nbsp; 0.0</span></div>
+<div class="l" style="margin-top:6px">C/M/P SORT · / FILTER · K END (CONFIRMED)</div>
+</div>
+</div>
+
+<!-- next column, peeking: network -->
+<div class="w" style="left:1664px;top:124px;width:720px;height:940px;opacity:.6">
+<div class="tb"><span class="l">網 NETWORK // EAP LOG</span><span class="l">C04 →</span></div>
+<div style="padding:18px;font-size:12px;line-height:1.9;color:#8B9393">
+<div style="color:#E8ECEC">UC-SECURE</div>
+<div>−61 dBm · ch 36</div>
+<div>assoc ........ ok</div>
+<div>eap-peap ..... start</div>
+<div>tls 1.2 ...... ok</div>
+<div>mschapv2 ..... ok</div>
+<div style="color:#5CFFE0">dhcp ......... 10.x.x.x</div>
+<div style="margin-top:10px;color:#E8ECEC">EDUROAM</div>
+<div>saved · realm-checked</div>
+</div>
+</div>
+
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

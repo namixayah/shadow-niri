@@ -1,0 +1,121 @@
+# SHADOW//NIRI — Plymouth script theme. Matches the "Boot — Plymouth splash + LUKS prompt" mockup:
+# a still circle-in-square figure, a spinning dashed ring with a signal arc, the wordmark,
+# a thin progress line, and a bullet box for the disk passphrase.
+
+Window.SetBackgroundTopColor(0.020, 0.024, 0.027);
+Window.SetBackgroundBottomColor(0.020, 0.024, 0.027);
+
+cx = Window.GetX() + Window.GetWidth() / 2;
+cy = Window.GetY() + Window.GetHeight() * 0.43;
+
+# --- figure -------------------------------------------------------------
+frame.image = Image("frame.png");                       # square + outer circle + star, still
+frame.sprite = Sprite(frame.image);
+frame.sprite.SetPosition(cx - frame.image.GetWidth() / 2, cy - frame.image.GetHeight() / 2, 1);
+
+ring.image = Image("ring.png");                         # dashed ring + signal arc, rotates
+ring.sprite = Sprite();
+ring.sprite.SetZ(2);
+ring.angle = 0;
+
+# --- wordmark -----------------------------------------------------------
+mark.image = Image("wordmark.png");
+mark.sprite = Sprite(mark.image);
+mark.sprite.SetPosition(cx - mark.image.GetWidth() / 2, cy + 175, 3);
+
+# --- progress line ------------------------------------------------------
+bar.w = 600;
+bar.x = cx - bar.w / 2;
+bar.y = Window.GetY() + Window.GetHeight() * 0.815;
+bar.bg = Sprite(Image("bar_bg.png").Scale(bar.w, 2));
+bar.bg.SetPosition(bar.x, bar.y, 3);
+bar.fg.image = Image("bar_fg.png");
+bar.fg.sprite = Sprite();
+bar.fg.sprite.SetPosition(bar.x, bar.y, 4);
+
+fun text_image(t, r, g, b) {
+  return Image.Text(t, r, g, b, 1, "JetBrains Mono 11");
+}
+status.sprite = Sprite();
+status.sprite.SetPosition(bar.x, bar.y + 14, 4);
+pct.sprite = Sprite();
+
+fun set_status(t) {
+  status.sprite.SetImage(text_image(t, 0.545, 0.576, 0.576));
+}
+set_status("SYS.INIT // BOOTING");
+
+# --- refresh: spin the ring --------------------------------------------
+fun refresh_cb() {
+  ring.angle += 0.035;
+  rotated = ring.image.Rotate(ring.angle);
+  ring.sprite.SetImage(rotated);
+  ring.sprite.SetX(cx - rotated.GetWidth() / 2);
+  ring.sprite.SetY(cy - rotated.GetHeight() / 2);
+}
+Plymouth.SetRefreshFunction(refresh_cb);
+
+fun progress_cb(duration, progress) {
+  w = Math.Int(bar.w * progress);
+  if (w < 1) w = 1;
+  bar.fg.sprite.SetImage(bar.fg.image.Scale(w, 2));
+  p = Math.Int(progress * 100);
+  pct.sprite.SetImage(text_image(p + "%", 0.545, 0.576, 0.576));
+  pct.sprite.SetPosition(bar.x + bar.w - 40, bar.y + 14, 4);
+}
+Plymouth.SetBootProgressFunction(progress_cb);
+
+# --- LUKS / password prompt --------------------------------------------
+box.image = Image("box.png");
+bullet.image = Image("bullet.png");
+bullet.last = Image("bullet_signal.png");
+prompt.sprite = Sprite();
+box.sprite = Sprite();
+bullets = [];
+
+fun hide_prompt() {
+  prompt.sprite.SetOpacity(0);
+  box.sprite.SetOpacity(0);
+  for (i = 0; bullets[i]; i++) bullets[i].SetOpacity(0);
+}
+
+fun password_cb(prompt_text, count) {
+  py = cy + 230;
+  # (no CJK here: the initramfs usually carries no Japanese font)
+  pimg = text_image("DECRYPT // " + prompt_text, 0.910, 0.925, 0.925);
+  prompt.sprite.SetImage(pimg);
+  prompt.sprite.SetPosition(cx - pimg.GetWidth() / 2, py, 5);
+  prompt.sprite.SetOpacity(1);
+  box.sprite.SetImage(box.image);
+  box.sprite.SetPosition(cx - box.image.GetWidth() / 2, py + 26, 5);
+  box.sprite.SetOpacity(1);
+  for (i = 0; bullets[i]; i++) bullets[i].SetOpacity(0);
+  shown = count; if (shown > 20) shown = 20;
+  start = cx - (shown * 20) / 2;
+  for (i = 0; i < shown; i++) {
+    if (!bullets[i]) bullets[i] = Sprite();
+    if (i == shown - 1) bullets[i].SetImage(bullet.last); else bullets[i].SetImage(bullet.image);
+    bullets[i].SetPosition(start + i * 20 + 6, py + 26 + box.image.GetHeight() / 2 - 4, 6);
+    bullets[i].SetOpacity(1);
+  }
+  set_status("SYS.INIT // WAITING FOR PASSPHRASE");
+}
+Plymouth.SetDisplayPasswordFunction(password_cb);
+
+fun normal_cb() {
+  hide_prompt();
+  set_status("SYS.INIT // BOOTING");
+}
+Plymouth.SetDisplayNormalFunction(normal_cb);
+
+fun message_cb(text) {
+  set_status(text);
+}
+Plymouth.SetMessageFunction(message_cb);
+
+fun quit_cb() {
+  set_status("SYS.INIT // HANDING OFF TO NIRI");
+}
+Plymouth.SetQuitFunction(quit_cb);
+
+if (Plymouth.GetMode() == "shutdown" || Plymouth.GetMode() == "reboot") set_status("SYS.HALT // FOLDING BACK INTO THE STAR");
