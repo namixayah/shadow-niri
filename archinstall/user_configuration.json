@@ -1,0 +1,8 @@
+{
+  "network_config": { "type": "nm" },
+  "audio_config": { "audio": "pipewire" },
+  "packages": ["git", "sudo", "curl"],
+  "custom_commands": [
+    "curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/archinstall/setup.sh -o /root/shadow-niri-setup.sh && bash /root/shadow-niri-setup.sh --boot"
+  ]
+}

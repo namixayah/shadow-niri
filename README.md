@@ -45,6 +45,26 @@ niri-session                          # from a TTY
 shadow-wifi campus ucalgary           # campus Wi-Fi (asks for user + password)
 ```
 
+### During a fresh install (archinstall)
+
+archinstall runs "custom commands" inside the new system at the end of the install, after your user exists. The included config uses that to set up everything, boot chain included:
+
+```sh
+# from the Arch ISO, once you're online
+curl -fsSLO https://raw.githubusercontent.com/namixayah/shadow-niri/main/archinstall/user_configuration.json
+archinstall --config user_configuration.json
+```
+
+Pick disk, user, and **GRUB** as the bootloader in the menu as usual (systemd-boot works too, but can't be themed). The config sets NetworkManager and PipeWire and adds this custom command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/archinstall/setup.sh -o /root/shadow-niri-setup.sh && bash /root/shadow-niri-setup.sh --boot
+```
+
+`archinstall/setup.sh` clones the repo into the user's home, runs `install.sh --system --yes` as root and `install.sh --user` as the user, sets zsh, and with `--boot` installs the GRUB theme, Plymouth splash and greetd login without asking. Options: `--user NAME`, `--boot=plymouth,greetd`, `--repo URL`, `--branch B`.
+
+On an existing install, the same split works by hand: `sudo ./install.sh --system` then `./install.sh --user`.
+
 ### Boot chain (opt-in)
 
 ```sh
@@ -94,5 +114,6 @@ bin/        shadow-wifi · shadow-net · shadow-fix · shadow-update · shadow-p
 art/        wallpaper.svg (rendered to PNG at install)
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
 docs/       mockups/
-install.sh  packages + links
+install.sh  packages + links (--system / --user / --yes)
+archinstall/ setup.sh + user_configuration.json (install during archinstall)
 ```
