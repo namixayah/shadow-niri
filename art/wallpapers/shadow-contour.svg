@@ -2,16 +2,16 @@
   <!-- SHADOW//NIRI wallpaper: contour lines + Vitruvian circle-in-square (from Shadow TUI's glyph desktop), mono-01 -->
   <defs>
     <radialGradient id="v" cx="50%" cy="50%" r="70%">
-      <stop offset="0" stop-color="#0A0C0D"/><stop offset="1" stop-color="#030404"/>
+      <stop offset="0" stop-color="#1A1A1A"/><stop offset="1" stop-color="#0F0F0F"/>
     </radialGradient>
-    <radialGradient id="glow"><stop offset="0" stop-color="#5CFFE0" stop-opacity=".5"/><stop offset="1" stop-color="#5CFFE0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#E8491D" stop-opacity=".5"/><stop offset="1" stop-color="#E8491D" stop-opacity="0"/></radialGradient>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#E8ECEC" stroke-opacity=".025"/>
+      <path d="M40 0H0V40" fill="none" stroke="#ECECE8" stroke-opacity=".025"/>
     </pattern>
   </defs>
   <rect width="1920" height="1200" fill="url(#v)"/>
   <rect width="1920" height="1200" fill="url(#grid)"/>
-  <g fill="none" stroke="#E8ECEC" stroke-opacity=".07">
+  <g fill="none" stroke="#ECECE8" stroke-opacity=".07">
     <path d="M0 230 C320 160 520 320 860 250 S1400 140 1920 280"/>
     <path d="M0 470 C260 430 560 570 900 500 S1500 380 1920 520"/>
     <path d="M0 710 C380 650 640 830 1000 730 S1560 630 1920 770"/>
@@ -19,17 +19,17 @@
     <path d="M120 0 C200 240 90 470 260 690 S180 1090 300 1200" stroke-opacity=".04"/>
     <path d="M1700 0 C1620 290 1780 510 1640 780 S1760 1070 1680 1200" stroke-opacity=".04"/>
   </g>
-  <g fill="none" stroke="#E8ECEC" stroke-opacity=".11">
+  <g fill="none" stroke="#ECECE8" stroke-opacity=".11">
     <circle cx="960" cy="600" r="470"/>
     <rect x="545" y="185" width="830" height="830"/>
     <path d="M545 185 L1375 1015 M1375 185 L545 1015 M960 120 V1080 M480 600 H1440" stroke-opacity=".5"/>
     <circle cx="960" cy="600" r="330" stroke-dasharray="3 9"/>
   </g>
-  <g stroke="#E8ECEC" stroke-opacity=".25">
+  <g stroke="#ECECE8" stroke-opacity=".25">
     <path d="M545 175 V195 M1375 175 V195 M535 1015 H555 M1365 1015 H1385"/>
   </g>
-  <path d="M0 470 C260 430 560 570 900 500 S1500 380 1920 520" fill="none" stroke="#5CFFE0" stroke-opacity=".3" stroke-width="1.2" stroke-dasharray="90 2000"/>
-  <circle cx="560" cy="530" r="22" fill="url(#glow)"/><circle cx="560" cy="530" r="2.5" fill="#E8ECEC"/>
-  <circle cx="1500" cy="700" r="22" fill="url(#glow)"/><circle cx="1500" cy="700" r="2.5" fill="#E8ECEC"/>
-  <path d="M960 588 L964 596 L972 600 L964 604 L960 612 L956 604 L948 600 L956 596 Z" fill="#E8ECEC" fill-opacity=".5"/>
+  <path d="M0 470 C260 430 560 570 900 500 S1500 380 1920 520" fill="none" stroke="#E8491D" stroke-opacity=".3" stroke-width="1.2" stroke-dasharray="90 2000"/>
+  <circle cx="560" cy="530" r="22" fill="url(#glow)"/><circle cx="560" cy="530" r="2.5" fill="#ECECE8"/>
+  <circle cx="1500" cy="700" r="22" fill="url(#glow)"/><circle cx="1500" cy="700" r="2.5" fill="#ECECE8"/>
+  <path d="M960 588 L964 596 L972 600 L964 604 L960 612 L956 604 L948 600 L956 596 Z" fill="#ECECE8" fill-opacity=".5"/>
 </svg>

@@ -1,22 +1,22 @@
 # SHADOW//NIRI — prompt   (~/.config/starship.toml)
 add_newline = false
-format = "[▌SHADOW](bold #5CFFE0) $directory$git_branch$git_status$cmd_duration$character"
+format = "[▌SHADOW](bold #E8491D) $directory$git_branch$git_status$cmd_duration$character"
 
 [directory]
-style = "#8B9393"
+style = "#8E8E8A"
 truncation_length = 3
 format = "[$path]($style) "
 
 [git_branch]
-format = "[// $branch](#E8ECEC) "
+format = "[// $branch](#ECECE8) "
 
 [git_status]
-format = "[$all_status$ahead_behind](#FF8A3D) "
+format = "[$all_status$ahead_behind](#FF2E88) "
 
 [cmd_duration]
 min_time = 2000
-format = "[T+$duration](#8B9393) "
+format = "[T+$duration](#8E8E8A) "
 
 [character]
-success_symbol = "[❯](bold #E8ECEC)"
-error_symbol = "[❯](bold #FF8A3D)"
+success_symbol = "[❯](bold #ECECE8)"
+error_symbol = "[❯](bold #FF2E88)"

@@ -1,12 +1,17 @@
 /* SHADOW//NIRI — waybar HUD   (~/.config/waybar/style.css) */
-@define-color void   #050607;
-@define-color line   #2A2F30;
-@define-color edge   #3A4142;
-@define-color dim    #8B9393;
-@define-color fg     #E8ECEC;
-@define-color signal #5CFFE0;
-@define-color gold   #D4AA5A;
-@define-color alert  #FF8A3D;
+@define-color void   #141414;
+@define-color line   #2C2C2C;
+@define-color edge   #3D3D3D;
+@define-color dim    #8E8E8A;
+@define-color fg     #ECECE8;
+@define-color signal #E8491D;
+@define-color gold   #FFB31A;
+@define-color alert  #FF2E88;
+/* prism: the four glass panels */
+@define-color pink   #FF2E88;
+@define-color green  #2EE86B;
+@define-color cyan   #22E5F0;
+@define-color amber  #FFB31A;
 
 * {
   font-family: "JetBrains Mono", "Noto Sans CJK JP", "JetBrainsMono Nerd Font", monospace;
@@ -20,6 +25,7 @@
 
 window#waybar { background: alpha(@void, 0.94); color: @dim; }
 window#waybar.hud     { border-bottom: 1px solid @line; }
+/* the prism edge under the bar: the four panel colours */
 
 tooltip { background: @void; border: 1px solid @fg; }
 tooltip label { color: @fg; }
@@ -35,8 +41,13 @@ tooltip label { color: @fg; }
   border: 1px solid @edge; background: transparent; font-size: 13px;
 }
 #workspaces button:hover { border-color: @fg; color: @fg; box-shadow: none; }
+/* each workspace carries a prism edge, like the panels: pink · green · cyan · amber */
+#workspaces button { border-left: 2px solid @pink; }
+#workspaces button:nth-child(4n+2) { border-left-color: @green; }
+#workspaces button:nth-child(4n+3) { border-left-color: @cyan; }
+#workspaces button:nth-child(4n+4) { border-left-color: @amber; }
 #workspaces button.active,
-#workspaces button.focused { background: @fg; color: @void; border-color: @fg; }
+#workspaces button.focused { background: @signal; color: @void; border-color: @signal; }
 #workspaces button.urgent { border-color: @alert; color: @alert; }
 
 #window { color: @fg; padding: 0 14px; }
@@ -61,15 +72,15 @@ tooltip label { color: @fg; }
 #custom-update.none { padding: 0; margin: 0; }
 
 /* ---------- drawer, settings, tray (in the HUD; there is no dock) ---------- */
-#custom-start {
-  color: @fg; font-size: 15px; padding: 0 14px; margin: 7px 0 7px 8px;
-  border: 1px solid @fg;
+#custom-start {                                   /* the orange logo block */
+  color: @void; background: @signal; font-size: 15px; font-weight: 800;
+  padding: 0 14px; margin: 6px 0 6px 8px;
 }
-#custom-start:hover { background: alpha(@signal, 0.15); }
-#custom-settings {
-  color: @dim; font-size: 13px; padding: 0 12px; margin: 7px 8px 7px 8px;
-  border: 1px solid @edge;
+#custom-start:hover { background: alpha(@signal, 0.8); }
+#custom-settings {                                /* like the mockup's SIGN IN button */
+  color: @void; background: @signal; font-size: 13px; font-weight: 700;
+  padding: 0 14px; margin: 6px 8px 6px 8px;
 }
-#custom-settings:hover { color: @fg; border-color: @fg; }
+#custom-settings:hover { background: alpha(@signal, 0.8); }
 #tray { padding: 0 10px; }
 #tray > .needs-attention { color: @alert; }

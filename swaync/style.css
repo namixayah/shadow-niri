@@ -1,7 +1,7 @@
 /* SHADOW//NIRI — notifications + 速 quick settings (swaync) */
-@define-color void #050607; @define-color panel #0A0C0D; @define-color line #2A2F30;
-@define-color edge #3A4142; @define-color dim #8B9393; @define-color fg #E8ECEC;
-@define-color signal #5CFFE0; @define-color gold #D4AA5A; @define-color alert #FF8A3D;
+@define-color void #141414; @define-color panel #1A1A1A; @define-color line #2C2C2C;
+@define-color edge #3D3D3D; @define-color dim #8E8E8A; @define-color fg #ECECE8;
+@define-color signal #E8491D; @define-color gold #FFB31A; @define-color alert #FF2E88;
 
 * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; font-size: 12px; border-radius: 0; }
 

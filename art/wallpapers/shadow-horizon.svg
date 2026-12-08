@@ -2,21 +2,21 @@
   <!-- SHADOW//NIRI wallpaper: signal horizon over a perspective floor, mono-01 + signal -->
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#030404"/><stop offset=".62" stop-color="#0A0D0E"/><stop offset="1" stop-color="#030404"/>
+      <stop offset="0" stop-color="#0F0F0F"/><stop offset=".62" stop-color="#1A1A1A"/><stop offset="1" stop-color="#0F0F0F"/>
     </linearGradient>
     <radialGradient id="glow" cx="50%" cy="62%" r="40%">
-      <stop offset="0" stop-color="#5CFFE0" stop-opacity=".16"/><stop offset="1" stop-color="#5CFFE0" stop-opacity="0"/>
+      <stop offset="0" stop-color="#E8491D" stop-opacity=".16"/><stop offset="1" stop-color="#E8491D" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="1920" height="1200" fill="url(#sky)"/>
   <rect width="1920" height="1200" fill="url(#glow)"/>
-  <path d="M0 744H1920" stroke="#5CFFE0" stroke-opacity=".55"/>
-  <g stroke="#E8ECEC" stroke-opacity=".07" fill="none">
+  <path d="M0 744H1920" stroke="#E8491D" stroke-opacity=".55"/>
+  <g stroke="#ECECE8" stroke-opacity=".07" fill="none">
     <path d="M960 744L-640 1200M960 744L-160 1200M960 744L320 1200M960 744L800 1200M960 744L1120 1200M960 744L1600 1200M960 744L2080 1200M960 744L2560 1200"/>
     <path d="M0 770H1920M0 806H1920M0 858H1920M0 934H1920M0 1046H1920"/>
   </g>
-  <circle cx="960" cy="744" r="150" fill="none" stroke="#E8ECEC" stroke-opacity=".12"/>
-  <g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="6" fill="#8B9393" fill-opacity=".5">
+  <circle cx="960" cy="744" r="150" fill="none" stroke="#ECECE8" stroke-opacity=".12"/>
+  <g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="6" fill="#8E8E8A" fill-opacity=".5">
     <text x="960" y="560" text-anchor="middle">地平 HORIZON // SIGNAL</text>
   </g>
 </svg>

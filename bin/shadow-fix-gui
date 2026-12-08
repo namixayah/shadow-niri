@@ -28,34 +28,37 @@ except (ImportError, ValueError):
     os.execvp("kitty", ["kitty", "--class", "shadow-fix", "-e", FIX, "--tui"])
 
 CSS = """
-window.fix { background: #050607; color: #E8ECEC; }
+window.fix { background: #141414; color: #ECECE8; }
 .fix * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; letter-spacing: 1px; }
 .title { font-size: 20px; font-weight: 800; letter-spacing: 4px; }
-.sub, .dim { color: #8B9393; font-size: 11px; }
-.section { color: #8B9393; font-size: 10px; letter-spacing: 3px; margin-top: 16px; margin-bottom: 4px;
-           border-bottom: 1px solid #2A2F30; padding-bottom: 4px; }
-.card { border: 1px solid #2A2F30; background: #0A0C0D; padding: 2px 14px; }
-.row { padding: 9px 0; border-bottom: 1px solid #14181A; }
-.mark-bad { color: #FF8A3D; font-weight: 800; }
-.mark-ok { color: #5CFFE0; }
-.tag { color: #D4AA5A; font-size: 10px; border: 1px solid #3A4142; padding: 1px 6px; }
-.okline { color: #8B9393; }
+.sub, .dim { color: #8E8E8A; font-size: 11px; }
+.section { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; margin-top: 16px; margin-bottom: 4px;
+           border-bottom: 1px solid #2C2C2C; padding-bottom: 4px; }
+.card { border: 1px solid #2C2C2C; border-left: 2px solid #FF2E88; background: #1A1A1A; padding: 2px 14px; }
+.card:nth-child(4n+2) { border-left-color: #2EE86B; }
+.card:nth-child(4n+3) { border-left-color: #22E5F0; }
+.card:nth-child(4n+4) { border-left-color: #FFB31A; }
+.row { padding: 9px 0; border-bottom: 1px solid #222222; }
+.mark-bad { color: #FF2E88; font-weight: 800; }
+.mark-ok { color: #E8491D; }
+.tag { color: #FFB31A; font-size: 10px; border: 1px solid #3D3D3D; padding: 1px 6px; }
+.okline { color: #8E8E8A; }
 .summary { font-size: 13px; }
-.summary.bad { color: #FF8A3D; } .summary.good { color: #5CFFE0; }
-button { background: transparent; background-image: none; border: 1px solid #3A4142; border-radius: 0; color: #E8ECEC;
+.summary.bad { color: #FF2E88; } .summary.good { color: #E8491D; }
+button { background: transparent; background-image: none; border: 1px solid #3D3D3D; border-radius: 0; color: #ECECE8;
          padding: 6px 14px; box-shadow: none; text-shadow: none; min-height: 0; }
-button:hover { border-color: #E8ECEC; background: alpha(#E8ECEC, 0.06); }
-button:disabled { color: #3A4142; border-color: #1A1E1F; }
-button.primary { border-color: #5CFFE0; color: #5CFFE0; }
-button.primary:hover { background: alpha(#5CFFE0, 0.12); }
-button.fixbtn { border-color: #D4AA5A; color: #D4AA5A; }
-button.fixbtn:hover { background: alpha(#D4AA5A, 0.12); }
-button.tab { border: none; border-bottom: 2px solid transparent; color: #8B9393; padding: 8px 14px; }
-button.tab.on { color: #E8ECEC; border-bottom: 2px solid #5CFFE0; background: transparent; }
-textview, textview text { background: #030404; color: #8B9393; font-size: 11px; }
-.status { color: #8B9393; font-size: 11px; }
-expander title { color: #8B9393; }
-scrollbar slider { background: #3A4142; border-radius: 0; min-width: 4px; }
+button:hover { border-color: #ECECE8; background: alpha(#ECECE8, 0.06); }
+button:disabled { color: #3D3D3D; border-color: #242424; }
+button.primary { border-color: #E8491D; color: #E8491D; }
+button.primary:hover { background: alpha(#E8491D, 0.12); }
+button.fixbtn { border-color: #FFB31A; color: #FFB31A; }
+button.fixbtn:hover { background: alpha(#FFB31A, 0.12); }
+button.tab { border: none; border-bottom: 2px solid transparent; color: #8E8E8A; padding: 8px 14px; }
+button.tab.on { color: #ECECE8; border-bottom: 2px solid #E8491D; background: transparent; }
+textview, textview text { background: #0F0F0F; color: #8E8E8A; font-size: 11px; }
+.status { color: #8E8E8A; font-size: 11px; }
+expander title { color: #8E8E8A; }
+scrollbar slider { background: #3D3D3D; border-radius: 0; min-width: 4px; }
 """
 
 

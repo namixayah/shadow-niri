@@ -12,6 +12,7 @@
 # Safe inside archinstall's chroot: services are enabled without being started.
 # Existing configs are backed up, never overwritten. The boot chain is separate: ./boot/install-boot.sh
 set -euo pipefail
+shopt -s extglob
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -149,8 +150,12 @@ user_part() {
   done
   rm -f "$SHARE/wallpaper.png"     # pre-settings location
   # first install: start on the contour wallpaper; afterwards keep whatever was picked in 設定 SETTINGS
-  if [[ -z $("$HERE/bin/shadow-wallpaper" current 2>/dev/null) || ! -f $("$HERE/bin/shadow-wallpaper" current) ]]; then
-    WAYLAND_DISPLAY="${NIRI_SOCKET:+${WAYLAND_DISPLAY:-}}" "$HERE/bin/shadow-wallpaper" set "$SHARE/wallpapers/shadow-contour.png" fill
+  # first install, or still on a bundled wallpaper from before the prism theme: start on the prism one.
+  # A wallpaper you picked yourself (your own image, or prism already) is kept.
+  local curw; curw=$("$HERE/bin/shadow-wallpaper" current 2>/dev/null)
+  if [[ -z $curw || ! -f $curw || $curw == "$SHARE"/wallpapers/shadow-@(contour|grid|horizon).png && ! -f $CFG/shadow-niri/.prism ]]; then
+    touch "$CFG/shadow-niri/.prism"
+    WAYLAND_DISPLAY="${NIRI_SOCKET:+${WAYLAND_DISPLAY:-}}" "$HERE/bin/shadow-wallpaper" set "$SHARE/wallpapers/shadow-prism.png" fill
   else
     WAYLAND_DISPLAY="${NIRI_SOCKET:+${WAYLAND_DISPLAY:-}}" "$HERE/bin/shadow-wallpaper" restore
   fi

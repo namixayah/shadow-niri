@@ -5,7 +5,7 @@
 title-text: ""
 desktop-image: "background.png"
 desktop-image-scale-method: "stretch"
-desktop-color: "#050607"
+desktop-color: "#141414"
 terminal-font: "ShadowMono Regular 16"
 terminal-box: "terminal_*.png"
 terminal-left: "10%"
@@ -21,8 +21,8 @@ terminal-border: "0"
   height = 22%
   item_font = "ShadowMono Regular 18"
   selected_item_font = "ShadowMono Regular 18"
-  item_color = "#8B9393"
-  selected_item_color = "#050607"
+  item_color = "#8E8E8A"
+  selected_item_color = "#141414"
   item_height = 44
   item_padding = 18
   item_spacing = 6
@@ -41,9 +41,9 @@ terminal-border: "0"
   width = 32%
   height = 2
   show_text = false
-  bg_color = "#2A2F30"
-  fg_color = "#5CFFE0"
-  border_color = "#2A2F30"
+  bg_color = "#2C2C2C"
+  fg_color = "#E8491D"
+  border_color = "#2C2C2C"
 }
 + label {
   id = "__timeout__"
@@ -52,6 +52,6 @@ terminal-border: "0"
   width = 32%
   align = "center"
   font = "ShadowMono Regular 12"
-  color = "#8B9393"
+  color = "#8E8E8A"
   text = "AUTO-BOOT IN %d S"
 }

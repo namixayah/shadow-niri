@@ -29,19 +29,38 @@ curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh |
 
 `--boot=plymouth,greetd` picks boot parts, `--dir PATH` / `--branch B` / `--repo URL` change where it comes from. Running it again updates the clone (fast-forward only) and re-applies everything; your settings are kept. Run as root (e.g. in the archinstall chroot) it hands over to `archinstall/setup.sh`.
 
-## Palette — mono-01 + Shadow gold
+## Palette — prism
+
+Charcoal, one ember accent, and the four glass panels of the prism mockup. Default wallpaper:
+`shadow-prism` (SHADOW / NIRI / outline stack, four tilted glass panels with neon edges).
 
 | Role   | Hex       | Used for |
 |--------|-----------|----------|
-| VOID   | `#050607` | backgrounds |
-| LINE   | `#2A2F30` | dividers, inactive borders |
-| DIM    | `#8B9393` | labels, secondary text |
-| FG     | `#E8ECEC` | primary text, active borders, selected rows |
-| SIGNAL | `#5CFFE0` | focus ring, prompt, live data, Wi-Fi OK |
-| GOLD   | `#D4AA5A` | 更新 updates, repairs applied (from Shadow TUI) |
-| ALERT  | `#FF8A3D` | urgent, low battery, errors |
+| VOID   | `#141414` | backgrounds |
+| LINE   | `#2C2C2C` | dividers, inactive borders |
+| DIM    | `#8E8E8A` | labels, secondary text |
+| FG     | `#ECECE8` | primary text |
+| EMBER  | `#E8491D` | accent: focus ring, active workspace, ✦ / 設 blocks, buttons |
+| PINK · GREEN · CYAN · AMBER | `#FF2E88` `#2EE86B` `#22E5F0` `#FFB31A` | prism edges on workspaces, cards, tabs; pink also = urgent, amber = 更新 updates |
 
-Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
+Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels. Updating from an older version
+switches the old cyan accent and a bundled wallpaper to the prism ones; colours or images you picked stay.
+
+## 芸 ArtCraft — the Crafting Apps
+
+設定 SETTINGS → **芸 ARTCRAFT** installs the apps from [getartcraft.com/apps](https://getartcraft.com/apps)
+(PhotoCraft, VectorCraft, FilmCraft, LightCraft, PdfCraft, EffectCraft, AniCraft, DesignCraft, FigCraft,
+TextureCraft, MaterialCraft, SoundCraft, WordCraft, DeckCraft, CADCraft, GridCraft, Craft Anything), the
+ArtCraft Launcher and ArtCraft Studio, one by one or with INSTALL ALL. Each comes from its newest GitHub
+release as an Arch package, checked against the release's `SHA256SUMS.txt` before `pacman -U` (one password).
+They open from 始 START → 芸 ART, each in its own memory-capped scope (NATIVE Wayland or X11 per app).
+
+```sh
+shadow-artcraft catalog                         # what's there, ✓ = installed
+shadow-artcraft install photocraft vectorcraft  # or: install all
+shadow-artcraft update                          # newer releases of what you have
+shadow-artcraft set PhotoCraft mem 12G          # memory cap · set NAME mode x11
+```
 
 ## What's included
 

@@ -1,6 +1,6 @@
 // SHADOW//NIRI — niri compositor config
 // ~/.config/niri/config.kdl   (validate: niri validate)
-// Palette: void #050607 · line #2A2F30 · dim #8B9393 · fg #E8ECEC · signal #5CFFE0 · alert #FF8A3D
+// Palette: void #141414 · line #2C2C2C · dim #8E8E8A · fg #ECECE8 · signal #E8491D · alert #FF2E88
 //
 // This file is the template. 設定 SETTINGS (shadow-settings, Mod+Comma) renders it to
 // ~/.config/niri/config.kdl, swapping the values on lines marked `// @key` for yours and adding
@@ -41,7 +41,7 @@ layout {
     gaps 18 // @gaps
     center-focused-column "on-overflow"
     always-center-single-column
-    background-color "#050607"
+    background-color "#141414"
 
     preset-column-widths {
         proportion 0.33333
@@ -53,35 +53,35 @@ layout {
     // Thin HUD frame: 1px signal ring on the focused window, nothing on the rest
     focus-ring {
         width 1 // @ring_width
-        active-color "#5CFFE0" // @accent
-        inactive-color "#2A2F30"
+        active-color "#E8491D" // @accent
+        inactive-color "#2C2C2C"
     }
     border {
         width 1
-        active-color "#E8ECEC"
-        inactive-color "#2A2F30"
-        urgent-color "#FF8A3D"
+        active-color "#ECECE8"
+        inactive-color "#2C2C2C"
+        urgent-color "#FF2E88"
     }
     shadow {
         on
         softness 28
         spread 2
         offset x=0 y=0
-        color "#E8ECEC22"
+        color "#ECECE822"
         inactive-color "#00000000"
     }
     tab-indicator {
         width 2
         gap 6
-        active-color "#5CFFE0"
-        inactive-color "#3A4142"
+        active-color "#E8491D"
+        inactive-color "#3D3D3D"
     }
-    insert-hint { color "#5CFFE033"; }
+    insert-hint { color "#E8491D33"; }
 }
 
 overview {
     zoom 0.45
-    backdrop-color "#020303"
+    backdrop-color "#0C0C0C"
 }
 
 prefer-no-csd
@@ -168,8 +168,8 @@ window-rule {
 window-rule {
     match is-window-cast-target=true
     opacity 1.0
-    focus-ring { active-color "#FF8A3D"; inactive-color "#FF8A3D"; }
-    border { inactive-color "#FF8A3D"; }
+    focus-ring { active-color "#FF2E88"; inactive-color "#FF2E88"; }
+    border { inactive-color "#FF2E88"; }
 }
 // Firefox / Chromium picture-in-picture: small, floating, bottom-right, never dimmed
 window-rule {
@@ -200,7 +200,7 @@ window-rule {
     open-floating true
     default-column-width { fixed 980; }
     default-window-height { fixed 640; }
-    border { active-color "#5CFFE0"; }
+    border { active-color "#E8491D"; }
 }
 window-rule {
     match app-id="^shadow-widgets$"

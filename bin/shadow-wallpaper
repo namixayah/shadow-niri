@@ -18,7 +18,7 @@ SHARE=${XDG_DATA_HOME:-$HOME/.local/share}/shadow-niri
 SETTINGS=$CFG/settings.json
 CURRENT=$SHARE/current-wallpaper
 DIRS=("$SHARE/wallpapers" "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers")
-BG='#050607'
+BG='#141414'
 
 HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 REPO=$(dirname "$HERE")

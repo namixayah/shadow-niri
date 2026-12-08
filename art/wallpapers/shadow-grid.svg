@@ -2,27 +2,27 @@
   <!-- SHADOW//NIRI wallpaper: blueprint grid with HUD registration marks, mono-01 -->
   <defs>
     <radialGradient id="v" cx="50%" cy="45%" r="75%">
-      <stop offset="0" stop-color="#0B0E0F"/><stop offset="1" stop-color="#030404"/>
+      <stop offset="0" stop-color="#1A1A1A"/><stop offset="1" stop-color="#0F0F0F"/>
     </radialGradient>
     <pattern id="fine" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M24 0H0V24" fill="none" stroke="#E8ECEC" stroke-opacity=".03"/>
+      <path d="M24 0H0V24" fill="none" stroke="#ECECE8" stroke-opacity=".03"/>
     </pattern>
     <pattern id="major" width="120" height="120" patternUnits="userSpaceOnUse">
-      <path d="M120 0H0V120" fill="none" stroke="#E8ECEC" stroke-opacity=".06"/>
+      <path d="M120 0H0V120" fill="none" stroke="#ECECE8" stroke-opacity=".06"/>
     </pattern>
   </defs>
   <rect width="1920" height="1200" fill="url(#v)"/>
   <rect width="1920" height="1200" fill="url(#fine)"/>
   <rect width="1920" height="1200" fill="url(#major)"/>
-  <g fill="none" stroke="#E8ECEC" stroke-opacity=".22" stroke-width="1.5">
+  <g fill="none" stroke="#ECECE8" stroke-opacity=".22" stroke-width="1.5">
     <path d="M120 160h60M120 160v60"/><path d="M1800 160h-60M1800 160v60"/>
     <path d="M120 1040h60M120 1040v-60"/><path d="M1800 1040h-60M1800 1040v-60"/>
   </g>
-  <g fill="none" stroke="#5CFFE0" stroke-opacity=".35">
+  <g fill="none" stroke="#E8491D" stroke-opacity=".35">
     <path d="M900 600h120M960 540v120"/>
     <circle cx="960" cy="600" r="36"/>
   </g>
-  <g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="4" fill="#8B9393" fill-opacity=".45">
+  <g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="4" fill="#8E8E8A" fill-opacity=".45">
     <text x="132" y="140">SHADOW//NIRI — GRID 01</text>
     <text x="1788" y="1074" text-anchor="end">壱 弐 参 肆 伍 陸 漆 捌 玖</text>
   </g>

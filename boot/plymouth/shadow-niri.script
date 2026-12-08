@@ -2,8 +2,8 @@
 # a still circle-in-square figure, a spinning dashed ring with a signal arc, the wordmark,
 # a thin progress line, and a bullet box for the disk passphrase.
 
-Window.SetBackgroundTopColor(0.020, 0.024, 0.027);
-Window.SetBackgroundBottomColor(0.020, 0.024, 0.027);
+Window.SetBackgroundTopColor(0.078, 0.078, 0.078);
+Window.SetBackgroundBottomColor(0.078, 0.078, 0.078);
 
 cx = Window.GetX() + Window.GetWidth() / 2;
 cy = Window.GetY() + Window.GetHeight() * 0.43;
