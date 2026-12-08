@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""shadow-artcraft — 芸 ARTCRAFT: art apps, installed with one click, each launched in its own
+"""shadow-artcraft — 芸 ARTCRAFT: the Crafting Apps from getartcraft.com/apps (PhotoCraft, VectorCraft,
+FilmCraft…), installed with one click from their GitHub releases, each launched in its own
 memory-capped scope so one big canvas can't freeze the machine. Same idea and file format as
 Vanta's ArtCraft page (saibatekku): name, command, memory cap, NATIVE (Wayland) or X11.
 
     shadow-artcraft list [--json]          your ArtCraft apps
-    shadow-artcraft catalog [--json]       art apps that can be installed (✓ = installed)
-    shadow-artcraft install KEY…           install from the catalog (asks your password) and add them
+    shadow-artcraft catalog [--json]       the Craft apps from getartcraft.com/apps (✓ = installed)
+    shadow-artcraft install KEY… | all     download, check the sha256, install (asks your password once)
+    shadow-artcraft update [KEY…]          newer releases of the installed Craft apps
     shadow-artcraft add NAME COMMAND [MEM] [--x11]
     shadow-artcraft remove NAME
     shadow-artcraft set NAME mem 12G | mode x11 | mode native
@@ -27,22 +29,33 @@ ART = os.path.join(CFG, "artcraft.json")
 HERE = os.path.dirname(os.path.realpath(__file__))
 DEFAULT_MEM = "8G"
 
-# key: (name, pacman package, command, icon, x11 by default, what it is)
-CATALOG = [
-    ("krita", "Krita", "krita", "krita", "krita", False, "painting, illustration, comics"),
-    ("gimp", "GIMP", "gimp", "gimp", "gimp", False, "photo editing, retouching"),
-    ("inkscape", "Inkscape", "inkscape", "inkscape", "org.inkscape.Inkscape", False, "vector drawing, SVG"),
-    ("blender", "Blender", "blender", "blender", "blender", False, "3D, sculpting, animation"),
-    ("mypaint", "MyPaint", "mypaint", "mypaint", "mypaint", False, "fast sketching, infinite canvas"),
-    ("darktable", "darktable", "darktable", "darktable", "darktable", False, "RAW photo workflow"),
-    ("rawtherapee", "RawTherapee", "rawtherapee", "rawtherapee", "rawtherapee", False, "RAW photo development"),
-    ("pinta", "Pinta", "pinta", "pinta", "pinta", False, "simple painting"),
-    ("synfig", "Synfig Studio", "synfigstudio", "synfigstudio", "synfigstudio", False, "2D animation"),
-    ("kdenlive", "Kdenlive", "kdenlive", "kdenlive", "kdenlive", False, "video editing"),
-    ("scribus", "Scribus", "scribus", "scribus", "scribus", True, "page layout, print"),
-    ("fontforge", "FontForge", "fontforge", "fontforge", "fontforge", True, "font design"),
-    ("obs", "OBS Studio", "obs-studio", "obs", "com.obsproject.Studio", False, "record / stream your canvas"),
+# The Crafting Apps from getartcraft.com/apps: open-source, native Rust apps by the ArtCraft team.
+# Every one is published on GitHub (storytold/<repo>) with an Arch package (.pkg.tar.zst) and SHA256SUMS.txt
+# in each release; the packages are named ai.storyteller.<repo> and install /usr/bin/<repo>.
+# key/repo, name, what it is
+CRAFT = [
+    ("craft-launcher", "ArtCraft Launcher", "installs every Craft app and keeps them up to date"),
+    ("photocraft", "PhotoCraft", "image editor"),
+    ("vectorcraft", "VectorCraft", "vector illustration"),
+    ("filmcraft", "FilmCraft", "video editor"),
+    ("lightcraft", "LightCraft", "photo library & raw developer"),
+    ("pdfcraft", "PdfCraft", "PDF workbench"),
+    ("effectcraft", "EffectCraft", "motion graphics & VFX"),
+    ("anicraft", "AniCraft", "2D vector animation"),
+    ("designcraft", "DesignCraft", "page layout & publishing"),
+    ("figcraft", "FigCraft", "interface design & prototyping"),
+    ("texturecraft", "TextureCraft", "3D texture painting"),
+    ("materialcraft", "MaterialCraft", "procedural materials"),
+    ("soundcraft", "SoundCraft", "digital audio workstation"),
+    ("wordcraft", "WordCraft", "word processing"),
+    ("deckcraft", "DeckCraft", "presentations"),
+    ("cadcraft", "CADCraft", "CAD & drafting"),
+    ("gridcraft", "GridCraft", "spreadsheets"),
+    ("craft-anything", "Craft Anything", "study how software works, then build your own"),
+    ("artcraft", "ArtCraft Studio", "AI image & video studio"),
 ]
+GH = "https://github.com/storytold/"
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "shadow-niri", "artcraft")
 
 
 def load():
@@ -70,9 +83,122 @@ def find(apps, name):
     sys.exit(f"no ArtCraft app called {name!r} (shadow-artcraft list)")
 
 
-def installed(pkg):
-    return subprocess.run(["pacman", "-Q", pkg], capture_output=True).returncode == 0 if shutil.which("pacman") \
-        else bool(shutil.which(pkg))
+def pkgname(repo):
+    return "ai.storyteller." + repo
+
+
+def installed_version(repo):
+    """Installed version of a Craft app ('' when not installed)."""
+    if not shutil.which("pacman"):
+        return ""
+    r = subprocess.run(["pacman", "-Q", pkgname(repo)], capture_output=True, text=True)
+    return r.stdout.split()[1].rsplit("-", 1)[0] if r.returncode == 0 else ""
+
+
+def binary_of(repo):
+    """The program the package put in /usr/bin (not the -cli one)."""
+    r = subprocess.run(["pacman", "-Qlq", pkgname(repo)], capture_output=True, text=True)
+    bins = [p for p in r.stdout.split() if p.startswith("/usr/bin/") and not p.endswith("/")]
+    main = [b for b in bins if not b.endswith("-cli")] or bins
+    return os.path.basename(main[0]) if main else repo
+
+
+def latest_release(repo):
+    """(tag, version) of the newest release: GitHub redirects /releases/latest to /releases/tag/<tag>."""
+    import urllib.request
+    req = urllib.request.Request(GH + repo + "/releases/latest", method="HEAD",
+                                 headers={"User-Agent": "shadow-artcraft"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        tag = r.geturl().rstrip("/").rsplit("/", 1)[-1]
+    if "/tag/" not in r.geturl():
+        raise RuntimeError(f"{repo}: no release found")
+    return tag, re.sub(r"^.*?v(?=\d)", "", tag)
+
+
+def fetch(url, dest):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "shadow-artcraft"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest + ".part", "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 20)
+    os.replace(dest + ".part", dest)
+
+
+def download_verified(repo):
+    """Download the newest Arch package of a Craft app and check it against the release's SHA256SUMS.txt.
+    Returns the package path. Nothing unverified is ever handed to pacman."""
+    import hashlib
+    arch = os.uname().machine
+    if arch not in ("x86_64", "aarch64"):
+        raise RuntimeError(f"no Arch package for {arch}")
+    tag, ver = latest_release(repo)
+    name = f"{repo}-{ver}-linux-{arch}.pkg.tar.zst"
+    base = f"{GH}{repo}/releases/download/{tag}/"
+    os.makedirs(CACHE, exist_ok=True)
+    sums = os.path.join(CACHE, f"{repo}-{ver}.SHA256SUMS")
+    fetch(base + "SHA256SUMS.txt", sums)
+    want = next((ln.split()[0] for ln in open(sums) if ln.split()[-1:] == [name]), None)
+    if not want:
+        raise RuntimeError(f"{name} isn't listed in SHA256SUMS.txt — not installing it")
+    pkg = os.path.join(CACHE, name)
+    if not os.path.exists(pkg):
+        print(f"  ↓ {name}", flush=True)
+        fetch(base + name, pkg)
+    h = hashlib.sha256()
+    with open(pkg, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if h.hexdigest() != want:
+        os.unlink(pkg)
+        raise RuntimeError(f"{name}: checksum mismatch — deleted, not installed")
+    print(f"  ✓ {name} (sha256 ok)", flush=True)
+    return pkg, ver
+
+
+def rootrun(argv):
+    if os.geteuid() == 0:
+        return subprocess.run(argv).returncode
+    if sys.stdin.isatty() and shutil.which("sudo"):
+        return subprocess.run(["sudo", *argv]).returncode
+    if shutil.which("pkexec"):
+        return subprocess.run(["pkexec", *argv]).returncode
+    return subprocess.run(["sudo", *argv]).returncode
+
+
+def install_craft(keys, apps, only_newer=False):
+    cat = {c[0]: c for c in CRAFT}
+    unknown = [k for k in keys if k not in cat]
+    if unknown:
+        sys.exit("not in the catalog: " + " ".join(unknown) + "  (shadow-artcraft catalog)")
+    if not shutil.which("pacman"):
+        sys.exit("these are Arch packages; pacman isn't here")
+    pkgs, todo = [], []
+    for k in keys:
+        try:
+            have = installed_version(k)
+            if only_newer and have:
+                _tag, ver = latest_release(k)
+                if ver == have:
+                    print(f"  · {cat[k][1]} {have} is the newest")
+                    continue
+            pkg, _ver = download_verified(k)
+            pkgs.append(pkg)
+            todo.append(k)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ✗ {cat[k][1]}: {e}", file=sys.stderr)
+    if pkgs:
+        print("■ installing (asks your password once)", flush=True)
+        if rootrun(["pacman", "-U", "--needed", "--noconfirm", *pkgs]) != 0:
+            sys.exit("pacman refused the packages — see above")
+        for pkg in pkgs:                                 # installed: don't keep ~100 MB per app in the cache
+            try:
+                os.unlink(pkg)
+            except OSError:
+                pass
+    for k in todo:
+        if k == "craft-launcher":
+            continue                                    # the launcher manages the apps; not a canvas app
+        add_entry(apps, cat[k][1], binary_of(k), DEFAULT_MEM, False, pkgname(k))
+    return todo
 
 
 def valid_mem(m):
@@ -152,29 +278,29 @@ def main(argv):
         if not apps and "--json" not in rest:
             print("  no ArtCraft apps yet — shadow-artcraft catalog, then: shadow-artcraft install krita …")
     elif cmd == "catalog":
-        rows = [dict(key=k, name=n, pkg=p, exec=e, icon=i, x11=x, about=d, installed=installed(p))
-                for k, n, p, e, i, x, d in CATALOG]
+        rows = [dict(key=k, name=n, about=d, icon=pkgname(k), installed=installed_version(k))
+                for k, n, d in CRAFT]
         if "--json" in rest:
             print(json.dumps(rows, ensure_ascii=False))
         else:
             for r in rows:
-                print(f"  {'✓' if r['installed'] else ' '} {r['key']:<11} {r['name']:<15} {r['about']}")
-    elif cmd == "install":
-        keys = [k.lower() for k in rest] or sys.exit("which? shadow-artcraft catalog")
-        cat = {c[0]: c for c in CATALOG}
-        unknown = [k for k in keys if k not in cat]
-        if unknown:
-            sys.exit("not in the catalog: " + " ".join(unknown))
-        pkgs = [cat[k][2] for k in keys if not installed(cat[k][2])]
-        if pkgs:
-            r = subprocess.run([os.path.join(HERE, "shadow-need"), "--pkg", *pkgs])
-            if r.returncode != 0:
-                sys.exit("install failed: " + " ".join(pkgs))
-        for k in keys:
-            _k, name, _p, exe, icon, x11, _d = cat[k]
-            add_entry(apps, name, exe, DEFAULT_MEM, x11, icon)
+                print(f"  {'✓' if r['installed'] else ' '} {r['key']:<15} {r['name']:<18} {r['about']}"
+                      + (f"  ({r['installed']})" if r['installed'] else ""))
+    elif cmd in ("install", "update"):
+        keys = [k.lower() for k in rest if not k.startswith("-")]
+        if cmd == "update" and not keys:
+            keys = [k for k, _n, _d in CRAFT if installed_version(k)]
+            if not keys:
+                print("  no Craft apps installed yet")
+                return 0
+        if not keys:
+            sys.exit("which? shadow-artcraft catalog   (or: shadow-artcraft install all)")
+        if keys == ["all"]:
+            keys = [k for k, _n, _d in CRAFT if k != "artcraft"]
+        done = install_craft(keys, apps, only_newer=(cmd == "update"))
         save(apps)
-        print("■ ready in 始 START → 芸 ART: " + ", ".join(cat[k][1] for k in keys))
+        if done:
+            print("■ ready in 始 START → 芸 ART: " + ", ".join(dict((k, n) for k, n, _d in CRAFT)[k] for k in done))
     elif cmd == "add":
         if len(rest) < 2:
             sys.exit("shadow-artcraft add NAME COMMAND [MEM] [--x11]")

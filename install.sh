@@ -222,6 +222,13 @@ if (( ! ${#BOOT[@]} && DO_SYSTEM && ! YES )) && [[ ! -d /usr/share/plymouth/them
   if [[ ! $r =~ ^[Nn] ]]; then BOOT=(--grub --plymouth); BOOT_YES=1; fi
 fi
 (( ${#BOOT[@]} )) && boot_part
+# 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads, so asked, never assumed.
+if (( DO_USER && ! YES )) && command -v pacman >/dev/null && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1 \
+   && { exec 3</dev/tty; } 2>/dev/null; then
+  read -rp "■ Install the ArtCraft Launcher (installs + updates PhotoCraft, VectorCraft, FilmCraft…)? [y/N] " r <&3 || r=n
+  exec 3<&-
+  [[ $r =~ ^[Yy] ]] && "$HERE/bin/shadow-artcraft" install craft-launcher </dev/tty || true
+fi
 
 cat <<'EOF'
 ■ DONE
@@ -229,6 +236,7 @@ cat <<'EOF'
   Campus Wi-Fi:        shadow-wifi campus ucalgary     /  shadow-wifi campus eduroam
   Boot chain (opt-in): ./boot/install-boot.sh --dry-run   then without --dry-run
   Something won't open: shadow-doctor   (shadow-doctor --fix repairs it)
+  Art apps:            設定 SETTINGS → 芸 ARTCRAFT   or   shadow-artcraft install photocraft vectorcraft …
   Keys: Mod+Return term · Mod+Space 始 apps · Mod+D quick launch · Mod+Comma 設定 settings
         Mod+Shift+W next wallpaper · Mod+A quick · Mod+W widgets · Mod+N net
         Mod+Shift+H fix · Mod+U update · Mod+H/L columns · Mod+O overview · Mod+F1 all keys
