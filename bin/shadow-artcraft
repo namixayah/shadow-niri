@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""shadow-artcraft — 芸 ARTCRAFT: art apps, installed with one click, each launched in its own
+memory-capped scope so one big canvas can't freeze the machine. Same idea and file format as
+Vanta's ArtCraft page (saibatekku): name, command, memory cap, NATIVE (Wayland) or X11.
+
+    shadow-artcraft list [--json]          your ArtCraft apps
+    shadow-artcraft catalog [--json]       art apps that can be installed (✓ = installed)
+    shadow-artcraft install KEY…           install from the catalog (asks your password) and add them
+    shadow-artcraft add NAME COMMAND [MEM] [--x11]
+    shadow-artcraft remove NAME
+    shadow-artcraft set NAME mem 12G | mode x11 | mode native
+    shadow-artcraft launch NAME
+
+Apps are kept in ~/.config/shadow-niri/artcraft.json. They show in 始 START under 芸 ART,
+and on 設定 SETTINGS → 芸 ARTCRAFT.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "shadow-niri")
+ART = os.path.join(CFG, "artcraft.json")
+HERE = os.path.dirname(os.path.realpath(__file__))
+DEFAULT_MEM = "8G"
+
+# key: (name, pacman package, command, icon, x11 by default, what it is)
+CATALOG = [
+    ("krita", "Krita", "krita", "krita", "krita", False, "painting, illustration, comics"),
+    ("gimp", "GIMP", "gimp", "gimp", "gimp", False, "photo editing, retouching"),
+    ("inkscape", "Inkscape", "inkscape", "inkscape", "org.inkscape.Inkscape", False, "vector drawing, SVG"),
+    ("blender", "Blender", "blender", "blender", "blender", False, "3D, sculpting, animation"),
+    ("mypaint", "MyPaint", "mypaint", "mypaint", "mypaint", False, "fast sketching, infinite canvas"),
+    ("darktable", "darktable", "darktable", "darktable", "darktable", False, "RAW photo workflow"),
+    ("rawtherapee", "RawTherapee", "rawtherapee", "rawtherapee", "rawtherapee", False, "RAW photo development"),
+    ("pinta", "Pinta", "pinta", "pinta", "pinta", False, "simple painting"),
+    ("synfig", "Synfig Studio", "synfigstudio", "synfigstudio", "synfigstudio", False, "2D animation"),
+    ("kdenlive", "Kdenlive", "kdenlive", "kdenlive", "kdenlive", False, "video editing"),
+    ("scribus", "Scribus", "scribus", "scribus", "scribus", True, "page layout, print"),
+    ("fontforge", "FontForge", "fontforge", "fontforge", "fontforge", True, "font design"),
+    ("obs", "OBS Studio", "obs-studio", "obs", "com.obsproject.Studio", False, "record / stream your canvas"),
+]
+
+
+def load():
+    try:
+        with open(ART) as f:
+            apps = json.load(f)
+        return [a for a in apps if isinstance(a, dict) and a.get("name") and a.get("exec")]
+    except (OSError, ValueError):
+        return []
+
+
+def save(apps):
+    os.makedirs(CFG, exist_ok=True)
+    tmp = ART + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(apps, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, ART)
+
+
+def find(apps, name):
+    for a in apps:
+        if a["name"].lower() == name.lower():
+            return a
+    sys.exit(f"no ArtCraft app called {name!r} (shadow-artcraft list)")
+
+
+def installed(pkg):
+    return subprocess.run(["pacman", "-Q", pkg], capture_output=True).returncode == 0 if shutil.which("pacman") \
+        else bool(shutil.which(pkg))
+
+
+def valid_mem(m):
+    m = (m or DEFAULT_MEM).strip().upper()
+    if not re.fullmatch(r"\d+(\.\d+)?[KMGT]?", m):
+        sys.exit(f"memory cap like 4G, 8G, 12G — not {m!r}")
+    return m
+
+
+def launch_env(x11):
+    env = dict(os.environ)
+    env.pop("LD_PRELOAD", None)                       # never hand the drawer's preload to an app
+    if x11:
+        # X11 mode: the app talks to niri's xwayland-satellite only (DISPLAY), never to Wayland directly
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(GDK_BACKEND="x11", QT_QPA_PLATFORM="xcb", SDL_VIDEODRIVER="x11",
+                   ELECTRON_OZONE_PLATFORM_HINT="x11", MOZ_ENABLE_WAYLAND="0")
+        env.setdefault("DISPLAY", ":0")
+    return env
+
+
+def launch(a):
+    cmd = shlex.split(a["exec"])
+    cmd = [c for c in cmd if not (len(c) == 2 and c.startswith("%"))]        # .desktop field codes
+    if not cmd or not shutil.which(cmd[0]):
+        sys.exit(f"{a['name']}: {cmd[0] if cmd else '(empty)'} isn't installed — shadow-artcraft install …")
+    mem = valid_mem(a.get("mem"))
+    unit = "artcraft-" + re.sub(r"[^a-z0-9]+", "-", a["name"].lower()).strip("-")
+    scope = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}-{os.getpid()}",
+             "-p", f"MemoryMax={mem}", "-p", f"MemoryHigh={mem_high(mem)}", "-p", "MemorySwapMax=2G", "--"]
+    env = launch_env(a.get("x11"))
+    capped = bool(shutil.which("systemd-run"))
+    p = subprocess.Popen((scope if capped else []) + cmd, env=env, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if capped:
+        try:                                       # systemd-run fails at once when there's no user manager
+            rc = p.wait(timeout=0.8)
+        except subprocess.TimeoutExpired:
+            rc = None
+        if rc not in (None, 0) and b"Failed" in (p.stderr.read() or b""):
+            capped = False
+            subprocess.Popen(cmd, env=env, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"■ {a['name']} — {'X11' if a.get('x11') else 'NATIVE'}, "
+          + (f"memory cap {mem}" if capped else "no memory cap (systemd user session not reachable)"))
+
+
+def mem_high(mem):
+    """Soft limit at 90 %: the app slows down and gets reclaimed before the hard cap kills it."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)", mem)
+    n, u = float(m.group(1)), m.group(2)
+    return f"{int(n * 1024 * 0.9)}{ {'G': 'M', 'T': 'G', 'M': 'K', 'K': ''}[u] }" if u else str(int(n * 0.9))
+
+
+def add_entry(apps, name, cmd, mem=DEFAULT_MEM, x11=False, icon=None):
+    for a in apps:
+        if a["name"].lower() == name.lower():
+            a.update(exec=cmd)
+            return
+    e = dict(name=name, exec=cmd, mem=valid_mem(mem), x11=bool(x11))
+    if icon:
+        e["icon"] = icon
+    apps.append(e)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    apps = load()
+    if cmd == "list":
+        if "--json" in rest:
+            print(json.dumps(apps, ensure_ascii=False))
+        for a in ([] if "--json" in rest else apps):
+            print(f"  {a['name']:<20} {'X11' if a.get('x11') else 'NATIVE':<7} cap {a.get('mem', DEFAULT_MEM):<5} {a['exec']}")
+        if not apps and "--json" not in rest:
+            print("  no ArtCraft apps yet — shadow-artcraft catalog, then: shadow-artcraft install krita …")
+    elif cmd == "catalog":
+        rows = [dict(key=k, name=n, pkg=p, exec=e, icon=i, x11=x, about=d, installed=installed(p))
+                for k, n, p, e, i, x, d in CATALOG]
+        if "--json" in rest:
+            print(json.dumps(rows, ensure_ascii=False))
+        else:
+            for r in rows:
+                print(f"  {'✓' if r['installed'] else ' '} {r['key']:<11} {r['name']:<15} {r['about']}")
+    elif cmd == "install":
+        keys = [k.lower() for k in rest] or sys.exit("which? shadow-artcraft catalog")
+        cat = {c[0]: c for c in CATALOG}
+        unknown = [k for k in keys if k not in cat]
+        if unknown:
+            sys.exit("not in the catalog: " + " ".join(unknown))
+        pkgs = [cat[k][2] for k in keys if not installed(cat[k][2])]
+        if pkgs:
+            r = subprocess.run([os.path.join(HERE, "shadow-need"), "--pkg", *pkgs])
+            if r.returncode != 0:
+                sys.exit("install failed: " + " ".join(pkgs))
+        for k in keys:
+            _k, name, _p, exe, icon, x11, _d = cat[k]
+            add_entry(apps, name, exe, DEFAULT_MEM, x11, icon)
+        save(apps)
+        print("■ ready in 始 START → 芸 ART: " + ", ".join(cat[k][1] for k in keys))
+    elif cmd == "add":
+        if len(rest) < 2:
+            sys.exit("shadow-artcraft add NAME COMMAND [MEM] [--x11]")
+        x11 = "--x11" in rest
+        rest = [r for r in rest if r != "--x11"]
+        add_entry(apps, rest[0], rest[1], rest[2] if len(rest) > 2 else DEFAULT_MEM, x11)
+        save(apps)
+        print(f"■ added {rest[0]}")
+    elif cmd == "remove":
+        a = find(apps, " ".join(rest))
+        apps.remove(a)
+        save(apps)
+        print(f"■ removed {a['name']} (the program itself stays installed)")
+    elif cmd == "set":
+        if len(rest) < 3:
+            sys.exit("shadow-artcraft set NAME mem 12G | mode x11 | mode native")
+        a = find(apps, rest[0])
+        if rest[1] == "mem":
+            a["mem"] = valid_mem(rest[2])
+        elif rest[1] == "mode":
+            a["x11"] = rest[2].lower() == "x11"
+        else:
+            sys.exit("set NAME mem SIZE | set NAME mode x11|native")
+        save(apps)
+    elif cmd == "launch":
+        launch(find(apps, " ".join(rest)))
+    else:
+        sys.exit(f"unknown: {cmd} (shadow-artcraft --help)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

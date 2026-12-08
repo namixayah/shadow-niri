@@ -549,7 +549,8 @@ except (ImportError, ValueError) as _e:
     fail("設定 SETTINGS can't start: GTK4 for Python is missing",
          f"{_e}\nInstall it: sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 CSS = """
 window.shadow, window.shadow.background { background: #050607; color: #E8ECEC; }
@@ -734,7 +735,8 @@ DURATIONS = [(0, "NEVER"), (60, "1 MIN"), (120, "2 MIN"), (300, "5 MIN"), (600, 
 class Settings(Gtk.ApplicationWindow):
     PAGES = [("wallpaper", "壁紙", "WALLPAPER"), ("appearance", "外観", "APPEARANCE"), ("display", "表示", "DISPLAY"),
              ("input", "入力", "INPUT"), ("keys", "鍵", "KEYS"), ("sound", "音", "SOUND"), ("network", "網", "NETWORK"),
-             ("bluetooth", "藍", "BLUETOOTH"), ("power", "電", "POWER"), ("system", "系", "SYSTEM")]
+             ("bluetooth", "藍", "BLUETOOTH"), ("power", "電", "POWER"), ("artcraft", "芸", "ARTCRAFT"),
+             ("system", "系", "SYSTEM")]
 
     def __init__(self, app):
         super().__init__(application=app, title="設定 SETTINGS — SHADOW//NIRI")
@@ -1597,6 +1599,96 @@ class Settings(Gtk.ApplicationWindow):
             return []
         return [(d["name"], d.get("description") or d["name"]) for d in items
                 if not d["name"].endswith(".monitor")]
+
+    # ================================================================ 芸 ARTCRAFT
+    def page_artcraft(self):
+        self.art_tool = os.path.join(HERE, "shadow-artcraft")
+        self.art_catalog = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                                       column_spacing=10, row_spacing=10, max_children_per_line=2,
+                                       min_children_per_line=1)
+        self.art_list = vbox(spacing=0)
+        self.art_name = Gtk.Entry(placeholder_text="name", width_chars=14)
+        self.art_exec = Gtk.Entry(placeholder_text="command (e.g. krita)", hexpand=True)
+        add = card(setrow("ADD YOUR OWN", hbox(self.art_name, self.art_exec,
+                                               button("ADD", self.art_add, "accent-btn")),
+                          "any program; it launches with a memory cap like the others"))
+        self.art_refresh()
+        return vbox(label("Art apps launch in their own memory-capped scope, so one huge canvas can't freeze "
+                          "the machine. NATIVE = Wayland, X11 = through xwayland-satellite for apps that "
+                          "misbehave. They show in 始 START under 芸 ART.", "dim", wrap=True),
+                    section("INSTALL"), self.art_catalog,
+                    section("YOUR ARTCRAFT APPS"), self.art_list, add, spacing=6)
+
+    def art_refresh(self):
+        def work():
+            cat = json.loads(sh([self.art_tool, "catalog", "--json"], timeout=15) or "[]")
+            mine = json.loads(sh([self.art_tool, "list", "--json"], timeout=10) or "[]")
+            return cat, mine
+        bg(work, self._art_fill)
+
+    def _art_fill(self, res):
+        if not isinstance(res, tuple):
+            return
+        cat, mine = res
+        names = {a["name"].lower() for a in mine}
+        for box in (self.art_catalog, self.art_list):
+            while (c := box.get_first_child()):
+                box.remove(c)
+        for c in cat:
+            if c["installed"] and c["name"].lower() in names:
+                act = button("ADDED ✓")
+                act.set_sensitive(False)
+            else:
+                act = button("INSTALL" if not c["installed"] else "ADD", lambda k=c["key"]: self.art_install(k),
+                             "accent-btn")
+            img = Gtk.Image.new_from_icon_name(c["icon"])
+            img.set_pixel_size(40)
+            about = label(c["about"], "dim")
+            about.set_ellipsize(Pango.EllipsizeMode.END)
+            text = vbox(label(c["name"], "mono-big"), about, spacing=2)
+            text.set_hexpand(True)
+            text.set_valign(Gtk.Align.CENTER)
+            act.set_valign(Gtk.Align.CENTER)
+            tile = hbox(img, text, act, spacing=12)
+            tile.add_css_class("card")
+            self.art_catalog.append(tile)
+        if not mine:
+            self.art_list.append(label("none yet — install one above or add your own below", "dim"))
+        mems = [(m, m) for m in ("4G", "8G", "12G", "16G", "24G", "32G")]
+        for a in mine:
+            mem = a.get("mem", "8G")
+            if mem not in dict(mems):
+                mems.append((mem, mem))
+            n = a["name"]
+            ctl = hbox(dropdown(mems, mem, lambda v, n=n: self.art_set(n, "mem", v)),
+                       dropdown([("native", "NATIVE"), ("x11", "X11")], "x11" if a.get("x11") else "native",
+                                lambda v, n=n: self.art_set(n, "mode", v)),
+                       button("REMOVE", lambda n=n: self.art_run(["remove", n])),
+                       button("LAUNCH", lambda n=n: spawn([self.art_tool, "launch", n]), "accent-btn"))
+            self.art_list.append(card(setrow(n, ctl, a["exec"])))
+
+    def art_run(self, args, ok_msg=None):
+        def done(r):
+            self.notify(("■ " + (ok_msg or r[1].splitlines()[-1:][0] if r[1] else "done")) if r[0]
+                        else "▲ " + (r[1].splitlines()[-1:][0] if r[1] else "failed"), bad=not r[0])
+            self.art_refresh()
+        bg(lambda: run_ok([self.art_tool, *args], timeout=900), done)
+
+    def art_install(self, key):
+        self.notify("■ installing — the password dialog may ask once")
+        self.art_run(["install", key])
+
+    def art_set(self, name, what, value):
+        bg(lambda: run_ok([self.art_tool, "set", name, what, value]))
+
+    def art_add(self):
+        n, e = self.art_name.get_text().strip(), self.art_exec.get_text().strip()
+        if not n or not e:
+            self.notify("▲ name and command, both", True)
+            return
+        self.art_name.set_text("")
+        self.art_exec.set_text("")
+        self.art_run(["add", n, e], f"added {n}")
 
     # ================================================================ 網 NETWORK
     def page_network(self):

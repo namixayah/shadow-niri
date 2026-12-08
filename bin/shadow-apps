@@ -108,6 +108,7 @@ CATS = [
     ("all", "全 ALL", None),
     ("pinned", "★ PINNED", None),
     ("shadow", "影 SHADOW", None),
+    ("art", "芸 ART", None),
     ("dev", "符号 DEV", {"Development", "IDE", "TextEditor"}),
     ("web", "網 INTERNET", {"Network", "WebBrowser", "Email", "Chat", "InstantMessaging"}),
     ("media", "映 MEDIA", {"AudioVideo", "Audio", "Video", "Graphics", "Photography", "Player"}),
@@ -129,6 +130,8 @@ SHADOW_TOOLS = [
      ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "pacman upgrade"),
     ("卓 WIDGETS", "shadow-widgets preferences-desktop",
      ["kitty", "--class", "shadow-widgets", "-e", "shadow-widgets"], "clock calendar"),
+    ("芸 ARTCRAFT", "applications-graphics krita", ["shadow-settings", "--page", "artcraft"],
+     "art krita gimp inkscape blender paint draw install"),
     ("処理 TASKS", "utilities-system-monitor org.gnome.SystemMonitor",
      ["kitty", "--class", "shadow-tasks", "-e", "btop"], "btop processes"),
     ("書類 FILES", "system-file-manager folder", ["kitty", "--class", "yazi", "-e", "yazi"], "yazi files"),
@@ -193,11 +196,27 @@ class Entry:
         self.haystack = haystack.lower()
 
 
+def artcraft_apps():
+    p = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "shadow-niri", "artcraft.json")
+    try:
+        with open(p) as f:
+            return [a for a in json.load(f) if isinstance(a, dict) and a.get("name") and a.get("exec")]
+    except (OSError, ValueError):
+        return []
+
+
 def collect():
     items, seen_ids = [], set()
     for name, icon, cmd, kw in SHADOW_TOOLS:
         items.append(Entry("shadow:" + name, name, Gio.ThemedIcon.new_from_names(icon.split()), f"{name} {kw} shadow",
                            {"shadow"}, lambda c=cmd: spawn(c), "SHADOW//NIRI"))
+    # 芸 ArtCraft apps (shadow-artcraft): launched in their own memory-capped scope. When an ArtCraft app is
+    # also a desktop app (Krita, GIMP…) that tile launches through ArtCraft instead, so there is one tile.
+    art = {}
+    for a in artcraft_apps():
+        exe = os.path.basename((shlex.split(a["exec"]) or [""])[0])
+        art[exe] = a
+    art_cmd = [os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-artcraft"), "launch"]
     for app in Gio.AppInfo.get_all():
         if not isinstance(app, Gio.DesktopAppInfo) or not app.should_show():
             continue
@@ -210,8 +229,20 @@ def collect():
         kw = " ".join(app.get_keywords() or [])
         hay = " ".join(filter(None, [app.get_display_name() or app.get_name(), app.get_generic_name() or "",
                                      kw, app.get_description() or "", app.get_executable() or "", aid]))
+        a = art.pop(os.path.basename(app.get_executable() or ""), None)
+        if a:
+            mode = "X11" if a.get("x11") else "NATIVE"
+            items.append(Entry("art:" + a["name"], app.get_display_name() or app.get_name(), app.get_icon(),
+                               hay + " art artcraft", cats | {"art"}, lambda n=a["name"]: spawn(art_cmd + [n]),
+                               f"芸 ARTCRAFT · {mode} · cap {a.get('mem', '8G')}"))
+            continue
         items.append(Entry(aid, app.get_display_name() or app.get_name(), app.get_icon(), hay, cats,
                            lambda a=app: launch_app(a), app.get_description() or app.get_generic_name() or ""))
+    for a in art.values():                       # ArtCraft apps with no .desktop file
+        icon = a.get("icon") or os.path.basename((shlex.split(a["exec"]) or ["applications-graphics"])[0])
+        items.append(Entry("art:" + a["name"], a["name"], Gio.ThemedIcon.new_from_names([icon, "applications-graphics"]),
+                           f"{a['name']} {a['exec']} art artcraft", {"art"}, lambda n=a["name"]: spawn(art_cmd + [n]),
+                           f"芸 ARTCRAFT · cap {a.get('mem', '8G')}"))
     items.sort(key=lambda e: (not e.key.startswith("shadow:"), e.name.lower()))
     return items
 
