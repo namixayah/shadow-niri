@@ -383,12 +383,27 @@ class FixWindow(Gtk.ApplicationWindow):
         self.capture([DOCTOR, "--no-live"], done)
 
 
+def shadow_icons():
+    """The Shadow tools' own icons (repo/icons) are found even before install linked them, and every
+    window uses the same icon theme as the dock and launcher (Papirus-Dark) when it is installed."""
+    disp = Gdk.Display.get_default()
+    if not disp:
+        return
+    _repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    Gtk.IconTheme.get_for_display(disp).add_search_path(os.path.join(_repo, "icons"))
+    st = Gtk.Settings.get_default()
+    if st and os.path.isdir("/usr/share/icons/Papirus-Dark") and \
+            not (st.get_property("gtk-icon-theme-name") or "").startswith("Papirus"):
+        st.set_property("gtk-icon-theme-name", "Papirus-Dark")
+
+
 class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="shadow.niri.Fix")
         self.win = None
 
     def do_activate(self):
+        shadow_icons()
         if not self.win:
             prov = Gtk.CssProvider()
             try:

@@ -20,8 +20,30 @@ CURRENT=$SHARE/current-wallpaper
 DIRS=("$SHARE/wallpapers" "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers")
 BG='#050607'
 
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+REPO=$(dirname "$HERE")
+
 mkdir -p "$CFG" "$SHARE"
 [[ -s $SETTINGS ]] || echo '{}' > "$SETTINGS"
+# jq keeps the choice in settings.json, swaybg draws it: install them the moment they're missing
+case ${1:-restore} in list|current|-h|--help) ;; *) "$HERE/shadow-need" jq swaybg >/dev/null 2>&1 || true ;; esac
+
+# The bundled wallpapers are rendered from SVG at install time. If that never happened (no librsvg,
+# --system only, wiped ~/.local/share) there was nothing to show: render them now.
+ensure_bundled() {
+  local svg out n=0
+  shopt -s nullglob
+  for out in "$SHARE"/wallpapers/*.png; do n=1; break; done
+  (( n )) && return 0
+  local svgs=("$REPO"/art/wallpapers/*.svg)
+  (( ${#svgs[@]} )) || return 0
+  command -v rsvg-convert >/dev/null || "$HERE/shadow-need" rsvg-convert:librsvg >/dev/null 2>&1 || return 0
+  mkdir -p "$SHARE/wallpapers"
+  for svg in "${svgs[@]}"; do
+    rsvg-convert -w 2560 -h 1600 -o "$SHARE/wallpapers/$(basename "$svg" .svg).png" "$svg" 2>/dev/null
+  done
+}
+ensure_bundled
 
 get() { jq -r "$1 // empty" "$SETTINGS" 2>/dev/null; }
 put() {  # put JQ-FILTER [--arg k v]...
@@ -43,13 +65,23 @@ fallback() { list | head -n1; }
 apply() {  # apply FILE MODE — start the new swaybg first, then drop the old ones (no black flash)
   local file=$1 mode=$2 old
   [[ -f $file ]] || { echo "no such file: $file" >&2; return 1; }
-  ln -sfn "$file" "$CURRENT"
-  [[ -n ${WAYLAND_DISPLAY:-} ]] || return 0        # not in a session (install time): only save
+  [[ -n ${WAYLAND_DISPLAY:-} ]] || { ln -sfn "$file" "$CURRENT"; return 0; }   # install time: only save
+  command -v swaybg >/dev/null || { echo "swaybg isn't installed (shadow-need swaybg)" >&2; return 1; }
+  local new i
   old=$(pgrep -u "$UID" -x swaybg | tr '\n' ' ')
-  setsid -f swaybg -i "$file" -m "$mode" -c "$BG" >/dev/null 2>&1
-  sleep 0.4
-  # shellcheck disable=SC2086
-  [[ -n $old ]] && kill $old 2>/dev/null
+  # a fresh environment: no preload / stray GDK settings leaking in from whoever called us
+  env -u LD_PRELOAD setsid swaybg -i "$file" -m "$mode" -c "$BG" >/dev/null 2>"$SHARE/swaybg.log" &
+  new=$!; disown 2>/dev/null
+  # only drop the old wallpaper once the new one is really up — a file swaybg can't load used to
+  # leave a black screen
+  for i in 1 2 3 4 5 6; do sleep 0.15; kill -0 "$new" 2>/dev/null || break; done
+  if ! kill -0 "$new" 2>/dev/null; then
+    echo "swaybg couldn't show $(basename "$file"): $(tail -n1 "$SHARE/swaybg.log" 2>/dev/null)" >&2
+    [[ -n $old ]] || setsid -f swaybg -c "$BG" >/dev/null 2>&1     # at least the plain background
+    return 1
+  fi
+  local o; for o in $old; do [[ $o == "$new" ]] || kill "$o" 2>/dev/null; done
+  ln -sfn "$file" "$CURRENT"            # the lock screen follows
   return 0
 }
 
@@ -73,14 +105,14 @@ set_wall() {
   file=$(realpath -e "$1" 2>/dev/null) || { echo "no such file: $1" >&2; exit 1; }
   [[ -n $mode ]] || mode=fill
   case $mode in fill|fit|center|tile|stretch) ;; *) echo "mode: fill | fit | center | tile | stretch" >&2; exit 2 ;; esac
+  apply "$file" "$mode" || exit 1        # keep the old choice when the new image can't be shown
   save "$file" "$mode"
-  apply "$file" "$mode"
 }
 
 restore() {
   local file mode
   file=$(get .wallpaper.path); mode=$(get .wallpaper.mode)
-  [[ -f $file ]] || file=$(fallback)
+  [[ -f $file ]] || { file=$(fallback); [[ -n $file ]] && save "$file" "${mode:-fill}"; }
   [[ -n $file ]] || { [[ -n ${WAYLAND_DISPLAY:-} ]] && exec swaybg -c "$BG"; exit 0; }
   apply "$file" "${mode:-fill}"
 }

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# shadow-need — install whatever a Shadow tool needs, the moment it turns out to be missing.
+#
+#   shadow-need CMD[:PACKAGE] ...    e.g.  shadow-need jq swaybg rsvg-convert:librsvg
+#   shadow-need --pkg PACKAGE ...    check by package name instead of command
+#   shadow-need --core               everything the desktop itself needs (bar, drawer, wallpaper, lock…)
+#
+# Missing ones are installed with pacman in one go: sudo in a terminal, the polkit password dialog
+# otherwise (hotkeys, the dock, login). Exit 0 when everything is there afterwards.
+set -uo pipefail
+
+CORE=(niri waybar swaync swaybg swayidle hyprlock fuzzel kitty jq librsvg libnotify python python-gobject gtk4
+      gtk4-layer-shell papirus-icon-theme adwaita-icon-theme xwayland-satellite polkit-gnome
+      xdg-desktop-portal-gnome xdg-desktop-portal-gtk ttf-jetbrains-mono noto-fonts noto-fonts-cjk noto-fonts-emoji)
+# command → package, for the commands whose package has another name
+declare -A PKG_OF=([rsvg-convert]=librsvg [notify-send]=libnotify [python3]=python [pkexec]=polkit
+                   [gtk-update-icon-cache]=gtk-update-icon-cache [nmcli]=networkmanager [wpctl]=wireplumber
+                   [pactl]=libpulse [bluetoothctl]=bluez-utils [checkupdates]=pacman-contrib)
+
+missing=()
+add() { local p; for p in "${missing[@]}"; do [[ $p == "$1" ]] && return; done; missing+=("$1"); }
+
+mode=cmd
+for a in "$@"; do
+  case $a in
+    --pkg) mode=pkg ;;
+    --core) for p in "${CORE[@]}"; do pacman -Q "$p" >/dev/null 2>&1 || add "$p"; done ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)
+      if [[ $mode == pkg ]]; then pacman -Q "$a" >/dev/null 2>&1 || add "$a"
+      else
+        c=${a%%:*}; p=${a#*:}; [[ $p == "$a" ]] && p=${PKG_OF[$c]:-$c}
+        command -v "$c" >/dev/null 2>&1 || add "$p"
+      fi ;;
+  esac
+done
+(( ${#missing[@]} )) || exit 0
+command -v pacman >/dev/null || { echo "missing: ${missing[*]} (no pacman to install them)" >&2; exit 1; }
+
+# only what the repos know (a renamed package must not block the others)
+ok=()
+for p in "${missing[@]}"; do pacman -Si "$p" >/dev/null 2>&1 && ok+=("$p") || echo "  ▲ not in the repos: $p" >&2; done
+(( ${#ok[@]} )) || exit 1
+
+echo "■ installing what's missing: ${ok[*]}"
+notify-send -a "SHADOW//NIRI" "Installing missing parts" "${ok[*]}" 2>/dev/null || true
+if [[ $EUID -eq 0 ]]; then pacman -S --needed --noconfirm "${ok[@]}"
+elif [[ -t 0 ]] && command -v sudo >/dev/null; then sudo pacman -S --needed --noconfirm "${ok[@]}"
+elif command -v pkexec >/dev/null; then pkexec pacman -S --needed --noconfirm "${ok[@]}"
+else sudo -n pacman -S --needed --noconfirm "${ok[@]}"; fi
+rc=$?
+(( rc == 0 )) || notify-send -u critical -a "SHADOW//NIRI" "Couldn't install: ${ok[*]}" "run in a terminal: shadow-need --core" 2>/dev/null
+exit $rc

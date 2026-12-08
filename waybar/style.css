@@ -60,28 +60,32 @@ tooltip label { color: @fg; }
 #custom-update.ready { background: @gold; color: @void; font-weight: 700; }
 #custom-update.none { padding: 0; margin: 0; }
 
-/* ---------- dock (left rail) ---------- */
+/* ---------- dock (left rail) ----------
+   A normal-size taskbar: every slot (start, apps, settings) is the same 48 × 48 square with 8 px
+   between slots, so icons never crowd or touch, and they all line up on one column. */
 window#waybar.dock { border-right: 1px solid @line; background: alpha(@void, 0.94); }
-#custom-start {
-  color: @fg; font-size: 18px; margin: 10px 8px 6px 8px; min-height: 38px;
-  border: 1px solid @fg;
-}
-#custom-start:hover { background: alpha(@signal, 0.15); }
 
-#taskbar { margin-top: 6px; }
+#custom-start, #custom-settings {
+  min-width: 46px; min-height: 46px; margin: 8px 8px 4px 8px; padding: 0;
+  font-size: 20px; border: 1px solid @edge; color: @dim;
+}
+#custom-start { color: @fg; border-color: @fg; margin-top: 12px; }
+#custom-start:hover { background: alpha(@signal, 0.15); }
+#custom-settings { margin: 4px 8px 12px 8px; }
+#custom-settings:hover { color: @fg; border-color: @fg; }
+
+#taskbar { margin-top: 4px; }
 #taskbar button {
-  min-height: 38px; margin: 3px 8px; padding: 0;
+  min-width: 44px; min-height: 46px; margin: 4px 8px; padding: 0;
   border: 1px solid @edge; border-left: 2px solid @dim;     /* running */
 }
+#taskbar button image { margin: 0; }
 #taskbar button.active {                                     /* focused */
   background: alpha(@fg, 0.08); border-left: 2px solid @signal;
 }
 #taskbar button.minimized { border-left: 2px dashed @dim; }
 #taskbar button:hover { border-color: @fg; }
 
-#tray { margin-bottom: 8px; }
-#custom-settings {
-  color: @dim; font-size: 14px; margin: 0 8px 12px 8px; min-height: 38px;
-  border: 1px solid @edge;
-}
-#custom-settings:hover { color: @fg; border-color: @fg; }
+#tray { margin: 6px 0 8px 0; padding: 6px 0; border-top: 1px solid @line; }
+#tray > * { padding: 4px 0; }
+#tray > .needs-attention { color: @alert; }

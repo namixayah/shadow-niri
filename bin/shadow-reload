@@ -35,6 +35,7 @@ stop() {
 }
 
 echo "再読込 SHADOW-RELOAD"
+"$HERE/shadow-need" waybar swaync swaybg swayidle jq </dev/null >/dev/null 2>&1 || ERR+=("some parts are missing — shadow-need --core")
 
 # 1. niri config: render, validate, then make niri load it now (not "whenever the watcher notices")
 if (( RENDER )); then

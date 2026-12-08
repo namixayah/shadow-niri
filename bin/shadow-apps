@@ -119,20 +119,20 @@ CATS = [
 
 # the Shadow tools, even before their .desktop files exist
 SHADOW_TOOLS = [
-    ("設定 SETTINGS", "preferences-system emblem-system-symbolic", ["shadow-settings"],
+    ("設定 SETTINGS", "shadow-settings preferences-system", ["shadow-settings"],
      "wallpaper display sound network power settings"),
-    ("網 NETWORK", "network-wireless network-wireless-symbolic", ["kitty", "--class", "shadow-net", "-e", "shadow-net"],
+    ("網 NETWORK", "shadow-network network-wireless", ["kitty", "--class", "shadow-net", "-e", "shadow-net"],
      "wifi eduroam uc-secure"),
-    ("修理 FIX CENTER", "applications-utilities preferences-other-symbolic",
+    ("修理 FIX CENTER", "shadow-fix applications-utilities",
      ["shadow-fix"], "repair fix discord firefox electron problems"),
-    ("更新 UPDATE", "system-software-update software-update-available-symbolic",
+    ("更新 UPDATE", "shadow-update system-software-update",
      ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "pacman upgrade"),
-    ("卓 WIDGETS", "preferences-desktop x-office-calendar-symbolic",
+    ("卓 WIDGETS", "shadow-widgets preferences-desktop",
      ["kitty", "--class", "shadow-widgets", "-e", "shadow-widgets"], "clock calendar"),
-    ("処理 TASKS", "utilities-system-monitor org.gnome.SystemMonitor-symbolic",
+    ("処理 TASKS", "utilities-system-monitor org.gnome.SystemMonitor",
      ["kitty", "--class", "shadow-tasks", "-e", "btop"], "btop processes"),
-    ("書類 FILES", "system-file-manager folder-symbolic", ["kitty", "--class", "yazi", "-e", "yazi"], "yazi files"),
-    ("端末 TERMINAL", "kitty utilities-terminal utilities-terminal-symbolic", ["kitty"], "kitty shell"),
+    ("書類 FILES", "system-file-manager folder", ["kitty", "--class", "yazi", "-e", "yazi"], "yazi files"),
+    ("端末 TERMINAL", "kitty utilities-terminal", ["kitty"], "kitty shell"),
 ]
 
 CSS = """
@@ -371,7 +371,14 @@ class Drawer(Gtk.ApplicationWindow):
     # ---- tiles
     def tile(self, e):
         icon = Gtk.Image()
-        if e.icon and self.has_icon(e.icon):
+        if isinstance(e.icon, Gio.ThemedIcon):
+            # pick the first name that exists ourselves: GTK would let the icon theme's fallback name
+            # beat our own hicolor icon (Papirus "preferences-system" over "shadow-settings"), which
+            # is what made the Shadow tools' icons look mixed
+            theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+            name = next((n for n in e.icon.get_names() if theme.has_icon(n)), "application-x-executable")
+            icon.set_from_icon_name(name)
+        elif e.icon:
             icon.set_from_gicon(e.icon)
         else:
             icon.set_from_icon_name("application-x-executable")
@@ -553,6 +560,20 @@ class Drawer(Gtk.ApplicationWindow):
         vis[j].grab_focus()
 
 
+def shadow_icons():
+    """The Shadow tools' own icons (repo/icons) are found even before install linked them, and every
+    window uses the same icon theme as the dock and launcher (Papirus-Dark) when it is installed."""
+    disp = Gdk.Display.get_default()
+    if not disp:
+        return
+    _repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    Gtk.IconTheme.get_for_display(disp).add_search_path(os.path.join(_repo, "icons"))
+    st = Gtk.Settings.get_default()
+    if st and os.path.isdir("/usr/share/icons/Papirus-Dark") and \
+            not (st.get_property("gtk-icon-theme-name") or "").startswith("Papirus"):
+        st.set_property("gtk-icon-theme-name", "Papirus-Dark")
+
+
 class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="shadow.niri.Apps", flags=Gio.ApplicationFlags.DEFAULT_FLAGS
@@ -560,6 +581,7 @@ class App(Gtk.Application):
         self.win = None
 
     def do_activate(self):
+        shadow_icons()
         if self.win:                            # second Mod+Space closes the drawer
             self.quit()
             return

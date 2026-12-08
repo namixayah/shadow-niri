@@ -100,8 +100,8 @@
     "name": "dock",
     "layer": "top",
     "position": "left",
-    "width": 56,
-    "spacing": 8,
+    "width": 64,
+    "spacing": 6,
     "modules-left": ["custom/start", "wlr/taskbar"],
     "modules-right": ["tray", "custom/settings"],
 
@@ -119,15 +119,16 @@
     },
     "wlr/taskbar": {
       "format": "{icon}",
-      "icon-size": 20,
+      "icon-size": 28,
       "tooltip-format": "{title}",
       "on-click": "activate",
       "on-click-middle": "close",
       "ignore-list": ["shadow-widgets", "shadow.niri.Apps"],
-      "app_ids-mapping": { "shadow-net": "network-wireless", "shadow-fix": "applications-utilities",
-                           "shadow-update": "system-software-update", "shadow-tasks": "utilities-system-monitor",
-                           "yazi": "system-file-manager" }
+      "app_ids-mapping": { "shadow-net": "shadow-network", "shadow-fix": "shadow-fix",
+                           "shadow-update": "shadow-update", "shadow-tasks": "utilities-system-monitor",
+                           "yazi": "system-file-manager",
+                           "shadow.niri.Settings": "shadow-settings", "shadow.niri.Fix": "shadow-fix" }
     },
-    "tray": { "icon-size": 16, "spacing": 10 }
+    "tray": { "icon-size": 22, "spacing": 12 }
   }
 ]

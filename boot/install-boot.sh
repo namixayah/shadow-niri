@@ -39,10 +39,43 @@ grub() {
   backup /etc/default/grub
   run $SUDO sed -i -E '/^#?GRUB_THEME=/d; /^#?GRUB_GFXMODE=/d; /^#?GRUB_GFXPAYLOAD_LINUX=/d' /etc/default/grub
   (( DRY )) || printf 'GRUB_THEME="%s/theme.txt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\n' "$dest" | $SUDO tee -a /etc/default/grub >/dev/null
-  if grep -q '^GRUB_TIMEOUT_STYLE=hidden' /etc/default/grub; then
-    echo "  note: GRUB_TIMEOUT_STYLE=hidden hides the menu; set it to menu to see the theme"
+  # a hidden menu (or a 0 s timeout) never shows the theme: show it for 3 s
+  if grep -qE '^GRUB_TIMEOUT_STYLE=(hidden|countdown)' /etc/default/grub; then
+    run $SUDO sed -i -E 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' /etc/default/grub
+  fi
+  if grep -qE '^GRUB_TIMEOUT=0*$' /etc/default/grub; then
+    run $SUDO sed -i -E 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' /etc/default/grub
   fi
   run $SUDO grub-mkconfig -o /boot/grub/grub.cfg
+}
+
+# ---------------------------------------------------------------- kernel command line
+# Adds each parameter that isn't there yet, wherever this machine keeps the kernel line:
+# GRUB, systemd-boot entries, or /etc/kernel/cmdline (unified kernel images).
+KPARAMS=(quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 rd.systemd.show_status=auto)
+kernel_params() {
+  local p f add done_any=0
+  if [[ -f /etc/default/grub ]]; then
+    add=""; for p in "$@"; do grep -qE "^GRUB_CMDLINE_LINUX_DEFAULT=\"(.* )?${p%%=*}(=|[\" ])" /etc/default/grub || add+=" $p"; done
+    if [[ -n $add ]]; then
+      backup /etc/default/grub
+      run $SUDO sed -i -E "s|^(GRUB_CMDLINE_LINUX_DEFAULT=\"[^\"]*)\"|\1$add\"|" /etc/default/grub
+      run $SUDO grub-mkconfig -o /boot/grub/grub.cfg
+    fi
+    done_any=1
+  fi
+  for f in /boot/loader/entries/*.conf /efi/loader/entries/*.conf /boot/efi/loader/entries/*.conf; do
+    [[ -f $f ]] || continue
+    add=""; for p in "$@"; do grep -qE "^options.*(^| )${p%%=*}(=| |$)" "$f" || add+=" $p"; done
+    [[ -n $add ]] || { done_any=1; continue; }
+    backup "$f"; run $SUDO sed -i -E "s|^(options.*)$|\1$add|" "$f"; done_any=1
+  done
+  if [[ -f /etc/kernel/cmdline ]]; then
+    add=""; for p in "$@"; do grep -qE "(^| )${p%%=*}(=| |$)" /etc/kernel/cmdline || add+=" $p"; done
+    if [[ -n $add ]]; then backup /etc/kernel/cmdline; (( DRY )) || $SUDO sed -i -E "1s|$|$add|" /etc/kernel/cmdline; fi
+    done_any=1
+  fi
+  (( done_any )) || echo "  ▲ couldn't find the kernel line (GRUB / systemd-boot / UKI): add '$*' to it yourself"
 }
 
 # ---------------------------------------------------------------- Plymouth
@@ -57,6 +90,18 @@ plymouth() {
   run $SUDO cp -r "$TMP/ply/." "$dest/"
 
   backup /etc/mkinitcpio.conf
+  # The splash only shows once the GPU driver is up. Without early KMS the screen stays black (or
+  # shows text) until it is too late, so plymouth gives up: load the driver inside the initramfs.
+  if ! grep -qE '^HOOKS=.*\bkms\b' /etc/mkinitcpio.conf; then
+    run $SUDO sed -i -E '/^HOOKS=/ s/\bmodconf\b/modconf kms/' /etc/mkinitcpio.conf
+  fi
+  if lspci 2>/dev/null | grep -qiE 'VGA.*NVIDIA|3D.*NVIDIA' && pacman -Q nvidia-utils >/dev/null 2>&1; then
+    # the proprietary driver isn't covered by the kms hook: put its modules in the initramfs
+    if ! grep -qE '^MODULES=.*nvidia_drm' /etc/mkinitcpio.conf; then
+      run $SUDO sed -i -E '/^MODULES=/ s/\)$/ nvidia nvidia_modeset nvidia_uvm nvidia_drm)/; /^MODULES=/ s/\( /(/' /etc/mkinitcpio.conf
+    fi
+    KPARAMS+=(nvidia_drm.modeset=1 nvidia_drm.fbdev=1)
+  fi
   if ! grep -qE '^HOOKS=.*\bplymouth\b' /etc/mkinitcpio.conf; then
     # plymouth goes after udev/systemd and before encrypt/sd-encrypt so the LUKS prompt is drawn by the splash
     if grep -qE '^HOOKS=.*\bsystemd\b' /etc/mkinitcpio.conf; then
@@ -65,12 +110,14 @@ plymouth() {
       run $SUDO sed -i -E '/^HOOKS=/ s/\budev\b/udev plymouth/' /etc/mkinitcpio.conf
     fi
   fi
-  if [[ -f /etc/default/grub ]] && ! grep -qE '^GRUB_CMDLINE_LINUX_DEFAULT=.*splash' /etc/default/grub; then
-    backup /etc/default/grub
-    run $SUDO sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*)"/\1 quiet splash"/' /etc/default/grub
-    run $SUDO grub-mkconfig -o /boot/grub/grub.cfg
-  elif [[ -d /boot/loader/entries ]]; then
-    echo "  systemd-boot: add 'quiet splash' to the options line in /boot/loader/entries/*.conf yourself"
+  # kernel line: splash on, boot text off (otherwise kernel / udev messages draw over the splash)
+  kernel_params "${KPARAMS[@]}"
+  # login screen after the splash, not on top of it (greetd on tty1 used to cut the splash short)
+  if systemctl list-unit-files greetd.service >/dev/null 2>&1; then
+    (( DRY )) || $SUDO install -d /etc/systemd/system/greetd.service.d
+    (( DRY )) || printf '[Unit]\nAfter=plymouth-quit-wait.service\nConflicts=getty@tty1.service\nAfter=getty@tty1.service\n' \
+      | $SUDO tee /etc/systemd/system/greetd.service.d/shadow-splash.conf >/dev/null
+    echo "  greetd waits for the splash to finish"
   fi
   run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs
 }

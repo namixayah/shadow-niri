@@ -104,6 +104,18 @@ shadow-fix apply preload session
 never learn `WAYLAND_DISPLAY`, so D-Bus-started apps (Nautilus, Text Editor, portals, file pickers) die
 headless. The niri config now imports the session environment at every login either way.
 
+### Missing packages, wallpapers, mixed icons
+
+- **Missing packages** are installed the moment a tool needs them (`shadow-need`): the wallpaper tool
+  installs `swaybg`/`jq`, the reload installs the bar and notifications, and every login checks the
+  whole desktop (`shadow-need --core`, asks your password only when something is missing).
+- **Wallpapers:** if the bundled ones were never rendered they are rendered on the spot; a new
+  wallpaper replaces the old only once it is really showing (an image swaybg can't read no longer
+  leaves a black screen, and the old choice is kept); 設定 SETTINGS follows changes made with
+  Mod+Shift+W or new files in the wallpaper folders while it is open.
+- **Icons:** one theme everywhere (Papirus-Dark) and one style for the Shadow tools' own icons in the
+  drawer, dock, launcher and settings. Fix center → *Icons look mixed* re-applies it.
+
 ### Changed something and the desktop didn't refresh
 
 niri re-reads `config.kdl` by itself, but a reload never re-runs `spawn-at-startup` and leaves running
@@ -149,8 +161,12 @@ On an existing install, the same split works by hand: `sudo ./install.sh --syste
 ```
 
 - **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`, fonts made with `grub-mkfont` from JetBrains Mono, `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
-- **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box), adds `quiet splash`, rebuilds the initramfs.
-- **greetd:** tuigreet styled to match; F2 command line, F3 session, F12 power.
+- **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box) and the `kms` hook (the splash can't draw before the GPU driver is up; NVIDIA gets its modules in the initramfs plus `nvidia_drm.modeset=1`). Adds `quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0` to the kernel line wherever it lives — GRUB, systemd-boot entries or `/etc/kernel/cmdline` — then rebuilds the initramfs.
+- **greetd:** tuigreet styled to match; F2 command line, F3 session, F12 power. Waits for the splash to finish instead of cutting it off.
+- A hidden GRUB menu (or a 0 s timeout) is switched to a 3 s menu so the theme is actually seen.
+
+`./install.sh` offers the splash + GRUB theme at the end when they aren't installed yet. No splash at
+boot? 修理 FIX CENTER → *No boot splash* repairs it (or `shadow-fix apply splash`).
 
 Every edited file is backed up as `*.shadow-bak-DATE`.
 

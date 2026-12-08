@@ -114,10 +114,21 @@ user_part() {
     link "applications/$(basename "$d")" "$HOME/.local/share/applications/$(basename "$d")"
   done
 
+  # anything the desktop needs and the system part didn't get (or --user alone): install it now
+  "$HERE/bin/shadow-need" --core </dev/null || echo "  ▲ some packages are still missing — shadow-need --core"
+
+  echo "■ Shadow icons → ~/.local/share/icons (one style for drawer, dock, launcher, settings)"
+  local IC="$HOME/.local/share/icons/hicolor/scalable/apps"
+  mkdir -p "$IC"
+  for i in "$HERE"/icons/hicolor/scalable/apps/*.svg; do ln -sfn "$i" "$IC/$(basename "$i")"; done
+  [[ -f $HOME/.local/share/icons/hicolor/index.theme ]] || cp /usr/share/icons/hicolor/index.theme "$HOME/.local/share/icons/hicolor/" 2>/dev/null || true
+  gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+
   echo "■ rendering wallpapers → $SHARE/wallpapers (add your own in ~/Pictures/Wallpapers)"
   mkdir -p "$SHARE/wallpapers" "$HOME/Pictures/Wallpapers" "$CFG/shadow-niri"
   for svg in "$HERE"/art/wallpapers/*.svg; do
-    rsvg-convert -w 2560 -h 1600 -o "$SHARE/wallpapers/$(basename "$svg" .svg).png" "$svg"
+    rsvg-convert -w 2560 -h 1600 -o "$SHARE/wallpapers/$(basename "$svg" .svg).png" "$svg" \
+      || echo "  ▲ couldn't render $(basename "$svg") (librsvg missing?)"
   done
   rm -f "$SHARE/wallpaper.png"     # pre-settings location
   # first install: start on the contour wallpaper; afterwards keep whatever was picked in 設定 SETTINGS
@@ -153,6 +164,8 @@ user_part() {
               "gtk-cursor-theme-size=$cur" $([[ $v == 3.0 ]] && echo gtk-theme-name=adw-gtk3-dark); do
       grep -q "^${kv%%=*}=" "$f" || sed -i "/^\[Settings\]/a $kv" "$f"
     done
+    # one icon theme everywhere (drawer, dock, launcher, apps): mixed themes are what made icons inconsistent
+    sed -i 's/^gtk-icon-theme-name=.*/gtk-icon-theme-name=Papirus-Dark/' "$f"
   done
   # X11 apps that read the cursor from the default theme instead of XCURSOR_THEME
   mkdir -p "$HOME/.icons/default"
@@ -171,7 +184,7 @@ user_part() {
 
 boot_part() {
   echo "■ boot chain: ${BOOT[*]}"
-  local y=(); (( YES )) && y=(--yes)
+  local y=(); (( YES || BOOT_YES )) && y=(--yes)
   bash "$HERE/boot/install-boot.sh" "${y[@]}" "${BOOT[@]}"
 }
 
@@ -182,6 +195,15 @@ if (( DO_SYSTEM )) && (( DO_USER )) && [[ $EUID -eq 0 ]]; then
 fi
 (( DO_SYSTEM )) && system_part
 (( DO_USER )) && user_part
+# No splash yet? Offer it (the boot chain changes boot files, so it is asked, never done silently).
+# Asked on the terminal even under `curl | bash`, where stdin is the script itself.
+BOOT_YES=0
+if (( ! ${#BOOT[@]} && DO_SYSTEM && ! YES )) && [[ ! -d /usr/share/plymouth/themes/shadow-niri ]] && ! in_chroot \
+   && { exec 3</dev/tty; } 2>/dev/null; then
+  read -rp "■ Also install the boot splash + GRUB theme (shows SHADOW//NIRI while booting)? [Y/n] " r <&3 || r=n
+  exec 3<&-
+  if [[ ! $r =~ ^[Nn] ]]; then BOOT=(--grub --plymouth); BOOT_YES=1; fi
+fi
 (( ${#BOOT[@]} )) && boot_part
 
 cat <<'EOF'

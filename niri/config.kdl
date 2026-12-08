@@ -116,6 +116,8 @@ spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 spawn-at-startup "shadow-wallpaper" "restore"
 spawn-at-startup "shadow-idle"
 // After an update, triage what broke (Shadow: "repairs after updates, never during")
+// Anything the desktop needs that went missing (removed by hand, a renamed package): installed back
+spawn-at-startup "sh" "-c" "sleep 8; shadow-need --core"
 spawn-at-startup "sh" "-c" "sleep 20; shadow-fix triage --notify"
 
 // Fast, sharp motion — no bounce

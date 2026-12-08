@@ -743,7 +743,14 @@ class Settings(Gtk.ApplicationWindow):
         self.s = load_settings()
         self._apply_id = 0
         self._css_provider = None
+        self.wall_flow = None
         self.update_accent_css()
+        # Mod+Shift+W, the dock or another window may change the wallpaper (or drop new images in the
+        # folders) while this window is open: follow it instead of showing a stale preview / library.
+        self._monitors = []
+        self._watch(SETTINGS, self._on_settings_changed)
+        for d in WALL_DIRS:
+            self._watch(d, self._on_walls_changed)
 
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         side = vbox(label("設定 SETTINGS", "brand"), label("SHADOW//NIRI", "brand-sub"))
@@ -864,6 +871,37 @@ class Settings(Gtk.ApplicationWindow):
         self.stack.set_visible_child_name(key)
 
     # ================================================================ 壁紙 WALLPAPER
+    def _watch(self, path, cb):
+        try:
+            f = Gio.File.new_for_path(path)
+            m = (f.monitor_directory if os.path.isdir(path) else f.monitor_file)(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        except GLib.Error:
+            return
+        pending = {"id": 0}
+
+        def fire():
+            pending["id"] = 0
+            cb()
+            return False
+
+        def changed(*_a):
+            if not pending["id"]:                    # bursts of events → one refresh
+                pending["id"] = GLib.timeout_add(300, fire)
+        m.connect("changed", changed)
+        self._monitors.append(m)
+
+    def _on_settings_changed(self):
+        fresh = load_settings()
+        if fresh.get("wallpaper") != self.s.get("wallpaper"):
+            self.s["wallpaper"] = fresh["wallpaper"]
+            if self.wall_flow is not None:
+                self.refresh_wall_preview()
+
+    def _on_walls_changed(self):
+        if self.wall_flow is not None:
+            self.load_walls()
+            self.refresh_wall_preview()
+
     def page_wallpaper(self):
         w = self.s["wallpaper"]
         self.wall_preview = Gtk.Picture()
@@ -974,15 +1012,15 @@ class Settings(Gtk.ApplicationWindow):
 
     def set_wall(self, path):
         mode = self.s["wallpaper"].get("mode", "fill")
-        bg(lambda: run_ok(["shadow-wallpaper", "set", path, mode]), self._wall_result)
+        bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), "set", path, mode]), self._wall_result)
 
     def wall_cmd(self, cmd):
-        bg(lambda: run_ok(["shadow-wallpaper", cmd]), self._wall_result)
+        bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), cmd]), self._wall_result)
 
     def set_wall_mode(self, mode):
         self.s["wallpaper"]["mode"] = mode
         if self.s["wallpaper"].get("path"):
-            bg(lambda: run_ok(["shadow-wallpaper", "mode", mode]), self._wall_result)
+            bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), "mode", mode]), self._wall_result)
         else:
             self.save()
 
@@ -1563,7 +1601,7 @@ class Settings(Gtk.ApplicationWindow):
     # ================================================================ 網 NETWORK
     def page_network(self):
         wifi_on = sh(["nmcli", "radio", "wifi"]) == "enabled"
-        self.net_status = label(sh(["shadow-wifi", "status"]) or "—", "ok")
+        self.net_status = label(sh([os.path.join(HERE, "shadow-wifi"), "status"]) or "—", "ok")
         self.net_list = vbox()
         top = card(setrow("WI-FI", switch(wifi_on, self.set_wifi)),
                    setrow("CONNECTED", self.net_status),
@@ -1603,7 +1641,7 @@ class Settings(Gtk.ApplicationWindow):
     def fill_wifi(self, raw):
         while (c := self.net_list.get_first_child()):
             self.net_list.remove(c)
-        self.net_status.set_label(sh(["shadow-wifi", "status"]) or "—")
+        self.net_status.set_label(sh([os.path.join(HERE, "shadow-wifi"), "status"]) or "—")
         if not isinstance(raw, str) or not raw:
             self.net_list.append(label("no networks (Wi-Fi off or no adapter)", "dim"))
             return
@@ -1790,7 +1828,7 @@ class Settings(Gtk.ApplicationWindow):
         def set_idle(k, v):
             self.s["idle"][k] = int(v)
             self.save()
-            spawn(["shadow-idle", "restart"])
+            spawn([os.path.join(HERE, "shadow-idle"), "restart"])
             self.notify("■ idle times applied")
 
         bat = sh("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1")
@@ -1864,7 +1902,7 @@ class Settings(Gtk.ApplicationWindow):
         return vbox(section("THIS MACHINE"), info,
                     section("MAINTENANCE"),
                     card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
-                         setrow("修理 FIX CENTER", button("OPEN", lambda: spawn(["shadow-fix"])), "Mod+Shift+H"),
+                         setrow("修理 FIX CENTER", button("OPEN", lambda: spawn([os.path.join(HERE, "shadow-fix")])), "Mod+Shift+H"),
                          setrow("処理 TASKS", button("OPEN", lambda: term("shadow-tasks", "btop")), "Ctrl+Shift+Esc"),
                          setrow("SHADOW//NIRI", button("UPDATE FROM GIT", self.self_update),
                                 "git pull in the repo, re-render configs"),
@@ -1874,6 +1912,21 @@ class Settings(Gtk.ApplicationWindow):
     def self_update(self):
         term("shadow-update", "sh", "-c",
              f'cd "{REPO}" && git pull --ff-only && ./install.sh && bin/shadow-doctor; printf "↵ close"; read _')
+
+
+
+def shadow_icons():
+    """The Shadow tools' own icons (repo/icons) are found even before install linked them, and every
+    window uses the same icon theme as the dock and launcher (Papirus-Dark) when it is installed."""
+    disp = Gdk.Display.get_default()
+    if not disp:
+        return
+    _repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    Gtk.IconTheme.get_for_display(disp).add_search_path(os.path.join(_repo, "icons"))
+    st = Gtk.Settings.get_default()
+    if st and os.path.isdir("/usr/share/icons/Papirus-Dark") and \
+            not (st.get_property("gtk-icon-theme-name") or "").startswith("Papirus"):
+        st.set_property("gtk-icon-theme-name", "Papirus-Dark")
 
 
 class App(Gtk.Application):
@@ -1891,6 +1944,7 @@ class App(Gtk.Application):
             elif a == "--page" and i + 1 < len(args):
                 page = args[i + 1]
         if not self.win:
+            shadow_icons()
             try:
                 self.win = Settings(self)
             except Exception:  # noqa: BLE001
