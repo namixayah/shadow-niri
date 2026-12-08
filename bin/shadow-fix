@@ -44,6 +44,8 @@ SEP=$'\x1f'
 ISSUES=()
 issue() { ISSUES+=("$1$SEP$2$SEP$3$SEP$4$SEP$5$SEP$6"); }
 
+issue preload  SYSTEM "Apps never open: GTK4 / layer-shell preloaded into everything (LD_PRELOAD)" "fix_preload check" "fix_preload apply" n
+issue session  SYSTEM "Apps from the drawer / D-Bus never open: session env not imported (plain \`niri\` start)" "fix_session check" "fix_session apply" n
 issue polkit   SYSTEM "No polkit agent — password prompts fail"              "! pkg polkit-gnome"   "pac polkit-gnome" y
 issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-satellite" "! has xwayland-satellite" "pac xwayland-satellite" y
 issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
@@ -99,6 +101,41 @@ fix_sdl() {
     echo "  disabled SDL_VIDEODRIVER in $f"
   done
   systemctl --user unset-environment SDL_VIDEODRIVER 2>/dev/null || true
+}
+
+fix_preload() {
+  # The drawer preloads libgtk4-layer-shell into ITSELF. If that leaks (older drawer, a profile, the
+  # systemd user env) every GTK3 app hangs on "cannot register existing type GdkDisplayManager".
+  local f files=("$HOME/.profile" "$HOME/.bash_profile" "$HOME/.bashrc" "$HOME/.zprofile" "$HOME/.zshenv" "$HOME/.zshrc" "$HOME/.pam_environment")
+  for f in "$CFG"/environment.d/*.conf; do [[ -f $f ]] && files+=("$f"); done
+  local re='LD_PRELOAD.*(gtk4-layer-shell|libgtk-4)'
+  if [[ $1 == check ]]; then
+    [[ ${LD_PRELOAD:-} =~ (gtk4-layer-shell|libgtk-4) ]] && return 0
+    systemctl --user show-environment 2>/dev/null | grep -qE "^$re" && return 0
+    grep -qsE "^[^#]*$re" "${files[@]}"; return
+  fi
+  for f in "${files[@]}"; do
+    grep -qsE "^[^#]*$re" "$f" || continue
+    bak "$f"; sed -i -E "s/^([^#]*$re.*)\$/# \1   # disabled by shadow-fix: makes GTK3 apps hang/" "$f"
+    echo "  disabled the LD_PRELOAD line in $f"
+  done
+  systemctl --user unset-environment LD_PRELOAD 2>/dev/null || true
+  dbus-update-activation-environment LD_PRELOAD= 2>/dev/null || true
+  echo "  cleaned. Close terminals opened from the old drawer (they still carry it) and open apps again"
+}
+
+fix_session() {
+  # Started with plain `niri` instead of `niri-session`, systemd/D-Bus never learn WAYLAND_DISPLAY:
+  # DBusActivatable apps (Nautilus, Text Editor, Calculator…), portals and file pickers start headless and die.
+  if [[ $1 == check ]]; then
+    [[ -n ${WAYLAND_DISPLAY:-} ]] || return 1
+    ! systemctl --user show-environment 2>/dev/null | grep -q "^WAYLAND_DISPLAY=$WAYLAND_DISPLAY\$"; return
+  fi
+  local v=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE NIRI_SOCKET DISPLAY)
+  systemctl --user import-environment "${v[@]}" 2>/dev/null || true
+  dbus-update-activation-environment --systemd "${v[@]}" 2>/dev/null || true
+  systemctl --user restart xdg-desktop-portal 2>/dev/null || true
+  echo "  session environment imported (niri now does this at every login too)"
 }
 
 fix_pipewire() { systemctl --user enable --now pipewire pipewire-pulse wireplumber; }

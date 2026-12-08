@@ -33,6 +33,22 @@ if WANT_LAYER and LAYER_LIB and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""
     env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
     os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
 
+# The preload is only for THIS process (the library is already mapped now). Take it out of the environment
+# so nothing launched from the drawer inherits it: with libgtk-4 preloaded, every GTK3 app (and anything
+# started from a terminal opened here) hangs on "cannot register existing type GdkDisplayManager" and never
+# shows a window.
+def _clean_preload(value):
+    keep = [p for p in value.replace(":", " ").split() if "gtk4-layer-shell" not in p and "libgtk-4" not in p]
+    return " ".join(keep)
+
+
+if "LD_PRELOAD" in os.environ:
+    _kept = _clean_preload(os.environ["LD_PRELOAD"])
+    if _kept:
+        os.environ["LD_PRELOAD"] = _kept
+    else:
+        del os.environ["LD_PRELOAD"]
+
 if any(a in ("-h", "--help") for a in sys.argv[1:]):
     print(__doc__.strip())
     sys.exit(0)
@@ -200,9 +216,18 @@ def collect():
     return items
 
 
+def child_env():
+    env = dict(os.environ)
+    kept = _clean_preload(env.pop("LD_PRELOAD", ""))
+    if kept:
+        env["LD_PRELOAD"] = kept
+    return env
+
+
 def spawn(cmd):
     try:
-        subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env=child_env())
     except OSError:
         pass
 
@@ -215,6 +240,9 @@ def launch_app(app):
         spawn(TERMINAL + argv)
         return
     ctx = Gdk.Display.get_default().get_app_launch_context()
+    ctx.unsetenv("LD_PRELOAD")
+    if os.environ.get("LD_PRELOAD"):
+        ctx.setenv("LD_PRELOAD", os.environ["LD_PRELOAD"])
     try:
         app.launch([], ctx)
     except GLib.Error:

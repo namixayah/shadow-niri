@@ -87,6 +87,23 @@ First make sure you have the new version: if Mod+Comma opens nano, run the updat
 
 The usual cause is a `git pull` without re-running `./install.sh`: the new tools aren't linked into `/usr/local/bin` and the GTK4 packages aren't installed, so the dock and hotkeys call commands that don't exist. When an app does crash, it now shows a notification and logs to `~/.local/state/shadow-niri/`.
 
+### No app opens at all (from the drawer, a terminal, anywhere)
+
+Cause found and fixed: the drawer preloads `libgtk4-layer-shell` (GTK4) into itself, and older versions
+passed that `LD_PRELOAD` on to every app they started — and to every terminal opened from the drawer, and
+everything started from that terminal. A GTK3 app with GTK4 preloaded hangs on
+`cannot register existing type 'GdkDisplayManager'` and never shows a window. Update, then log out and in
+(or close terminals opened from the old drawer):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
+shadow-fix apply preload session
+```
+
+`session` also covers starting niri with plain `niri` instead of `niri-session`: systemd and D-Bus then
+never learn `WAYLAND_DISPLAY`, so D-Bus-started apps (Nautilus, Text Editor, portals, file pickers) die
+headless. The niri config now imports the session environment at every login either way.
+
 ### Firefox, Discord and other apps
 
 `install.sh` already sets up what these apps need on niri: GTK file chooser for the portal (otherwise "upload file" / "save as" dialogs never open), Wayland + PipeWire screen-share flags for Electron apps and for Discord / Slack / Spotify launchers (a copy in `~/.local/share/applications`, delete it to undo), the keyring so logins stick, emoji + Latin fonts, and a default browser so links open. Qt apps (OBS, VLC, KeePassXC) run natively on Wayland with the dark GTK look (`qt5-wayland` / `qt6-wayland`, `QT_QPA_PLATFORMTHEME=gtk3`), GTK3 apps use `adw-gtk3-dark`, and one Adwaita cursor (size in 設定 SETTINGS → APPEARANCE) reaches every app, X11 ones like Steam and Wine included. `SDL_VIDEODRIVER` is deliberately not forced, because forcing it stops Steam and older games from starting. niri rules float picture-in-picture, file dialogs (by their exact titles), password prompts, small tools and Steam pop-ups; a window you're screen-sharing is never dimmed and gets an orange frame; the top-left hot corner is off so the bar's brand doesn't open the overview (switch it back on in APPEARANCE). If something still misbehaves, open 修理 FIX CENTER (`Mod+Shift+H`) and press FIX; after a big update, 更新 AFTER AN UPDATE → CLEAR CACHES fixes blank Electron / Firefox windows.
