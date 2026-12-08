@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+"""shadow-tui — shdntw//sakura in the terminal: the same hub as the desktop (apps, ArtCraft, wallpaper,
+network, fix center, update, system) as a keyboard-only text UI. Plain curses, no extra packages, so it
+also runs on a bare Linux console (the 端 TERMINAL session at login) and over SSH.
+
+    shadow-tui                    open on the home page
+    shadow-tui --page NAME        apps · artcraft · wallpaper · network · fix · update · system
+    shadow-tui --session          the login session without niri: QUIT logs out, START DESKTOP runs niri
+    shadow-tui ui [gui|tui]       show / set which UI the hotkeys open (same as SYSTEM → UI MODE)
+
+Keys: ←/→ or Tab page · ↑/↓ or j/k move · ↵ run · / filter (apps) · q back / quit · ? help
+"""
+import configparser
+import curses
+import glob
+import json
+import locale
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOME = os.path.expanduser("~")
+CFG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+SETTINGS = os.path.join(CFG, "shadow-niri", "settings.json")
+BRAND = "shdntw//sakura"
+PRISM = ["pink", "green", "cyan", "amber"]
+ASCII = str.maketrans({"↵": "Enter", "←": "<", "→": ">", "↑": "^", "↓": "v", "▲": "!", "✓": "+",
+                       "●": "*", "▏": "_", "—": "-", "…": "...", "↩": "<", "·": "-", "─": "-", "━": "=", "▌": "|"})
+
+
+def tool(name):
+    p = os.path.join(HERE, name)
+    return p if os.path.exists(p) else name
+
+
+def graphical():
+    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+
+
+# ------------------------------------------------------------------ settings (shared with 設定 SETTINGS)
+def read_settings():
+    try:
+        with open(SETTINGS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def write_setting(key, value):
+    """Merge one top-level key into settings.json (the GUI writes the same file)."""
+    s = read_settings()
+    s[key] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f, indent=2)
+    os.replace(tmp, SETTINGS)
+
+
+def ui_mode():
+    return "tui" if read_settings().get("ui") == "tui" else "gui"
+
+
+# ------------------------------------------------------------------ data sources
+def desktop_apps():
+    dirs = [os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "applications")]
+    dirs += [os.path.join(d, "applications") for d in
+             (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
+    dirs += ["/var/lib/flatpak/exports/share/applications",
+             os.path.join(HOME, ".local/share/flatpak/exports/share/applications")]
+    seen, apps = set(), []
+    for d in dirs:
+        for p in sorted(glob.glob(os.path.join(d, "**", "*.desktop"), recursive=True)):
+            did = os.path.relpath(p, d).replace("/", "-")
+            if did in seen:
+                continue
+            seen.add(did)
+            cp = configparser.RawConfigParser(strict=False, interpolation=None)
+            try:
+                cp.read(p, encoding="utf-8")
+                e = cp["Desktop Entry"]
+            except Exception:
+                continue
+            if e.get("Type", "Application") != "Application" or e.get("NoDisplay", "").lower() == "true" \
+                    or e.get("Hidden", "").lower() == "true" or not e.get("Exec"):
+                continue
+            exe = shlex.split(e.get("TryExec") or e.get("Exec"), posix=True)[0] if e.get("Exec") else ""
+            if exe and not (os.path.isabs(exe) and os.path.exists(exe)) and not shutil.which(exe):
+                continue
+            apps.append({"id": did, "name": e.get("Name", did), "about": e.get("Comment", ""),
+                         "exec": e.get("Exec"), "terminal": e.get("Terminal", "").lower() == "true",
+                         "cats": e.get("Categories", "")})
+    apps.sort(key=lambda a: a["name"].lower())
+    return apps
+
+
+def exec_argv(line):
+    """A desktop Exec line without its %f %u … field codes."""
+    out = []
+    for w in shlex.split(line, posix=True):
+        if len(w) == 2 and w[0] == "%":
+            continue
+        out.append(w.replace("%%", "%"))
+    return out
+
+
+def json_of(*cmd):
+    try:
+        return json.loads(subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout or "[]")
+    except Exception:
+        return []
+
+
+def lines_of(*cmd):
+    try:
+        return [l for l in subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout.splitlines() if l]
+    except Exception:
+        return []
+
+
+# ------------------------------------------------------------------ the UI
+class TUI:
+    PAGES = [("home", "家", "HOME"), ("apps", "始", "APPS"), ("artcraft", "芸", "ARTCRAFT"),
+             ("wallpaper", "壁紙", "WALLPAPER"), ("network", "網", "NETWORK"), ("fix", "修理", "FIX"),
+             ("update", "更新", "UPDATE"), ("system", "設定", "SYSTEM")]
+
+    def __init__(self, scr, page="home", session=False):
+        self.scr, self.session = scr, session
+        self.page = next((i for i, p in enumerate(self.PAGES) if p[0] == page), 0)
+        self.sel = 0
+        self.top = 0
+        self.filter = ""
+        self.msg = ""
+        self.cache = {}
+        self.exit_code = 0
+        # the bare Linux console (or a non-UTF-8 locale) has no CJK / arrow glyphs: plain stand-ins there
+        self.ascii = os.environ.get("TERM") == "linux" or \
+            locale.getpreferredencoding(False).lower().replace("-", "") != "utf8"
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
+        scr.keypad(True)
+        self.colors()
+
+    # ---- colours: prism on 256-colour terminals, the 8 basic ones on the Linux console
+    def colors(self):
+        self.c = {k: 0 for k in ("fg", "dim", "ember", "pink", "green", "cyan", "amber", "sel", "line")}
+        if not curses.has_colors():
+            self.c["sel"] = curses.A_REVERSE
+            return
+        curses.start_color()
+        try:
+            curses.use_default_colors()
+            bgc = -1
+        except curses.error:
+            bgc = curses.COLOR_BLACK
+        rich = curses.COLORS >= 256
+        pal = {"fg": (254, curses.COLOR_WHITE), "dim": (245, curses.COLOR_WHITE),
+               "ember": (202, curses.COLOR_RED), "pink": (198, curses.COLOR_MAGENTA),
+               "green": (47, curses.COLOR_GREEN), "cyan": (51, curses.COLOR_CYAN),
+               "amber": (214, curses.COLOR_YELLOW), "line": (237, curses.COLOR_WHITE)}
+        for n, (k, (c256, c8)) in enumerate(pal.items(), 1):
+            curses.init_pair(n, c256 if rich else c8, bgc)
+            self.c[k] = curses.color_pair(n)
+        curses.init_pair(20, 16 if rich else curses.COLOR_BLACK, 202 if rich else curses.COLOR_RED)
+        self.c["sel"] = curses.color_pair(20) | curses.A_BOLD
+        if not rich:
+            self.c["dim"] |= curses.A_DIM
+            self.c["fg"] |= curses.A_BOLD
+
+    def put(self, y, x, s, attr=0, w=None):
+        h, W = self.scr.getmaxyx()
+        if y < 0 or y >= h or x >= W:
+            return
+        s = str(s)
+        if self.ascii:
+            t = s.translate(ASCII)
+            s = "".join(c for c in t if ord(c) < 0x2E80)
+            if s != t:                       # a kanji prefix was dropped: drop its space too
+                s = s.lstrip()
+        room = (W - x - 1) if w is None else min(w, W - x - 1)
+        if room <= 0:
+            return
+        # wide (CJK) characters take two cells
+        out, cells = "", 0
+        for ch in s:
+            cw = 2 if ord(ch) > 0x2E80 else 1
+            if cells + cw > room:
+                break
+            out += ch
+            cells += cw
+        try:
+            self.scr.addstr(y, x, out, attr)
+        except curses.error:
+            pass
+
+    # ---- run something full-screen (another TUI, a pacman, a shell) and come back
+    def foreground(self, argv, pause=True):
+        curses.def_prog_mode()
+        curses.endwin()
+        print(f"\n\033[38;5;202m■\033[0m {' '.join(argv)}\n", flush=True)
+        try:
+            rc = subprocess.call(argv)
+        except FileNotFoundError:
+            rc = 127
+            print(f"not found: {argv[0]}")
+        except KeyboardInterrupt:
+            rc = 130
+        if pause:
+            try:
+                input(f"\n\033[38;5;245m{'■ done' if rc == 0 else f'▲ exit {rc}'} · ↵ back\033[0m")
+            except (EOFError, KeyboardInterrupt):
+                pass
+        curses.reset_prog_mode()
+        self.scr.clear()
+        return rc
+
+    def detach(self, argv):
+        """Start a GUI program outside this terminal (through niri when there is one)."""
+        env = dict(os.environ)
+        env.pop("LD_PRELOAD", None)
+        if os.environ.get("NIRI_SOCKET") and shutil.which("niri"):
+            cmd = ["niri", "msg", "action", "spawn", "--", *argv]
+        else:
+            cmd = ["setsid", "-f", *argv]
+        try:
+            subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return True
+        except OSError:
+            return False
+
+    # ---- page contents: a list of (label, detail, colour, action)
+    def items(self):
+        key = self.PAGES[self.page][0]
+        return getattr(self, "items_" + key)()
+
+    def items_home(self):
+        it = []
+        for i, (k, ic, name) in enumerate(self.PAGES[1:]):
+            it.append((f"{ic} {name}", {"apps": "every installed app · / to search",
+                                       "artcraft": "PhotoCraft, VectorCraft, FilmCraft… one key installs",
+                                       "wallpaper": "pick the desktop background",
+                                       "network": "Wi-Fi, campus networks, repair",
+                                       "fix": "known problems and their repairs",
+                                       "update": "system + app updates",
+                                       "system": "UI mode (desktop / terminal), reload, power"}[k],
+                       PRISM[i % 4], ("page", i + 1)))
+        return it
+
+    def items_apps(self):
+        if "apps" not in self.cache:
+            self.cache["apps"] = desktop_apps()
+            self.cache["art"] = json_of(tool("shadow-artcraft"), "list", "--json")
+        out = []
+        for a in self.cache.get("art") or []:
+            out.append(("芸 " + a.get("name", "?"), "ArtCraft · " + str(a.get("mem", "")), "ember",
+                        ("art", a.get("name"))))
+        for a in self.cache["apps"]:
+            tag = "TERMINAL · " if a["terminal"] else ""
+            out.append((a["name"], tag + (a["about"] or a["id"]), "fg", ("app", a)))
+        f = self.filter.lower()
+        if f:
+            out = [o for o in out if f in o[0].lower() or f in o[1].lower()]
+        return out
+
+    def items_artcraft(self):
+        if "catalog" not in self.cache:
+            self.cache["catalog"] = json_of(tool("shadow-artcraft"), "catalog", "--json")
+        out = [("■ INSTALL ALL", "every Craft app in one go (asks your password once)", "ember",
+                ("run", [tool("shadow-artcraft"), "install", "all"])),
+               ("■ UPDATE INSTALLED", "newer releases of what you have", "ember",
+                ("run", [tool("shadow-artcraft"), "update"]))]
+        for i, c in enumerate(self.cache["catalog"]):
+            inst = c.get("installed")
+            out.append((("✓ " if inst else "  ") + c.get("name", c.get("key")),
+                        (f"INSTALLED {inst} · ↵ launch · " if inst else "↵ install · ") + c.get("about", ""),
+                        PRISM[i % 4] if inst else "fg",
+                        ("craft", c)))
+        return out
+
+    def items_wallpaper(self):
+        if "walls" not in self.cache:
+            self.cache["walls"] = lines_of(tool("shadow-wallpaper"), "list")
+            self.cache["wall_now"] = (lines_of(tool("shadow-wallpaper"), "current") or [""])[0]
+        out = [("■ NEXT", "", "ember", ("run_bg", [tool("shadow-wallpaper"), "next"])),
+               ("■ RANDOM", "", "ember", ("run_bg", [tool("shadow-wallpaper"), "random"]))]
+        for i, p in enumerate(self.cache["walls"]):
+            now = p == self.cache.get("wall_now")
+            out.append((("● " if now else "  ") + os.path.basename(p), os.path.dirname(p).replace(HOME, "~"),
+                        PRISM[i % 4] if now else "fg", ("wall", p)))
+        return out
+
+    def items_network(self):
+        st = (lines_of(tool("shadow-wifi"), "status") or ["—"])[0]
+        return [("網 NETWORK PANEL", "Wi-Fi list, connect, campus, repair · now: " + st, "cyan",
+                 ("run", [tool("shadow-net")], False)),
+                ("接続 CONNECT (nmtui)", "pick a network and type its password", "cyan", ("run", ["nmtui-connect"], False)),
+                ("修理 REPAIR WI-FI", "restart the radio + NetworkManager, fix conflicts", "amber",
+                 ("run", [tool("shadow-wifi"), "repair"]))]
+
+    def items_fix(self):
+        if "fix" not in self.cache:
+            self.cache["fix"] = json_of(tool("shadow-fix"), "list", "--json")
+        out = [("■ FIX EVERYTHING FLAGGED", "every ▲ below (system ones ask for your password)", "ember",
+                ("run", [tool("shadow-fix"), "apply", "all"]))]
+        for f in self.cache["fix"]:
+            bad = f.get("problem")
+            out.append((("▲ " if bad else "✓ ") + f.get("title", f.get("id")),
+                        f.get("category", "") + (" · password" if f.get("root") else ""),
+                        "amber" if bad else "green", ("run", [tool("shadow-fix"), "apply", f.get("id")])))
+        out.append(("修理 FULL FIX CENTER", "caches, login checks, logs", "fg", ("run", [tool("shadow-fix"), "--tui"], False)))
+        return out
+
+    def items_update(self):
+        return [("更新 UPDATE EVERYTHING", "pacman, AUR, flatpak, firmware — the update panel", "green",
+                 ("run", [tool("shadow-update")], False)),
+                ("芸 UPDATE ARTCRAFT", "newer Craft app releases", "ember", ("run", [tool("shadow-artcraft"), "update"])),
+                (f"{BRAND} FROM GIT", "pull the theme and reinstall it", "pink",
+                 ("run", ["sh", "-c", f'cd "{os.path.dirname(HERE)}" && git pull --ff-only && ./install.sh'])),
+                ("診断 DOCTOR", "check the whole setup", "cyan", ("run", [tool("shadow-doctor")]))]
+
+    def items_system(self):
+        mode = ui_mode()
+        out = [("UI MODE  " + ("[GUI] tui" if mode == "gui" else "gui [TUI]"),
+                "what the hotkeys and bar open: GTK windows, or this TUI in kitty", "ember", ("toggle_ui",)),
+               ("処理 TASKS", "btop", "fg", ("run", ["btop"], False)),
+               ("殻 SHELL", os.environ.get("SHELL", "/bin/bash"), "fg",
+                ("run", [os.environ.get("SHELL", "/bin/bash")], False))]
+        if graphical():
+            out.insert(1, ("再読込 RELOAD DESKTOP", "re-render niri config, restart bar / wallpaper / idle", "cyan",
+                           ("run", [tool("shadow-reload")])))
+            out.insert(2, ("設定 SETTINGS WINDOW", "the full GTK settings", "fg", ("gui", [tool("shadow-settings")])))
+        if self.session:
+            out.insert(1, ("起動 START DESKTOP", "leave the terminal session and start niri", "green", ("niri",)))
+        out += [("鍵 LOCK", "hyprlock" if graphical() else "only on the desktop", "fg",
+                 ("run_bg", ["loginctl", "lock-session"])),
+                ("再起動 REBOOT", "", "amber", ("confirm", ["systemctl", "reboot"])),
+                ("電源 POWER OFF", "", "pink", ("confirm", ["systemctl", "poweroff"]))]
+        if self.session:
+            out.append(("退出 LOG OUT", "back to the login screen", "dim", ("quit",)))
+        return out
+
+    # ---- actions
+    def act(self, a):
+        kind = a[0]
+        if kind == "page":
+            self.goto(a[1])
+        elif kind == "app":
+            app = a[1]
+            argv = exec_argv(app["exec"])
+            if app["terminal"]:
+                self.foreground(argv, pause=False)
+            elif graphical():
+                self.msg = ("■ started " if self.detach(argv) else "▲ couldn't start ") + app["name"]
+            else:
+                self.msg = f"▲ {app['name']} needs the desktop — SYSTEM → START DESKTOP"
+        elif kind == "art":
+            if graphical():
+                self.detach([tool("shadow-artcraft"), "launch", a[1]])
+                self.msg = "■ started " + a[1]
+            else:
+                self.msg = "▲ ArtCraft apps need the desktop"
+        elif kind == "craft":
+            c = a[1]
+            if c.get("installed"):
+                if not graphical():
+                    self.msg = "▲ ArtCraft apps need the desktop"
+                    return
+                names = [x.get("name") for x in json_of(tool("shadow-artcraft"), "list", "--json")]
+                name = next((n for n in names if n and n.lower().replace(" ", "") == c["name"].lower().replace(" ", "")),
+                            c["name"])
+                self.detach([tool("shadow-artcraft"), "launch", name])
+                self.msg = "■ started " + name
+            else:
+                self.foreground([tool("shadow-artcraft"), "install", c["key"]])
+                self.cache.clear()
+        elif kind == "wall":
+            if not graphical():
+                self.msg = "▲ saved — shows on the desktop"
+            rc = subprocess.call([tool("shadow-wallpaper"), "set", a[1]], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            self.msg = ("■ wallpaper " if rc == 0 else "▲ couldn't set ") + os.path.basename(a[1])
+            self.cache.pop("walls", None)
+        elif kind == "run":
+            self.foreground(a[1], pause=a[2] if len(a) > 2 else True)
+            for k in ("fix", "catalog", "art", "apps"):
+                self.cache.pop(k, None)
+        elif kind == "run_bg":
+            rc = subprocess.call(a[1], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.msg = "■ done" if rc == 0 else f"▲ exit {rc}"
+            self.cache.pop("walls", None)
+        elif kind == "gui":
+            if graphical():
+                self.detach(a[1])
+                self.msg = "■ opened"
+            else:
+                self.msg = "▲ needs the desktop"
+        elif kind == "toggle_ui":
+            new = "tui" if ui_mode() == "gui" else "gui"
+            write_setting("ui", new)
+            self.msg = f"■ UI MODE {new.upper()} — hotkeys and the bar now open the " + \
+                       ("terminal UI" if new == "tui" else "GTK windows")
+        elif kind == "confirm":
+            if self.ask(f"{' '.join(a[1])} — sure? (y/N)"):
+                self.foreground(a[1], pause=False)
+        elif kind == "niri":
+            self.exit_code = 10            # the session wrapper starts niri-session
+            raise SystemExit
+        elif kind == "quit":
+            raise SystemExit
+
+    def ask(self, q):
+        h, w = self.scr.getmaxyx()
+        self.put(h - 2, 2, " " * (w - 4))
+        self.put(h - 2, 2, "▲ " + q, self.c["amber"] | curses.A_BOLD)
+        self.scr.refresh()
+        return self.scr.getch() in (ord("y"), ord("Y"))
+
+    def goto(self, i):
+        self.page = i % len(self.PAGES)
+        self.sel = self.top = 0
+        self.filter = ""
+
+    # ---- drawing
+    def draw(self):
+        s = self.scr
+        s.erase()
+        h, w = s.getmaxyx()
+        if h < 10 or w < 50:
+            self.put(0, 0, "window too small", self.c["amber"])
+            s.refresh()
+            return []
+        # header
+        self.put(0, 2, "■", self.c["ember"] | curses.A_BOLD)
+        self.put(0, 4, BRAND, self.c["fg"] | curses.A_BOLD)
+        right = ("TERMINAL SESSION" if self.session else "UI " + ui_mode().upper()) + " · ? HELP"
+        self.put(0, w - len(right) - 2, right, self.c["dim"])
+        self.put(1, 2, "─" * (w - 4), self.c["line"])
+        # sidebar
+        side = 18
+        for i, (k, ic, name) in enumerate(self.PAGES):
+            on = i == self.page
+            col = self.c[PRISM[(i - 1) % 4]] if i else self.c["ember"]
+            self.put(3 + i, 2, "▌", col if on else self.c["line"])
+            self.put(3 + i, 4, f"{ic} {name}", (self.c["fg"] | curses.A_BOLD) if on else self.c["dim"])
+        # list
+        items = self.items()
+        x0 = side + 4
+        k, ic, name = self.PAGES[self.page]
+        self.put(3, x0, f"{ic} {name}", self.c["ember"] | curses.A_BOLD)
+        if k == "apps":
+            self.put(3, x0 + 12, ("/ " + self.filter + "▏") if self.filter else "/ type to search",
+                     self.c["fg"] if self.filter else self.c["dim"])
+        rows = h - 8
+        self.sel = max(0, min(self.sel, len(items) - 1))
+        if self.sel < self.top:
+            self.top = self.sel
+        if self.sel >= self.top + rows:
+            self.top = self.sel - rows + 1
+        longest = max([len(i[0]) for i in items] or [20])
+        lw = max(20, min(longest + 1, int((w - x0) * 0.62)))
+        for n, (lab, det, col, _a) in enumerate(items[self.top:self.top + rows]):
+            y = 5 + n
+            on = self.top + n == self.sel
+            if on:
+                self.put(y, x0 - 1, " " * (w - x0), self.c["sel"])
+                self.put(y, x0, lab, self.c["sel"], lw)
+                self.put(y, x0 + lw + 2, det, self.c["sel"])
+            else:
+                self.put(y, x0 - 2, "▌", self.c.get(col, self.c["fg"]) if col in PRISM + ["ember"] else self.c["line"])
+                self.put(y, x0, lab, self.c.get(col, self.c["fg"]), lw)
+                self.put(y, x0 + lw + 2, det, self.c["dim"])
+        if not items:
+            self.put(5, x0, "nothing here" + (" — no match" if self.filter else ""), self.c["dim"])
+        if len(items) > rows:
+            self.put(h - 3, w - 14, f"{self.sel + 1}/{len(items)}", self.c["dim"])
+        # prism ticks + footer
+        self.put(h - 2, 2, "─" * (w - 4), self.c["line"])
+        for i, c in enumerate(PRISM):
+            self.put(h - 2, 2 + i * 3, "━━", self.c[c])
+        foot = self.msg or "←→ PAGE · ↑↓ MOVE · ↵ RUN · Q " + ("LOG OUT" if self.session else "QUIT")
+        self.put(h - 1, 2, foot, self.c["amber"] if self.msg.startswith("▲") else
+                 (self.c["green"] if self.msg else self.c["dim"]))
+        s.refresh()
+        return items
+
+    def help(self):
+        self.scr.erase()
+        for i, l in enumerate(__doc__.strip().splitlines()):
+            self.put(1 + i, 2, l, self.c["fg"] if i == 0 else self.c["dim"])
+        self.put(len(__doc__.splitlines()) + 2, 2, "any key ↩", self.c["ember"])
+        self.scr.refresh()
+        self.scr.getch()
+
+    def loop(self):
+        curses.napms(80)
+        curses.flushinp()                    # terminal answers to startup queries are not keys
+        while True:
+            items = self.draw()
+            ch = self.scr.get_wch()
+            self.msg = ""
+            k = self.PAGES[self.page][0]
+            if isinstance(ch, str) and k == "apps" and (ch.isprintable() and ch not in "\t") and \
+                    (self.filter or ch not in "q? "):
+                if ch == "/" and not self.filter:
+                    continue
+                self.filter += ch
+                self.sel = 0
+                continue
+            if ch in (curses.KEY_BACKSPACE, "\x7f", "\b") and k == "apps" and self.filter:
+                self.filter = self.filter[:-1]
+                continue
+            if ch == "\x1b" and self.filter:
+                self.filter = ""
+                continue
+            if ch in (curses.KEY_DOWN, "j"):
+                self.sel += 1
+            elif ch in (curses.KEY_UP, "k"):
+                self.sel -= 1
+            elif ch == curses.KEY_NPAGE:
+                self.sel += 10
+            elif ch == curses.KEY_PPAGE:
+                self.sel -= 10
+            elif ch in (curses.KEY_HOME, "g"):
+                self.sel = 0
+            elif ch in (curses.KEY_END, "G"):
+                self.sel = len(items) - 1
+            elif ch in (curses.KEY_RIGHT, "\t", "l"):
+                self.goto(self.page + 1)
+            elif ch in (curses.KEY_LEFT, curses.KEY_BTAB, "h"):
+                self.goto(self.page - 1)
+            elif isinstance(ch, str) and ch.isdigit() and int(ch) < len(self.PAGES) + 1 and ch != "0":
+                self.goto(int(ch) - 1)
+            elif ch in ("\n", "\r", curses.KEY_ENTER, " "):
+                if items:
+                    self.act(items[self.sel][3])
+            elif ch == "r":
+                self.cache.clear()
+                self.msg = "■ refreshed"
+            elif ch == "?":
+                self.help()
+            elif ch == "\x1b":
+                # a bare Esc (also what some terminals send while starting up): back, never quit
+                self.goto(0) if self.page else None
+            elif ch == "q":
+                if not self.session:
+                    raise SystemExit
+                if self.page:
+                    self.goto(0)
+                elif self.ask("log out? (y/N)"):
+                    raise SystemExit
+            elif ch == curses.KEY_RESIZE:
+                pass
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["ui"]:
+        if len(a) > 1:
+            if a[1] not in ("gui", "tui", "toggle"):
+                sys.exit("shadow-tui ui gui|tui|toggle")
+            new = a[1] if a[1] != "toggle" else ("tui" if ui_mode() == "gui" else "gui")
+            write_setting("ui", new)
+        print(ui_mode())
+        return 0
+    if a[:1] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    page, session = "home", False
+    i = 0
+    while i < len(a):
+        if a[i] == "--page" and i + 1 < len(a):
+            page = a[i + 1]
+            i += 1
+        elif a[i].startswith("--page="):
+            page = a[i].split("=", 1)[1]
+        elif a[i] == "--session":
+            session = True
+        i += 1
+    if not sys.stdout.isatty():
+        sys.exit("shadow-tui needs a terminal")
+    locale.setlocale(locale.LC_ALL, "")
+    os.environ.setdefault("ESCDELAY", "25")
+    res = {}
+
+    def run(scr):
+        t = TUI(scr, page, session)
+        try:
+            t.loop()
+        except (SystemExit, KeyboardInterrupt):
+            pass
+        res["code"] = t.exit_code
+    curses.wrapper(run)
+    return res.get("code", 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

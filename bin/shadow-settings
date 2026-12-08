@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shadow-settings — 設定 SETTINGS for SHADOW//NIRI (Mod+Comma).
+"""shadow-settings — 設定 SETTINGS for shdntw//sakura (Mod+Comma).
 
     shadow-settings                 open the settings app
     shadow-settings --page NAME     open on a page: wallpaper appearance display input keys sound
@@ -60,6 +60,8 @@ DEFAULTS = {
     # hotkeys: custom = your binds, disabled = built-in keys turned off, remap = built-in key → new key
     "binds": {"custom": [], "disabled": [], "remap": {}},
     "wallpaper": {"path": "", "mode": "fill"},
+    # what the hotkeys / bar open: "gui" = these GTK windows, "tui" = shadow-tui in kitty (shadow-open)
+    "ui": "gui",
 }
 
 ACCENTS = [("EMBER", "#E8491D"), ("PRISM PINK", "#FF2E88"), ("PRISM GREEN", "#2EE86B"),
@@ -748,7 +750,7 @@ class Settings(Gtk.ApplicationWindow):
              ("system", "系", "SYSTEM")]
 
     def __init__(self, app):
-        super().__init__(application=app, title="設定 SETTINGS — SHADOW//NIRI")
+        super().__init__(application=app, title="設定 SETTINGS — shdntw//sakura")
         self.add_css_class("shadow")
         self.set_default_size(1080, 720)
         self.s = load_settings()
@@ -764,7 +766,7 @@ class Settings(Gtk.ApplicationWindow):
             self._watch(d, self._on_walls_changed)
 
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        side = vbox(label("設定 SETTINGS", "brand"), label("SHADOW//NIRI", "brand-sub"))
+        side = vbox(label("設定 SETTINGS", "brand"), label("shdntw//sakura", "brand-sub"))
         side.add_css_class("sidebar")
         side.set_size_request(220, -1)
         self.nav = Gtk.ListBox()
@@ -1989,7 +1991,7 @@ class Settings(Gtk.ApplicationWindow):
             return [("HOST", os.uname().nodename), ("OS", os_name), ("KERNEL", os.uname().release),
                     ("NIRI", sh(["niri", "--version"])), ("CPU", cpu), ("GPU", gpu.strip()), ("MEMORY", mem),
                     ("PACKAGES", pk), ("UPTIME", sh(["uptime", "-p"]).replace("up ", "")),
-                    ("SHADOW//NIRI", sh(["git", "-C", REPO, "log", "-1", "--format=%h %cs"]) or REPO)]
+                    ("shdntw//sakura", sh(["git", "-C", REPO, "log", "-1", "--format=%h %cs"]) or REPO)]
 
         def done(rows):
             while (c := info.get_first_child()):
@@ -2005,12 +2007,22 @@ class Settings(Gtk.ApplicationWindow):
             ok, msg = apply_niri(self.s)
             self.notify(("■ " if ok else "▲ ") + msg, bad=not ok)
 
+        def set_ui(on):
+            self.s["ui"] = "tui" if on else "gui"
+            self.save()
+            self.notify("■ UI MODE " + ("TERMINAL — hotkeys open shadow-tui" if on else "DESKTOP — hotkeys open these windows"))
+
         return vbox(section("THIS MACHINE"), info,
+                    section("端 UI MODE"),
+                    card(setrow("TERMINAL UI", switch(self.s.get("ui") == "tui", set_ui),
+                                "hotkeys + bar open shadow-tui in kitty instead of these windows · Mod+Ctrl+T"),
+                         setrow("端 OPEN THE TUI", button("OPEN", lambda: term("shadow-tui", os.path.join(HERE, "shadow-tui"))),
+                                "Mod+Shift+T · also a login session: 端 terminal (F3 on the login screen)")),
                     section("MAINTENANCE"),
                     card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
                          setrow("修理 FIX CENTER", button("OPEN", lambda: spawn([os.path.join(HERE, "shadow-fix")])), "Mod+Shift+H"),
                          setrow("処理 TASKS", button("OPEN", lambda: term("shadow-tasks", "btop")), "Ctrl+Shift+Esc"),
-                         setrow("SHADOW//NIRI", button("UPDATE FROM GIT", self.self_update),
+                         setrow("shdntw//sakura", button("UPDATE FROM GIT", self.self_update),
                                 "git pull in the repo, re-render configs"),
                          setrow("NIRI CONFIG", button("RE-RENDER", rerender), NIRI_OUT)),
                     spacing=4)

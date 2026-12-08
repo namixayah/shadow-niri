@@ -1,4 +1,4 @@
-# SHADOW//NIRI
+# shdntw//sakura
 
 A monochrome, terminal-first Arch Linux environment on the **niri** scrollable-tiling Wayland compositor, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar and no dock: one top HUD with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
 
@@ -62,6 +62,29 @@ shadow-artcraft update                          # newer releases of what you hav
 shadow-artcraft set PhotoCraft mem 12G          # memory cap · set NAME mode x11
 ```
 
+## 端 Terminal UI — shadow-tui
+
+Everything the desktop's hub does, as a keyboard-only text UI: 始 apps (type to search), 芸 ArtCraft
+(install / update / launch), 壁紙 wallpaper, 網 network, 修理 fix center (each problem one ↵ away), 更新
+update, 設定 system (UI mode, reload, lock, reboot, power off). It is plain Python curses, so it needs no
+extra packages and works in kitty, over SSH and on a bare Linux console (there it falls back to ASCII).
+
+- **Open it**: `Mod+Shift+T`, 始 START → 端 TERMINAL UI, or `shadow-tui` in any terminal.
+- **Make it the default**: `Mod+Ctrl+T`, 設定 SETTINGS → SYSTEM → **TERMINAL UI**, or `shadow-tui ui tui`.
+  Then `Mod+Space`, `Mod+Comma`, `Mod+Shift+H` and the ✦ / 設 buttons in the top bar open the TUI in a
+  floating kitty window instead of the GTK windows. `Mod+Ctrl+T` again switches back.
+- **Without niri at all**: on the login screen press **F3** and pick *shdntw//sakura — terminal*. You land in
+  the TUI on the console; SYSTEM → **START DESKTOP** starts niri from there, QUIT logs out. Handy when the
+  desktop won't start or the GPU driver is broken. (Installed with the login screen: `./install.sh --boot`.)
+
+```sh
+shadow-tui --page fix        # apps · artcraft · wallpaper · network · fix · update · system
+shadow-tui ui                # which UI the hotkeys open: gui or tui (ui gui|tui|toggle to change)
+shadow-open settings         # what the hotkeys run: the GTK window or the TUI, per that setting
+```
+
+Keys: ←/→ or Tab change page, ↑/↓ or j/k move, ↵ runs, r refreshes, Esc goes back, q quits, ? help.
+
 ## What's included
 
 | Path | Component |
@@ -84,7 +107,7 @@ shadow-artcraft set PhotoCraft mem 12G          # memory cap · set NAME mode x1
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
 | `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
 | `art/wallpapers/*.svg` | contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers` |
-| `boot/` | GRUB theme, Plymouth splash with LUKS prompt, greetd + tuigreet login — `boot/install-boot.sh` |
+| `boot/` | prism GRUB theme (wordmark, glass panels, ember selection), Plymouth splash (prism panels + ember ring, LUKS prompt), greetd + tuigreet login with the 端 terminal session — `boot/install-boot.sh` |
 
 ## Install from a clone
 
@@ -140,7 +163,7 @@ headless. The niri config now imports the session environment at every login eit
 - **Wallpaper:** an old niri rule put swaybg into the overview *backdrop*, and every workspace paints
   its solid background over the backdrop, so the wallpaper ran but was never visible. The rule is gone;
   update and press Mod+Ctrl+Shift+R.
-- **Wi-Fi:** nothing in SHADOW//NIRI touches Wi-Fi on its own (the bar only reads the status). Drops come
+- **Wi-Fi:** nothing in shdntw//sakura touches Wi-Fi on its own (the bar only reads the status). Drops come
   from a second network manager (iwd / dhcpcd / systemd-networkd, often left on by archinstall) fighting
   NetworkManager, or from the driver's Wi-Fi power saving. The installer now turns both off; on an
   installed system: 修理 FIX CENTER → *Wi-Fi keeps cutting out* (or `shadow-fix apply wifi`).
@@ -191,7 +214,7 @@ On an existing install, the same split works by hand: `sudo ./install.sh --syste
 
 - **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`, fonts made with `grub-mkfont` from JetBrains Mono, `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
 - **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box) and the `kms` hook (the splash can't draw before the GPU driver is up; NVIDIA gets its modules in the initramfs plus `nvidia_drm.modeset=1`). Adds `quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0` to the kernel line wherever it lives — GRUB, systemd-boot entries or `/etc/kernel/cmdline` — then rebuilds the initramfs.
-- **greetd:** tuigreet styled to match; F2 command line, F3 session, F12 power. Waits for the splash to finish instead of cutting it off.
+- **greetd:** tuigreet styled to match; F2 command line, F3 session (niri, or 端 *terminal*: shadow-tui on the console without niri), F12 power. Waits for the splash to finish instead of cutting it off.
 - A hidden GRUB menu (or a 0 s timeout) is switched to a 3 s menu so the theme is actually seen.
 
 `./install.sh` offers the splash + GRUB theme at the end when they aren't installed yet. No splash at
@@ -218,6 +241,7 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+Shift+B` | hide / show the bars |
 | `Mod+Alt+L` | 施錠 lock |
 | `Mod+Ctrl+Shift+R` | 再読込 reload the desktop (config, bar, notifications, wallpaper, idle) |
+| `Mod+Shift+T` · `Mod+Ctrl+T` | 端 terminal UI · switch the hotkeys between GTK windows and the terminal UI |
 | `Mod+F1` | every key, with its bilingual title |
 
 ### Your own hotkeys
@@ -247,7 +271,7 @@ Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live 
 
 ```
 niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
-bin/        shadow-apps · shadow-settings · shadow-wallpaper · shadow-idle · shadow-doctor
+bin/        shadow-apps · shadow-settings · shadow-tui · shadow-open · shadow-wallpaper · shadow-idle · shadow-doctor
             shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
 applications/  .desktop entries for 設定 SETTINGS and 始 START
 art/        wallpapers/*.svg (rendered to PNG at install)

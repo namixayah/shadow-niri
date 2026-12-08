@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=shdntw//sakura — terminal (TUI, no niri)
+Comment=the text UI on the console: apps, Wi-Fi, fix center, updates; START DESKTOP runs niri
+Exec=/usr/local/bin/shadow-tui-session
+Type=Application
+DesktopNames=shdntw-tui

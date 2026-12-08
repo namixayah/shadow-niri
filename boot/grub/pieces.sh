@@ -4,10 +4,10 @@ set -euo pipefail
 out=$1; mkdir -p "$out"
 svg() { rsvg-convert -w "$2" -h "$3" -o "$out/$1.png" /dev/stdin; }
 
-# selected row: solid FG fill, 4px signal bar on the left
-echo '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#ECECE8"/></svg>' | svg select_c 8 8
-echo '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="8"><rect width="4" height="8" fill="#E8491D"/></svg>' | svg select_w 4 8
-echo '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="8"><rect width="2" height="8" fill="#ECECE8"/></svg>' | svg select_e 2 8
+# selected row: solid ember fill, 4px white bar on the left (prism)
+echo '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#E8491D"/></svg>' | svg select_c 8 8
+echo '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="8"><rect width="4" height="8" fill="#ECECE8"/></svg>' | svg select_w 4 8
+echo '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="8"><rect width="2" height="8" fill="#E8491D"/></svg>' | svg select_e 2 8
 
 # console (C key) box: void fill, 1px FG frame
 echo '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#141414" fill-opacity=".96"/></svg>' | svg terminal_c 8 8

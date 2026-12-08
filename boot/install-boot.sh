@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SHADOW//NIRI — boot chain installer (GRUB theme, Plymouth splash, greetd login).
+# shdntw//sakura — boot chain installer (GRUB theme, Plymouth splash, greetd login).
 # Opt-in and separate from ./install.sh because it changes boot files.
 # Asks before each step, backs up every file it edits (*.shadow-bak-DATE), changes nothing on --dry-run.
 #   ./boot/install-boot.sh [--dry-run] [--yes] [--grub] [--plymouth] [--greetd]   (no part named = all three)
@@ -128,6 +128,8 @@ greetd() {
   run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-tuigreet
   backup /etc/greetd/config.toml
   run $SUDO install -Dm644 "$HERE/greetd/config.toml" /etc/greetd/config.toml
+  # 端 the terminal session (shadow-tui on the console, no niri): F3 on the login screen
+  run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/local/share/shdntw-sessions/shdntw-tui.desktop
   local dm; dm=$(systemctl show -p Id --value display-manager.service 2>/dev/null || true)
   if [[ -n $dm && $dm != greetd.service ]]; then run $SUDO systemctl disable "$dm"; fi
   run $SUDO systemctl enable greetd.service

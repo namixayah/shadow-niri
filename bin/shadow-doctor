@@ -87,13 +87,13 @@ if [[ -L $NCFG ]]; then
   bad "niri config is still the old symlink — Mod+Space / Mod+Comma aren't bound to the new apps"
   FIXES+=("render")
 elif [[ -f $NCFG ]] && head -n1 "$NCFG" | grep -q 'rendered by shadow-settings'; then
-  if grep -q 'shadow-apps' "$NCFG"; then ok "niri: Mod+Space → app drawer, Mod+Comma → settings"
+  if grep -qE 'shadow-(apps|open)' "$NCFG"; then ok "niri: Mod+Space → app drawer, Mod+Comma → settings"
   else bad "niri config is rendered from an old template"; FIXES+=("render"); fi
 else
-  bad "niri config isn't the SHADOW//NIRI one (or is missing)"
+  bad "niri config isn't the shdntw//sakura one (or is missing)"
   FIXES+=("render")
 fi
-if grep -q shadow-apps "$CFG/waybar/config.jsonc" 2>/dev/null; then ok "waybar: ✦ opens the drawer, 設 opens settings"
+if grep -qE 'shadow-(apps|open)' "$CFG/waybar/config.jsonc" 2>/dev/null; then ok "waybar: ✦ opens the drawer, 設 opens settings"
 else bad "waybar config is old or not linked"; FIXES+=("waybar"); fi
 if [[ -n ${NIRI_SOCKET:-} ]]; then ok "inside a niri session"
 else note "not inside niri (run this from a terminal in the desktop for the live test)"; fi

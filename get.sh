@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SHADOW//NIRI — one-line install for Arch Linux. Run as your normal user (it asks sudo when needed):
+# shdntw//sakura — one-line install for Arch Linux. Run as your normal user (it asks sudo when needed):
 #
 #   curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 #
@@ -35,7 +35,7 @@ main() {
     shift
   done
 
-  say() { printf '\n\e[1;38;2;232;236;236m■ SHADOW//NIRI\e[0m \e[38;2;139;147;147m//\e[0m %s\n' "$*"; }
+  say() { printf '\n\e[1;38;2;232;236;236m■ shdntw//sakura\e[0m \e[38;2;139;147;147m//\e[0m %s\n' "$*"; }
   die() { printf '\e[38;2;255;138;61m▲ %s\e[0m\n' "$*" >&2; exit 1; }
 
   [[ -f /etc/arch-release ]] || die "this is for Arch Linux (no /etc/arch-release found)"

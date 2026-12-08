@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1600" viewBox="0 0 1920 1200">
-  <!-- SHADOW//NIRI wallpaper: blueprint grid with HUD registration marks, mono-01 -->
+  <!-- shdntw//sakura wallpaper: blueprint grid with HUD registration marks, mono-01 -->
   <defs>
     <radialGradient id="v" cx="50%" cy="45%" r="75%">
       <stop offset="0" stop-color="#1A1A1A"/><stop offset="1" stop-color="#0F0F0F"/>
@@ -23,7 +23,7 @@
     <circle cx="960" cy="600" r="36"/>
   </g>
   <g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="4" fill="#8E8E8A" fill-opacity=".45">
-    <text x="132" y="140">SHADOW//NIRI — GRID 01</text>
+    <text x="132" y="140">shdntw//sakura — GRID 01</text>
     <text x="1788" y="1074" text-anchor="end">壱 弐 参 肆 伍 陸 漆 捌 玖</text>
   </g>
 </svg>

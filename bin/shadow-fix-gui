@@ -96,7 +96,7 @@ class FixWindow(Gtk.ApplicationWindow):
             ("tools", "影 SHADOW TOOLS")]
 
     def __init__(self, app):
-        super().__init__(application=app, title="修理 FIX CENTER — SHADOW//NIRI")
+        super().__init__(application=app, title="修理 FIX CENTER — shdntw//sakura")
         self.add_css_class("fix")
         self.set_default_size(1000, 720)
         self.busy = False

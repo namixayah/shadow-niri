@@ -180,7 +180,7 @@ fix_wifi() {
   rootrun sh -c '
     for o in "$@"; do systemctl disable --now "$o"; echo "  disabled $o (fought NetworkManager for the Wi-Fi card)"; done
     mkdir -p /etc/NetworkManager/conf.d
-    printf "# SHADOW//NIRI: keep Wi-Fi awake — driver power saving makes the connection cut out\n[connection]\nwifi.powersave = 2\n" \
+    printf "# shdntw//sakura: keep Wi-Fi awake — driver power saving makes the connection cut out\n[connection]\nwifi.powersave = 2\n" \
       > /etc/NetworkManager/conf.d/shadow-wifi.conf
     systemctl restart NetworkManager' sh "${others[@]}"
   echo "  Wi-Fi power saving off; NetworkManager restarted (reconnects in a few seconds)"

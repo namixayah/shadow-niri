@@ -1,5 +1,5 @@
-# SHADOW//NIRI — Plymouth script theme. Matches the "Boot — Plymouth splash + LUKS prompt" mockup:
-# a still circle-in-square figure, a spinning dashed ring with a signal arc, the wordmark,
+# shdntw//sakura — Plymouth script theme. Matches the "Boot — Plymouth splash + LUKS prompt" mockup:
+# prism: four tilted glass panels around an ember core, a spinning dashed ring with an ember arc, the wordmark,
 # a thin progress line, and a bullet box for the disk passphrase.
 
 Window.SetBackgroundTopColor(0.078, 0.078, 0.078);
@@ -9,7 +9,7 @@ cx = Window.GetX() + Window.GetWidth() / 2;
 cy = Window.GetY() + Window.GetHeight() * 0.43;
 
 # --- figure -------------------------------------------------------------
-frame.image = Image("frame.png");                       # square + outer circle + star, still
+frame.image = Image("frame.png");                       # prism panels + ember core, still
 frame.sprite = Sprite(frame.image);
 frame.sprite.SetPosition(cx - frame.image.GetWidth() / 2, cy - frame.image.GetHeight() / 2, 1);
 
@@ -118,4 +118,4 @@ fun quit_cb() {
 }
 Plymouth.SetQuitFunction(quit_cb);
 
-if (Plymouth.GetMode() == "shutdown" || Plymouth.GetMode() == "reboot") set_status("SYS.HALT // FOLDING BACK INTO THE STAR");
+if (Plymouth.GetMode() == "shutdown" || Plymouth.GetMode() == "reboot") set_status("SYS.HALT // FOLDING THE PRISM");

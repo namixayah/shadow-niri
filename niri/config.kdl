@@ -1,4 +1,4 @@
-// SHADOW//NIRI — niri compositor config
+// shdntw//sakura — niri compositor config
 // ~/.config/niri/config.kdl   (validate: niri validate)
 // Palette: void #141414 · line #2C2C2C · dim #8E8E8A · fg #ECECE8 · signal #E8491D · alert #FF2E88
 //
@@ -30,7 +30,7 @@ cursor {
     hide-when-typing
 }
 
-// The top-left hot corner opens the overview — right where the SHADOW//NIRI brand sits.
+// The top-left hot corner opens the overview — right where the shdntw//sakura brand sits.
 // Off unless switched on in 設定 SETTINGS → APPEARANCE (needs niri 25.05+, left out on older ones).
 // @hot_corners
 
@@ -193,7 +193,7 @@ window-rule {
     match app-id="^(mpv|vlc|steam_app_.*|gamescope)$"
     opacity 1.0
 }
-// Shadow tools (網 network, 修理 fix, 更新 update, 卓 widgets) open as floating HUD panels
+// Shadow tools (網 network, 修理 fix, 更新 update, 卓 widgets, 端 shadow-tui) open as floating HUD panels
 window-rule {
     match app-id="^shadow-"
     match app-id="^shadow\\.niri\\."
@@ -237,15 +237,18 @@ binds {
 
     // Launch — Shadow TUI key map
     Mod+Return hotkey-overlay-title="端末 TERMINAL"        { spawn "kitty"; }
-    Mod+Space  hotkey-overlay-title="始 START — APP DRAWER" { spawn "shadow-apps"; }
+    Mod+Space  hotkey-overlay-title="始 START — APP DRAWER" { spawn "shadow-open" "apps"; }
     Mod+D      hotkey-overlay-title="起動 LAUNCH"          { spawn "fuzzel"; }
     Mod+E      hotkey-overlay-title="書類 FILES"           { spawn "kitty" "--class" "yazi" "-e" "yazi"; }
     Mod+N      hotkey-overlay-title="網 NETWORK"           { spawn "kitty" "--class" "shadow-net" "-e" "shadow-net"; }
     Mod+A      hotkey-overlay-title="速 QUICK SETTINGS"    { spawn "swaync-client" "-t" "-sw"; }
     Mod+W      hotkey-overlay-title="卓 WIDGETS"           { spawn "kitty" "--class" "shadow-widgets" "-e" "shadow-widgets"; }
     Mod+U      hotkey-overlay-title="更新 UPDATE"          { spawn "kitty" "--class" "shadow-update" "-e" "shadow-update"; }
-    Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "shadow-fix"; }
-    Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "shadow-settings"; }
+    Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "shadow-open" "fix"; }
+    Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "shadow-open" "settings"; }
+    // 端 TERMINAL UI: Mod+Shift+T always opens shadow-tui; Mod+Ctrl+T switches what the keys above open
+    Mod+Shift+T hotkey-overlay-title="端 TERMINAL UI"      { spawn "kitty" "--class" "shadow-tui" "-e" "shadow-tui"; }
+    Mod+Ctrl+T hotkey-overlay-title="端 UI MODE GUI ⇄ TUI" { spawn "shadow-open" "--toggle"; }
     Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
     Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "hyprlock"; }

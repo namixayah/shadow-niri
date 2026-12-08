@@ -1,28 +1,304 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
-  <!-- GRUB background — matches the "Boot — GRUB theme" mockup. Text here is baked in; the menu is drawn by GRUB. -->
-  <rect width="1920" height="1080" fill="#141414"/>
-  <g fill="none" stroke="#ECECE8" stroke-opacity=".06">
-    <path d="M0 230 C320 160 520 320 860 250 S1400 140 1920 280"/>
-    <path d="M0 820 C300 780 700 920 1080 840 S1600 740 1920 860"/>
-    <path d="M0 960 C380 900 640 1060 1000 980 S1560 900 1920 1000"/>
-  </g>
-  <g fill="none" stroke="#ECECE8" stroke-opacity=".12">
-    <circle cx="960" cy="560" r="400"/>
-    <rect x="600" y="200" width="720" height="720"/>
-    <path d="M600 200 L1320 920 M1320 200 L600 920" stroke-opacity=".4"/>
-    <circle cx="960" cy="560" r="290" stroke-dasharray="3 9"/>
-  </g>
-  <path d="M48 76 V48 H76 M1872 76 V48 H1844 M48 1004 V1032 H76 M1872 1004 V1032 H1844" fill="none" stroke="#ECECE8" stroke-width="2"/>
-  <circle cx="960" cy="160" r="3" fill="#E8491D"/>
-  <text x="960" y="128" text-anchor="middle" fill="#ECECE8" font-family="Chakra Petch, JetBrains Mono, monospace" font-weight="700" font-size="40" letter-spacing="12">SHADOW<tspan fill="#E8491D">//</tspan>NIRI</text>
-  <text x="960" y="186" text-anchor="middle" fill="#8E8E8A" font-family="JetBrains Mono, Noto Sans CJK JP, monospace" font-size="13" letter-spacing="2">起動 BOOT // SELECT SYSTEM</text>
-  <g font-family="JetBrains Mono, monospace" font-size="13" letter-spacing="2" fill="#8E8E8A">
-    <rect x="92" y="98" width="7" height="7" fill="#ECECE8"/><text x="108" y="106">LOADER: GRUB 2 // EFI</text>
-    <rect x="92" y="124" width="7" height="7" fill="#ECECE8"/><text x="108" y="132">DISPLAY: AUTO // GFXPAYLOAD KEEP</text>
-    <text x="1828" y="106" text-anchor="end">TARGET: ARCH LINUX // ROLLING</text>
-    <text x="1828" y="132" text-anchor="end">SESSION: NIRI // WAYLAND</text>
-    <text x="960" y="1000" text-anchor="middle">↑ ↓ SELECT · ↵ BOOT · E EDIT · C CONSOLE</text>
-    <text x="92" y="1000">LLJ:07 // BOOT : 001</text>
-    <text x="1828" y="1000" text-anchor="end">51.0784° N // 114.1300° W</text>
-  </g>
-</svg>
+<defs><radialGradient id="vig" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#1c1c1c"/><stop offset="1" stop-color="#0e0e0e"/></radialGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"/></filter>
+<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter></defs>
+<rect width="1920" height="1080" fill="url(#vig)"/>
+<!-- shdntw//sakura GRUB background, prism. Menu sits at 38-66 % x, 40-62 % y (theme.txt). -->
+<g stroke="#ECECE8" stroke-opacity="0.04" fill="none">
+<path d="M869 605 Q887 647 899 712"/>
+<path d="M983 680 Q985 727 1016 752"/>
+<path d="M1331 45 Q1403 30 1466 39"/>
+<path d="M29 571 Q45 578 95 588"/>
+<path d="M846 910 Q897 877 936 847"/>
+<path d="M534 1077 Q599 1065 677 1073"/>
+<path d="M555 76 Q588 166 629 224"/>
+<path d="M1627 1 Q1674 -47 1686 -87"/>
+<path d="M140 680 Q144 716 159 719"/>
+<path d="M1455 127 Q1484 125 1491 146"/>
+<path d="M1074 483 Q1093 448 1101 440"/>
+<path d="M808 230 Q850 181 906 105"/>
+<path d="M405 426 Q445 411 450 417"/>
+<path d="M496 835 Q499 849 531 857"/>
+<path d="M467 649 Q540 706 615 758"/>
+<path d="M1664 197 Q1695 117 1745 58"/>
+<path d="M1420 1016 Q1470 941 1513 872"/>
+<path d="M199 42 Q207 123 232 181"/>
+<path d="M1145 317 Q1146 302 1167 282"/>
+<path d="M1637 663 Q1639 631 1676 615"/>
+<path d="M856 65 Q899 84 968 112"/>
+<path d="M1711 1059 Q1754 1016 1822 1006"/>
+<path d="M34 983 Q55 976 65 970"/>
+<path d="M1403 344 Q1422 416 1424 460"/>
+<path d="M1415 760 Q1463 763 1498 736"/>
+<path d="M1673 451 Q1735 429 1789 417"/>
+<path d="M1119 658 Q1173 580 1199 487"/>
+<path d="M746 794 Q783 866 850 921"/>
+<path d="M57 649 Q108 702 160 747"/>
+<path d="M1767 276 Q1824 278 1903 304"/>
+<path d="M1739 713 Q1776 675 1802 660"/>
+<path d="M827 870 Q876 858 918 858"/>
+<path d="M261 536 Q348 512 402 504"/>
+<path d="M325 487 Q371 510 408 534"/>
+<path d="M606 906 Q593 940 614 947"/>
+<path d="M80 765 Q113 812 181 885"/>
+<path d="M873 27 Q867 56 893 75"/>
+<path d="M857 680 Q947 630 1023 602"/>
+<path d="M912 193 Q971 199 1054 221"/>
+<path d="M664 753 Q722 721 788 667"/>
+<path d="M1740 94 Q1764 96 1790 89"/>
+<path d="M1747 407 Q1830 365 1882 325"/>
+<path d="M1251 221 Q1320 187 1375 174"/>
+<path d="M1728 1059 Q1800 1069 1884 1050"/>
+<path d="M1643 376 Q1709 393 1756 410"/>
+<path d="M55 874 Q60 858 78 821"/>
+<path d="M270 161 Q344 130 405 67"/>
+<path d="M946 1025 Q993 1050 1055 1058"/>
+<path d="M1227 565 Q1261 568 1305 547"/>
+<path d="M1729 225 Q1787 202 1840 201"/>
+<path d="M1029 543 Q1086 613 1142 690"/>
+<path d="M1538 608 Q1556 593 1571 584"/>
+<path d="M1837 997 Q1857 1021 1881 1022"/>
+<path d="M1729 515 Q1799 536 1838 584"/>
+<path d="M1496 25 Q1554 48 1624 81"/>
+<path d="M1190 113 Q1208 151 1244 211"/>
+<path d="M1018 472 Q1052 495 1111 540"/>
+<path d="M1212 690 Q1278 644 1318 618"/>
+<path d="M1422 875 Q1449 904 1446 952"/>
+<path d="M1917 959 Q1977 969 2054 1008"/>
+<path d="M1598 455 Q1624 481 1638 541"/>
+<path d="M386 737 Q410 743 434 730"/>
+<path d="M965 741 Q970 752 1008 759"/>
+<path d="M988 614 Q1030 643 1047 636"/>
+<path d="M1780 103 Q1810 49 1822 8"/>
+<path d="M897 557 Q916 558 921 536"/>
+<path d="M348 490 Q351 518 377 544"/>
+<path d="M30 965 Q115 939 191 921"/>
+<path d="M1151 545 Q1202 552 1222 541"/>
+<path d="M1494 880 Q1564 832 1620 764"/>
+<path d="M1469 438 Q1489 457 1511 512"/>
+<path d="M683 690 Q743 757 791 835"/>
+<path d="M1267 615 Q1336 692 1396 755"/>
+<path d="M1463 1058 Q1481 986 1516 920"/>
+<path d="M97 211 Q140 234 153 253"/>
+<path d="M975 1045 Q1043 995 1088 976"/>
+<path d="M1147 820 Q1157 782 1169 769"/>
+<path d="M951 660 Q972 619 990 571"/>
+<path d="M702 309 Q744 285 770 276"/>
+<path d="M27 265 Q96 297 173 300"/>
+<path d="M1437 54 Q1472 51 1479 52"/>
+<path d="M917 1051 Q978 977 1024 906"/>
+<path d="M1879 882 Q1918 923 1959 985"/>
+<path d="M100 570 Q163 584 229 615"/>
+<path d="M1118 453 Q1225 434 1299 398"/>
+<path d="M458 123 Q517 105 586 103"/>
+<path d="M1315 610 Q1369 564 1446 536"/>
+<path d="M1881 989 Q1879 1005 1894 1027"/>
+<path d="M1197 111 Q1218 129 1226 143"/>
+<path d="M1212 403 Q1251 444 1273 462"/>
+<path d="M143 129 Q206 107 291 90"/>
+<path d="M495 875 Q556 810 629 742"/>
+<path d="M1433 994 Q1463 994 1467 1024"/>
+<path d="M159 609 Q200 571 222 562"/>
+<path d="M409 715 Q487 728 550 756"/>
+<path d="M274 386 Q294 410 298 429"/>
+<path d="M1764 1015 Q1779 1085 1809 1167"/>
+<path d="M767 1009 Q776 1046 794 1093"/>
+<path d="M760 419 Q804 365 845 287"/>
+<path d="M1081 191 Q1099 180 1152 167"/>
+<path d="M1045 613 Q1108 609 1203 602"/>
+<path d="M1513 91 Q1535 17 1587 -66"/>
+<path d="M276 805 Q304 833 313 859"/>
+<path d="M1468 426 Q1515 377 1562 325"/>
+<path d="M1384 765 Q1413 855 1430 920"/>
+<path d="M1547 901 Q1614 897 1678 879"/>
+<path d="M1540 455 Q1615 498 1655 550"/>
+<path d="M322 221 Q377 273 464 339"/>
+<path d="M220 700 Q228 721 238 736"/>
+<path d="M1746 39 Q1767 57 1807 59"/>
+<path d="M1142 242 Q1178 247 1195 265"/>
+<path d="M1053 882 Q1130 936 1177 1001"/>
+<path d="M1051 1034 Q1081 1058 1078 1060"/>
+<path d="M739 570 Q810 628 870 706"/>
+<path d="M21 510 Q76 447 123 409"/>
+<path d="M301 348 Q340 321 370 258"/>
+<path d="M512 577 Q531 577 527 551"/>
+<path d="M1578 89 Q1592 70 1607 53"/>
+<path d="M1835 634 Q1859 722 1889 780"/>
+<path d="M175 892 Q194 857 238 798"/>
+<path d="M598 336 Q656 345 699 364"/>
+<path d="M1319 114 Q1404 176 1465 227"/>
+<path d="M24 407 Q53 441 85 511"/>
+<path d="M1904 863 Q1921 833 1946 800"/>
+<path d="M573 364 Q588 348 624 316"/>
+<path d="M632 1021 Q680 984 703 977"/>
+<path d="M270 102 Q294 102 324 78"/>
+<path d="M1138 97 Q1157 93 1183 119"/>
+<path d="M1768 461 Q1842 413 1892 373"/>
+<path d="M636 445 Q723 470 775 474"/>
+<path d="M1268 657 Q1315 652 1351 675"/>
+<path d="M725 550 Q774 542 848 515"/>
+<path d="M1734 592 Q1760 591 1770 554"/>
+<path d="M991 773 Q1029 846 1058 941"/>
+<path d="M160 264 Q211 238 231 222"/>
+<path d="M889 134 Q909 221 927 304"/>
+<path d="M1076 286 Q1159 261 1235 264"/>
+<path d="M1583 312 Q1614 358 1620 428"/>
+<path d="M1052 82 Q1159 109 1235 124"/>
+<path d="M591 725 Q632 762 650 834"/>
+<path d="M383 505 Q428 527 497 548"/>
+<path d="M506 613 Q525 587 531 587"/>
+<path d="M1842 648 Q1896 702 1937 737"/>
+<path d="M1443 525 Q1523 519 1610 519"/>
+<path d="M1087 978 Q1142 943 1169 922"/>
+<path d="M105 784 Q176 767 229 765"/>
+<path d="M1139 75 Q1188 77 1244 112"/>
+<path d="M1334 568 Q1366 574 1417 611"/>
+<path d="M1750 1044 Q1805 1013 1838 1003"/>
+<path d="M1434 612 Q1443 688 1480 762"/>
+<path d="M1826 1 Q1847 34 1899 38"/>
+<path d="M1566 429 Q1562 430 1592 402"/>
+<path d="M591 538 Q633 525 696 527"/>
+<path d="M1771 969 Q1794 920 1819 896"/>
+<path d="M1689 1075 Q1719 1034 1723 1024"/>
+<path d="M204 784 Q267 707 315 656"/>
+<path d="M1336 1013 Q1354 1042 1386 1056"/>
+<path d="M377 195 Q418 138 469 69"/>
+<path d="M1698 637 Q1784 669 1858 716"/>
+<path d="M1229 97 Q1241 137 1252 209"/>
+<path d="M1151 307 Q1157 299 1178 272"/>
+<path d="M472 301 Q547 349 588 431"/>
+<path d="M886 811 Q914 775 966 734"/>
+<path d="M1238 388 Q1290 377 1340 341"/>
+<path d="M1314 562 Q1320 641 1351 712"/>
+<path d="M452 476 Q517 452 601 429"/>
+<path d="M425 626 Q477 673 514 715"/>
+<path d="M1676 194 Q1725 212 1778 234"/>
+<path d="M505 862 Q532 818 555 752"/>
+<path d="M457 158 Q495 180 525 200"/>
+<path d="M508 636 Q512 598 533 584"/>
+<path d="M1326 897 Q1342 930 1367 984"/>
+<path d="M1863 45 Q1926 -12 2014 -67"/>
+<path d="M1430 42 Q1442 14 1461 -0"/>
+<path d="M815 83 Q852 2 872 -58"/>
+<path d="M486 596 Q561 631 645 678"/>
+<path d="M1884 660 Q1933 670 2014 691"/>
+<path d="M1334 934 Q1375 920 1424 882"/>
+<path d="M732 844 Q760 845 785 869"/>
+<path d="M391 232 Q446 273 466 301"/>
+<path d="M1656 221 Q1708 255 1769 305"/>
+<path d="M36 197 Q121 231 192 282"/>
+<path d="M693 166 Q721 254 733 313"/>
+<path d="M39 348 Q101 409 176 451"/>
+<path d="M997 59 Q999 74 1026 82"/>
+<path d="M61 337 Q88 312 100 303"/>
+<path d="M1393 719 Q1436 729 1463 746"/>
+<path d="M742 935 Q770 937 819 973"/>
+<path d="M47 681 Q119 638 206 584"/>
+<path d="M1765 234 Q1862 188 1933 162"/>
+<path d="M1214 97 Q1225 104 1245 123"/>
+<path d="M954 302 Q992 328 1053 341"/>
+<path d="M460 100 Q486 123 505 131"/>
+<path d="M1062 756 Q1090 762 1148 775"/>
+<path d="M105 535 Q122 550 157 599"/>
+<path d="M666 963 Q700 1014 755 1067"/>
+<path d="M1181 1031 Q1254 971 1308 902"/>
+<path d="M1192 444 Q1269 491 1318 547"/>
+<path d="M1746 41 Q1761 24 1785 -28"/>
+<path d="M288 208 Q289 182 327 153"/>
+<path d="M756 258 Q808 226 851 189"/>
+<path d="M1596 1046 Q1661 1102 1739 1141"/>
+<path d="M1335 741 Q1367 739 1391 738"/>
+<path d="M1083 399 Q1110 345 1156 310"/>
+<path d="M624 192 Q622 192 652 221"/>
+<path d="M1353 122 Q1382 101 1436 54"/>
+<path d="M1670 58 Q1714 3 1765 -68"/>
+<path d="M483 773 Q559 826 610 856"/>
+<path d="M1090 454 Q1176 411 1241 394"/>
+<path d="M724 723 Q741 746 753 737"/>
+<path d="M1863 144 Q1894 216 1933 255"/>
+<path d="M1899 53 Q1900 77 1917 84"/>
+<path d="M1908 130 Q1956 157 2005 194"/>
+<path d="M594 865 Q615 917 628 951"/>
+<path d="M1883 420 Q1944 378 2029 360"/>
+<path d="M206 1008 Q221 1002 249 1031"/>
+<path d="M1087 155 Q1106 177 1126 209"/>
+<path d="M498 55 Q499 8 531 -17"/>
+<path d="M928 1077 Q955 1043 988 987"/>
+<path d="M760 62 Q807 43 870 -7"/>
+<path d="M1660 1074 Q1704 1010 1772 980"/>
+<path d="M324 128 Q390 149 469 169"/>
+<path d="M20 227 Q45 293 47 338"/>
+<path d="M1412 431 Q1503 397 1559 391"/>
+<path d="M1825 434 Q1853 513 1915 585"/>
+<path d="M436 419 Q488 368 549 307"/>
+<path d="M680 302 Q680 332 693 345"/>
+<path d="M406 803 Q416 774 455 771"/>
+<path d="M673 465 Q683 422 705 377"/>
+<path d="M1828 221 Q1839 310 1877 364"/>
+<path d="M826 1040 Q879 1063 955 1102"/>
+<path d="M1300 1024 Q1355 1034 1374 1071"/>
+<path d="M1219 408 Q1270 474 1293 514"/>
+<path d="M1207 545 Q1267 606 1313 670"/>
+<path d="M1278 453 Q1331 491 1378 529"/>
+<path d="M62 678 Q126 625 158 598"/>
+<path d="M900 1072 Q953 1134 971 1202"/>
+<path d="M1666 137 Q1684 175 1679 203"/>
+<path d="M1800 896 Q1876 884 1982 845"/>
+<path d="M1366 271 Q1403 313 1413 377"/>
+<path d="M537 695 Q569 615 602 554"/>
+<path d="M1536 923 Q1630 885 1703 871"/>
+<path d="M702 108 Q796 114 866 147"/>
+<path d="M349 420 Q419 419 519 384"/>
+<path d="M397 680 Q433 672 458 669"/>
+<path d="M30 367 Q58 346 79 311"/>
+<path d="M347 138 Q346 176 373 181"/>
+<path d="M1171 386 Q1218 322 1248 268"/>
+<path d="M596 441 Q631 395 644 356"/>
+<path d="M877 547 Q886 619 913 685"/>
+<path d="M547 942 Q589 905 635 835"/>
+<path d="M744 803 Q754 811 769 834"/>
+<path d="M847 1031 Q881 975 934 925"/>
+<path d="M254 967 Q303 999 329 1007"/>
+<path d="M1134 590 Q1139 565 1154 550"/>
+<path d="M1388 723 Q1433 661 1513 590"/>
+<path d="M901 391 Q955 454 1002 484"/>
+<path d="M1875 1072 Q1931 1044 1972 980"/>
+<path d="M128 499 Q169 467 175 455"/>
+<path d="M710 154 Q714 145 742 125"/>
+</g>
+<g font-family="JetBrains Mono, monospace" font-size="15" letter-spacing="5" fill="#8E8E8A"><rect x="120" y="70" width="24" height="24" fill="#E8491D"/><text x="160" y="89" fill="#ECECE8">shdntw//sakura</text><text x="960" y="89" text-anchor="middle">起動 BOOT // SELECT SYSTEM</text><text x="1800" y="89" text-anchor="end">EDITION 2026</text></g>
+<rect x="120" y="120" width="1680" height="1" fill="#2C2C2C"/>
+<text x="116" y="330" font-size="150" fill="#ECECE8" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-4">shdntw</text>
+<text x="116" y="470" font-size="150" fill="#E8491D" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-4">sakura</text>
+<text x="116" y="610" font-size="150" fill="none" stroke="#ECECE8" stroke-opacity=".5" stroke-width="2" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-4">sakura</text>
+<g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3" fill="#8E8E8A"><text x="120" y="690">LOADER  GRUB 2 // EFI</text><text x="120" y="716">TARGET  ARCH LINUX // ROLLING</text><text x="120" y="742">SESSION NIRI · OR TUI</text></g>
+<ellipse cx="1520" cy="920" rx="220" ry="46" fill="#FF2E88" opacity=".2" filter="url(#soft)"/>
+<ellipse cx="1640" cy="920" rx="220" ry="46" fill="#2EE86B" opacity=".2" filter="url(#soft)"/>
+<ellipse cx="1760" cy="920" rx="220" ry="46" fill="#22E5F0" opacity=".2" filter="url(#soft)"/>
+<ellipse cx="1880" cy="920" rx="220" ry="46" fill="#FFB31A" opacity=".2" filter="url(#soft)"/>
+<polygon points="1330,210 1620,156 1690,892 1400,900" fill="#FF2E88" fill-opacity=".2"/><polygon points="1330,210 1620,156 1690,892 1400,900" fill="#141414" fill-opacity=".4"/>
+<line x1="1330" y1="210" x2="1400" y2="900" stroke="#FF2E88" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1330" y1="210" x2="1400" y2="900" stroke="#FF2E88" stroke-width="5"/>
+<line x1="1330" y1="210" x2="1620" y2="156" stroke="#FF2E88" stroke-opacity=".7" stroke-width="2"/>
+<polygon points="1450,204 1740,150 1810,892 1520,900" fill="#2EE86B" fill-opacity=".2"/><polygon points="1450,204 1740,150 1810,892 1520,900" fill="#141414" fill-opacity=".4"/>
+<line x1="1450" y1="204" x2="1520" y2="900" stroke="#2EE86B" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1450" y1="204" x2="1520" y2="900" stroke="#2EE86B" stroke-width="5"/>
+<line x1="1450" y1="204" x2="1740" y2="150" stroke="#2EE86B" stroke-opacity=".7" stroke-width="2"/>
+<polygon points="1570,198 1860,144 1930,892 1640,900" fill="#22E5F0" fill-opacity=".2"/><polygon points="1570,198 1860,144 1930,892 1640,900" fill="#141414" fill-opacity=".4"/>
+<line x1="1570" y1="198" x2="1640" y2="900" stroke="#22E5F0" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1570" y1="198" x2="1640" y2="900" stroke="#22E5F0" stroke-width="5"/>
+<line x1="1570" y1="198" x2="1860" y2="144" stroke="#22E5F0" stroke-opacity=".7" stroke-width="2"/>
+<polygon points="1690,192 1980,138 2050,892 1760,900" fill="#FFB31A" fill-opacity=".2"/><polygon points="1690,192 1980,138 2050,892 1760,900" fill="#141414" fill-opacity=".4"/>
+<line x1="1690" y1="192" x2="1760" y2="900" stroke="#FFB31A" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1690" y1="192" x2="1760" y2="900" stroke="#FFB31A" stroke-width="5"/>
+<line x1="1690" y1="192" x2="1980" y2="138" stroke="#FFB31A" stroke-opacity=".7" stroke-width="2"/>
+<text x="1450" y="800" font-size="120" fill="#0A0A0A" fill-opacity=".6" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-4">桜</text>
+<rect x="120" y="970" width="1680" height="1" fill="#2C2C2C"/>
+<g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3" fill="#8E8E8A">
+<rect x="120" y="980" width="3" height="40" fill="#FF2E88"/><text x="134" y="1006" fill="#FF2E88">01</text>
+<rect x="400" y="980" width="3" height="40" fill="#2EE86B"/><text x="414" y="1006" fill="#2EE86B">02</text>
+<rect x="680" y="980" width="3" height="40" fill="#22E5F0"/><text x="694" y="1006" fill="#22E5F0">03</text>
+<rect x="960" y="980" width="3" height="40" fill="#FFB31A"/><text x="974" y="1006" fill="#FFB31A">04</text>
+<rect x="1240" y="980" width="3" height="40" fill="#E8491D"/><text x="1254" y="1006" fill="#E8491D">05</text>
+<rect x="1520" y="980" width="3" height="40" fill="#2EE86B"/><text x="1534" y="1006" fill="#2EE86B">06</text>
+<text x="960" y="1046" text-anchor="middle">↑ ↓ SELECT · ↵ BOOT · E EDIT · C CONSOLE</text></g></svg>

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# shadow-tui-session — the 端 TERMINAL login session (pick it on the login screen with F3):
+# shdntw//sakura's text UI on the console, no niri, no GPU compositor. Useful when the desktop
+# doesn't start, on a slow machine, or over a serial line. SYSTEM → START DESKTOP starts niri
+# from here; QUIT logs out.
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+export PATH="$HERE:/usr/local/bin:$PATH"
+[[ -f /etc/locale.conf ]] && . /etc/locale.conf && export LANG
+export XDG_SESSION_TYPE=tty
+"$HERE/shadow-tui" --session
+# 10 = SYSTEM → START DESKTOP: become the niri session (logging out of niri ends the login, as usual)
+if (( $? == 10 )); then clear; exec niri-session; fi

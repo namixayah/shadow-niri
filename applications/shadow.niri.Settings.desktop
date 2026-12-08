@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=設定 Settings
-GenericName=SHADOW//NIRI Settings
+GenericName=shdntw//sakura Settings
 Comment=Wallpaper, appearance, displays, input, sound, network, Bluetooth, power
 Exec=shadow-settings
 Icon=shadow-settings

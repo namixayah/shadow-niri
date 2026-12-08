@@ -1,9 +1,9 @@
-# SHADOW//NIRI — login screen (greetd + tuigreet), /etc/greetd/config.toml
+# shdntw//sakura — login screen (greetd + tuigreet), /etc/greetd/config.toml
 # Static console login in the spirit of shadow-greet: AUTHORIZED ACCESS ONLY,
-# F2 command line (TERMINAL UI), F3 session switch, F12 power menu.
+# F2 command line, F3 session switch (niri, or 端 terminal = shadow-tui without niri), F12 power menu.
 [terminal]
 vt = 1
 
 [default_session]
 user = "greeter"
-command = "tuigreet --time --time-format '%H:%M  %Y-%m-%d' --remember --remember-user-session --asterisks --asterisks-char '■' --greeting 'SHADOW//NIRI — AUTHORIZED ACCESS ONLY' --window-padding 2 --container-padding 2 --prompt-padding 1 --theme 'border=white;title=white;greet=gray;prompt=cyan;input=white;time=white;action=gray;button=cyan;container=black' --power-shutdown 'systemctl poweroff' --power-reboot 'systemctl reboot' --cmd niri-session"
+command = "tuigreet --time --time-format '%H:%M  %Y-%m-%d' --remember --remember-user-session --asterisks --asterisks-char '■' --greeting 'shdntw//sakura — AUTHORIZED ACCESS ONLY' --window-padding 2 --container-padding 2 --prompt-padding 1 --theme 'border=darkgray;title=lightred;greet=gray;prompt=lightred;input=white;time=magenta;action=gray;button=lightred;container=black' --power-shutdown 'systemctl poweroff' --power-reboot 'systemctl reboot' --sessions /usr/share/wayland-sessions:/usr/local/share/shdntw-sessions --cmd niri-session"

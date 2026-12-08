@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=修理 Fix Center
-GenericName=SHADOW//NIRI Fix Center
+GenericName=shdntw//sakura Fix Center
 Comment=Fix Firefox, Discord, Electron apps, file pickers, keyring, portals — one button each
 Exec=shadow-fix
 Icon=shadow-fix

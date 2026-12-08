@@ -1,4 +1,4 @@
-// SHADOW//NIRI — waybar   (~/.config/waybar/config.jsonc)
+// shdntw//sakura — waybar   (~/.config/waybar/config.jsonc)
 // No taskbar, no dock: one top HUD holds every readout (each shown once), the drawer, settings and the tray.
 // Windows are reached with Mod+Space (drawer), Mod+Tab and the overview (Mod+O).
 [
@@ -12,8 +12,8 @@
     "modules-center": ["clock#hud", "custom/date"],
     "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update", "custom/settings"],
 
-    "custom/brand": { "format": "SHADOW//NIRI", "tooltip-format": "始 START — Mod+Space · right-click: 設定 SETTINGS",
-                      "on-click": "shadow-apps", "on-click-right": "shadow-settings" },
+    "custom/brand": { "format": "shdntw//sakura", "tooltip-format": "始 START — Mod+Space · right-click: 設定 SETTINGS",
+                      "on-click": "shadow-open apps", "on-click-right": "shadow-open settings" },
 
     "niri/workspaces": {
       "format": "{icon}",
@@ -96,13 +96,13 @@
     "custom/start": {
       "format": "✦",
       "tooltip-format": "始 START — app drawer (Mod+Space) · right-click: quick launch",
-      "on-click": "shadow-apps",
+      "on-click": "shadow-open apps",
       "on-click-right": "fuzzel --prompt='起動 ❯ '"
     },
     "custom/settings": {
       "format": "設",
       "tooltip-format": "設定 SETTINGS — Mod+Comma · right-click: next wallpaper",
-      "on-click": "shadow-settings",
+      "on-click": "shadow-open settings",
       "on-click-right": "shadow-wallpaper next"
     },
     "tray": { "icon-size": 16, "spacing": 10 }

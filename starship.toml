@@ -1,4 +1,4 @@
-# SHADOW//NIRI — prompt   (~/.config/starship.toml)
+# shdntw//sakura — prompt   (~/.config/starship.toml)
 add_newline = false
 format = "[▌SHADOW](bold #E8491D) $directory$git_branch$git_status$cmd_duration$character"
 

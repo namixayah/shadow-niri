@@ -2,7 +2,7 @@
 Type=Application
 Name=始 Start
 GenericName=App drawer
-Comment=SHADOW//NIRI application drawer
+Comment=shdntw//sakura application drawer
 Exec=shadow-apps
 Icon=shadow-start
 Terminal=false

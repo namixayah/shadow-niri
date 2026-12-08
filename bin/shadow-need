@@ -43,11 +43,11 @@ for p in "${missing[@]}"; do pacman -Si "$p" >/dev/null 2>&1 && ok+=("$p") || ec
 (( ${#ok[@]} )) || exit 1
 
 echo "■ installing what's missing: ${ok[*]}"
-notify-send -a "SHADOW//NIRI" "Installing missing parts" "${ok[*]}" 2>/dev/null || true
+notify-send -a "shdntw//sakura" "Installing missing parts" "${ok[*]}" 2>/dev/null || true
 if [[ $EUID -eq 0 ]]; then pacman -S --needed --noconfirm "${ok[@]}"
 elif [[ -t 0 ]] && command -v sudo >/dev/null; then sudo pacman -S --needed --noconfirm "${ok[@]}"
 elif command -v pkexec >/dev/null; then pkexec pacman -S --needed --noconfirm "${ok[@]}"
 else sudo -n pacman -S --needed --noconfirm "${ok[@]}"; fi
 rc=$?
-(( rc == 0 )) || notify-send -u critical -a "SHADOW//NIRI" "Couldn't install: ${ok[*]}" "run in a terminal: shadow-need --core" 2>/dev/null
+(( rc == 0 )) || notify-send -u critical -a "shdntw//sakura" "Couldn't install: ${ok[*]}" "run in a terminal: shadow-need --core" 2>/dev/null
 exit $rc

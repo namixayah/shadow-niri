@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SHADOW//NIRI installer — Arch Linux.
+# shdntw//sakura installer — Arch Linux.
 #
 #   ./install.sh                  everything, as your normal user (asks sudo for the system part)
 #   ./install.sh --system [--yes] root part only: packages, tools in /usr/local/bin, services
@@ -55,7 +55,7 @@ PKGS=(
 
 # ------------------------------------------------------------------ system part (root)
 system_part() {
-  echo "■ SHADOW//NIRI // installing packages"
+  echo "■ shdntw//sakura // installing packages"
   local flags=(--needed); (( YES )) && flags+=(--noconfirm)
   if ! $SUDO pacman -S "${flags[@]}" "${PKGS[@]}"; then
     # one renamed / dropped package must not cost all the others: install what the repos still have
@@ -93,7 +93,7 @@ system_part() {
   done
   # Wi-Fi power saving (on by default for many Intel / Realtek drivers) drops the link when idle
   $SUDO install -Dm644 /dev/stdin /etc/NetworkManager/conf.d/shadow-wifi.conf <<'NMCONF'
-# SHADOW//NIRI: keep Wi-Fi awake — driver power saving makes the connection cut out
+# shdntw//sakura: keep Wi-Fi awake — driver power saving makes the connection cut out
 [connection]
 wifi.powersave = 2
 NMCONF
@@ -222,7 +222,7 @@ fi
 BOOT_YES=0
 if (( ! ${#BOOT[@]} && DO_SYSTEM && ! YES )) && [[ ! -d /usr/share/plymouth/themes/shadow-niri ]] && ! in_chroot \
    && { exec 3</dev/tty; } 2>/dev/null; then
-  read -rp "■ Also install the boot splash + GRUB theme (shows SHADOW//NIRI while booting)? [Y/n] " r <&3 || r=n
+  read -rp "■ Also install the boot splash + GRUB theme (shows shdntw//sakura while booting)? [Y/n] " r <&3 || r=n
   exec 3<&-
   if [[ ! $r =~ ^[Nn] ]]; then BOOT=(--grub --plymouth); BOOT_YES=1; fi
 fi

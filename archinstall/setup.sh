@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SHADOW//NIRI — archinstall hook. Runs as root inside the new system's chroot, at the end of
+# shdntw//sakura — archinstall hook. Runs as root inside the new system's chroot, at the end of
 # archinstall (its "custom commands"), after your user account exists.
 #
 #   bash setup.sh [--user NAME] [--boot | --boot=grub,plymouth,greetd] [--repo URL] [--branch B]
@@ -37,7 +37,7 @@ while (( $# )); do
   shift
 done
 
-log() { printf '\n■ SHADOW//NIRI // %s\n' "$*"; }
+log() { printf '\n■ shdntw//sakura // %s\n' "$*"; }
 [[ $EUID -eq 0 ]] || { echo "run as root (archinstall does this for custom commands)" >&2; exit 1; }
 
 if [[ -z $USERNAME ]]; then

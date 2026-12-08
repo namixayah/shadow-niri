@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# shadow-open — opens a Shadow tool in the UI you chose: the GTK windows, or shadow-tui in kitty.
+# Hotkeys and the bar call this, so SYSTEM → UI MODE (or Mod+Ctrl+T) switches all of them at once.
+#
+#   shadow-open apps | settings | fix | artcraft | wallpaper | network | update | system | home
+#   shadow-open --toggle          switch GUI ⇄ TUI (notifies)
+#   shadow-open --mode            print gui or tui
+set -uo pipefail
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+mode=$("$HERE/shadow-tui" ui 2>/dev/null || echo gui)
+
+case ${1:-home} in
+  --mode) echo "$mode"; exit 0 ;;
+  --toggle)
+    new=$("$HERE/shadow-tui" ui toggle)
+    if [[ $new == tui ]]; then
+      notify-send -a "shdntw//sakura" "UI MODE: TERMINAL" "hotkeys and the bar open shadow-tui — Mod+Ctrl+T switches back" 2>/dev/null
+    else
+      notify-send -a "shdntw//sakura" "UI MODE: DESKTOP" "hotkeys and the bar open the GTK windows" 2>/dev/null
+    fi
+    echo "$new"; exit 0 ;;
+  -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+tool=${1:-home}
+
+# GTK needs a display and the program; without either, the TUI is the fallback
+if [[ $mode == gui ]] && [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
+  case $tool in
+    apps|home)  exec "$HERE/shadow-apps" ;;
+    settings|system) exec "$HERE/shadow-settings" ;;
+    wallpaper)  exec "$HERE/shadow-settings" --page wallpaper ;;
+    artcraft)   exec "$HERE/shadow-settings" --page artcraft ;;
+    fix)        exec "$HERE/shadow-fix" ;;
+    network)    exec kitty --class shadow-net -e "$HERE/shadow-net" ;;
+    update)     exec kitty --class shadow-update -e "$HERE/shadow-update" ;;
+  esac
+fi
+[[ $tool == settings ]] && tool=system
+# already inside a terminal (ssh, the TUI session): run right here
+if [[ -t 0 && -t 1 ]] || [[ -z ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then exec "$HERE/shadow-tui" --page "$tool"; fi
+# one TUI window: a second press brings it to the page instead of stacking windows
+pkill -u "$UID" -f "kitty --class shadow-tui" 2>/dev/null
+exec kitty --class shadow-tui --title "shdntw//sakura" -e "$HERE/shadow-tui" --page "$tool"

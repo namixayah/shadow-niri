@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shadow-apps — 始 START, the SHADOW//NIRI app drawer (Mod+Space, ✦ in the top bar).
+"""shadow-apps — 始 START, the shdntw//sakura app drawer (Mod+Space, ✦ in the top bar).
 
     shadow-apps            open the drawer (run it again to close it)
     shadow-apps --window   open as a normal window even when gtk4-layer-shell is installed
@@ -130,6 +130,8 @@ SHADOW_TOOLS = [
      ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "pacman upgrade"),
     ("卓 WIDGETS", "shadow-widgets preferences-desktop",
      ["kitty", "--class", "shadow-widgets", "-e", "shadow-widgets"], "clock calendar"),
+    ("端 TERMINAL UI", "shadow-tui utilities-terminal", ["kitty", "--class", "shadow-tui", "-e", "shadow-tui"],
+     "tui terminal text console keyboard ui mode cli"),
     ("芸 ARTCRAFT", "applications-graphics krita", ["shadow-settings", "--page", "artcraft"],
      "art krita gimp inkscape blender paint draw install"),
     ("処理 TASKS", "utilities-system-monitor org.gnome.SystemMonitor",
@@ -214,7 +216,7 @@ def collect():
     items, seen_ids = [], set()
     for name, icon, cmd, kw in SHADOW_TOOLS:
         items.append(Entry("shadow:" + name, name, Gio.ThemedIcon.new_from_names(icon.split()), f"{name} {kw} shadow",
-                           {"shadow"}, lambda c=cmd: spawn(c), "SHADOW//NIRI"))
+                           {"shadow"}, lambda c=cmd: spawn(c), "shdntw//sakura"))
     # 芸 ArtCraft apps (shadow-artcraft): launched in their own memory-capped scope. When an ArtCraft app is
     # also a desktop app (Krita, GIMP…) that tile launches through ArtCraft instead, so there is one tile.
     art = {}
@@ -289,7 +291,7 @@ def launch_app(app):
 
 class Drawer(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="始 START — SHADOW//NIRI")
+        super().__init__(application=app, title="始 START — shdntw//sakura")
         self.add_css_class("drawer")
         self.items = collect()
         self.pins = load_pins()
@@ -325,7 +327,7 @@ class Drawer(Gtk.ApplicationWindow):
         titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         t = Gtk.Label(label="始 START", xalign=0)
         t.add_css_class("title")
-        s = Gtk.Label(label="SHADOW//NIRI — APPLICATIONS", xalign=0)
+        s = Gtk.Label(label="shdntw//sakura — APPLICATIONS", xalign=0)
         s.add_css_class("sub")
         titles.append(t)
         titles.append(s)
