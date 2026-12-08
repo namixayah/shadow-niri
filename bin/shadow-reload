@@ -61,7 +61,7 @@ fi
 pkill -u "$UID" -f 'bin/shadow-apps' 2>/dev/null
 
 if in_niri; then
-  # 4. bar + dock
+  # 4. the top bar
   stop waybar
   nspawn waybar; sleep 0.6
   pgrep -u "$UID" -x waybar >/dev/null && say "■ waybar restarted" || ERR+=("waybar didn't start (run: waybar)")

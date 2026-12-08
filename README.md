@@ -1,6 +1,6 @@
 # SHADOW//NIRI
 
-A monochrome, terminal-first Arch Linux environment on the **niri** scrollable-tiling Wayland compositor, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar: one top HUD plus a thin left dock, with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
+A monochrome, terminal-first Arch Linux environment on the **niri** scrollable-tiling Wayland compositor, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar and no dock: one top HUD with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
 
 ## One-line install
 
@@ -18,7 +18,7 @@ If **Mod+Comma opens the niri config in nano**, or `shadow-settings` / `shadow-a
 curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 ```
 
-It's the same one-liner as a fresh install: run on an existing clone, it switches it to the latest `main`. It worked when the key list at the end shows **Mod+Comma 設定 settings**. Mod+Space (app drawer) and Mod+Comma (settings) work right away; log out and back in once so the dock shows ✦ and 設.
+It's the same one-liner as a fresh install: run on an existing clone, it switches it to the latest `main`. It worked when the key list at the end shows **Mod+Comma 設定 settings**. Mod+Space (app drawer) and Mod+Comma (settings) work right away; log out and back in once so the top bar shows ✦ and 設.
 
 That installs git, clones the repo to `~/shadow-niri` and runs `./install.sh`: packages, tools, configs, wallpapers, the rendered niri config and the services. Then log out and start niri (`niri-session` from a TTY). Options go after `bash -s --`:
 
@@ -48,10 +48,10 @@ Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels.
 | Path | Component |
 |------|-----------|
 | `niri/config.kdl` | compositor (a template: 設定 SETTINGS renders it to `~/.config/niri/config.kdl` with your values): 1px signal focus ring, square corners, fast springs, Shadow key map, bilingual hotkey overlay (訓練 FIELD TRAINING-lite), Shadow's session fixes (Qt `wayland;xcb`, Java non-reparenting, Electron/Firefox/SDL Wayland), polkit agent, post-update triage |
-| `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). Left dock (56 px): ✦ start, running apps (signal edge = focused, dim edge = running), tray at the foot. Nothing is shown in two places and nothing sits under the windows |
+| `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). ✦ drawer at the far left, tray and 設 settings at the far right. No dock: windows use the full width, and Mod+Space / Mod+Tab / Mod+O reach any app. Nothing is shown in two places |
 | `swaync/` | notifications + 速 QUICK SETTINGS (`Mod+A`): Wi-Fi, Bluetooth, airplane, mute, brightness, volume, network / update / power / lock |
-| `bin/shadow-apps` | 始 START app drawer (`Mod+Space`, ✦ in the dock): full-screen overlay with icons, search over names / keywords / commands, category tabs (影 SHADOW, 符号 DEV, 網 INTERNET, 映 MEDIA, …), pinned apps (right-click or `Ctrl+P`), arrow keys + ↵, Esc or a second `Mod+Space` closes it. Layer-shell overlay via gtk4-layer-shell, a floating window without it |
-| `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the dock): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 鍵 hotkeys: record, add, move, switch off · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
+| `bin/shadow-apps` | 始 START app drawer (`Mod+Space`, ✦ in the top bar): full-screen overlay with icons, search over names / keywords / commands, category tabs (影 SHADOW, 符号 DEV, 網 INTERNET, 映 MEDIA, …), pinned apps (right-click or `Ctrl+P`), arrow keys + ↵, Esc or a second `Mod+Space` closes it. Layer-shell overlay via gtk4-layer-shell, a floating window without it |
+| `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the top bar): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 鍵 hotkeys: record, add, move, switch off · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
 | `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
 | `fuzzel/fuzzel.ini` | 起動 LAUNCH quick launcher (`Mod+D`) with Papirus icons |
@@ -85,7 +85,7 @@ First make sure you have the new version: if Mod+Comma opens nano, run the updat
 ~/shadow-niri/bin/shadow-doctor --fix    # repair it: packages, /usr/local/bin links, niri + waybar config
 ```
 
-The usual cause is a `git pull` without re-running `./install.sh`: the new tools aren't linked into `/usr/local/bin` and the GTK4 packages aren't installed, so the dock and hotkeys call commands that don't exist. When an app does crash, it now shows a notification and logs to `~/.local/state/shadow-niri/`.
+The usual cause is a `git pull` without re-running `./install.sh`: the new tools aren't linked into `/usr/local/bin` and the GTK4 packages aren't installed, so the bar and hotkeys call commands that don't exist. When an app does crash, it now shows a notification and logs to `~/.local/state/shadow-niri/`.
 
 ### No app opens at all (from the drawer, a terminal, anywhere)
 
@@ -114,7 +114,17 @@ headless. The niri config now imports the session environment at every login eit
   leaves a black screen, and the old choice is kept); 設定 SETTINGS follows changes made with
   Mod+Shift+W or new files in the wallpaper folders while it is open.
 - **Icons:** one theme everywhere (Papirus-Dark) and one style for the Shadow tools' own icons in the
-  drawer, dock, launcher and settings. Fix center → *Icons look mixed* re-applies it.
+  drawer, launcher and settings. Fix center → *Icons look mixed* re-applies it.
+
+### Wallpaper not showing / Wi-Fi cutting out
+
+- **Wallpaper:** an old niri rule put swaybg into the overview *backdrop*, and every workspace paints
+  its solid background over the backdrop, so the wallpaper ran but was never visible. The rule is gone;
+  update and press Mod+Ctrl+Shift+R.
+- **Wi-Fi:** nothing in SHADOW//NIRI touches Wi-Fi on its own (the bar only reads the status). Drops come
+  from a second network manager (iwd / dhcpcd / systemd-networkd, often left on by archinstall) fighting
+  NetworkManager, or from the driver's Wi-Fi power saving. The installer now turns both off; on an
+  installed system: 修理 FIX CENTER → *Wi-Fi keeps cutting out* (or `shadow-fix apply wifi`).
 
 ### Changed something and the desktop didn't refresh
 

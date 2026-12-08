@@ -226,11 +226,9 @@ layer-rule {
     match namespace="^swaync-notification-window$"
     block-out-from "screencast"
 }
-// the wallpaper stays visible behind the overview (Mod+O) instead of a flat backdrop
-layer-rule {
-    match namespace="^wallpaper$"
-    place-within-backdrop true
-}
+// NOTE: no `place-within-backdrop` for the wallpaper. It moves swaybg into the overview backdrop,
+// and in the normal view every workspace paints its solid background-color over it: the wallpaper
+// was running but never visible.
 
 binds {
     // 訓練 FIELD TRAINING: niri's hotkey overlay lists every bilingual title below

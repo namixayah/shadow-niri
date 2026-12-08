@@ -79,6 +79,23 @@ system_part() {
   else
     $SUDO systemctl enable "${now[@]}" power-profiles-daemon
   fi
+  # Exactly one network manager. archinstall often leaves iwd / dhcpcd / systemd-networkd enabled; with
+  # NetworkManager next to them they fight over the Wi-Fi card and the connection keeps dropping.
+  local other
+  for other in iwd dhcpcd systemd-networkd wpa_supplicant@wlan0 netctl; do
+    # iwd is NetworkManager's own Wi-Fi backend when configured so: keep it then
+    [[ $other == iwd ]] && grep -rqs '^wifi.backend *= *iwd' /etc/NetworkManager/ && continue
+    if systemctl is-enabled --quiet "$other" 2>/dev/null || systemctl is-active --quiet "$other" 2>/dev/null; then
+      echo "  disabling $other (conflicts with NetworkManager → Wi-Fi drops)"
+      $SUDO systemctl disable "${now[@]}" "$other" 2>/dev/null || true
+    fi
+  done
+  # Wi-Fi power saving (on by default for many Intel / Realtek drivers) drops the link when idle
+  $SUDO install -Dm644 /dev/stdin /etc/NetworkManager/conf.d/shadow-wifi.conf <<'NMCONF'
+# SHADOW//NIRI: keep Wi-Fi awake — driver power saving makes the connection cut out
+[connection]
+wifi.powersave = 2
+NMCONF
   $SUDO systemctl enable "${now[@]}" NetworkManager
   $SUDO systemctl enable "${now[@]}" bluetooth 2>/dev/null || true
   # keyring for every user session: Discord, VS Code, Chromium keep their logins

@@ -1,5 +1,6 @@
 // SHADOW//NIRI — waybar   (~/.config/waybar/config.jsonc)
-// No taskbar. The top HUD holds every readout (each shown once); a thin left rail is the dock.
+// No taskbar, no dock: one top HUD holds every readout (each shown once), the drawer, settings and the tray.
+// Windows are reached with Mod+Space (drawer), Mod+Tab and the overview (Mod+O).
 [
   {
     "name": "hud",
@@ -7,9 +8,9 @@
     "position": "top",
     "height": 40,
     "spacing": 0,
-    "modules-left": ["custom/brand", "niri/workspaces", "niri/window"],
+    "modules-left": ["custom/start", "custom/brand", "niri/workspaces", "niri/window"],
     "modules-center": ["clock#hud", "custom/date"],
-    "modules-right": ["battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update"],
+    "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update", "custom/settings"],
 
     "custom/brand": { "format": "SHADOW//NIRI", "tooltip-format": "始 START — Mod+Space · right-click: 設定 SETTINGS",
                       "on-click": "shadow-apps", "on-click-right": "shadow-settings" },
@@ -90,20 +91,7 @@
       "return-type": "json",
       "interval": 10,
       "on-click": "kitty --class shadow-net -e shadow-net"
-    }
-  },
-
-  // The dock: a thin rail on the left replaces the taskbar. Start on top, running apps
-  // below it, tray at the foot. Clock, Wi-Fi, battery and volume live only in the HUD above,
-  // so nothing is shown twice and no bar sits under the windows.
-  {
-    "name": "dock",
-    "layer": "top",
-    "position": "left",
-    "width": 64,
-    "spacing": 6,
-    "modules-left": ["custom/start", "wlr/taskbar"],
-    "modules-right": ["tray", "custom/settings"],
+    },
 
     "custom/start": {
       "format": "✦",
@@ -117,18 +105,6 @@
       "on-click": "shadow-settings",
       "on-click-right": "shadow-wallpaper next"
     },
-    "wlr/taskbar": {
-      "format": "{icon}",
-      "icon-size": 28,
-      "tooltip-format": "{title}",
-      "on-click": "activate",
-      "on-click-middle": "close",
-      "ignore-list": ["shadow-widgets", "shadow.niri.Apps"],
-      "app_ids-mapping": { "shadow-net": "shadow-network", "shadow-fix": "shadow-fix",
-                           "shadow-update": "shadow-update", "shadow-tasks": "utilities-system-monitor",
-                           "yazi": "system-file-manager",
-                           "shadow.niri.Settings": "shadow-settings", "shadow.niri.Fix": "shadow-fix" }
-    },
-    "tray": { "icon-size": 22, "spacing": 12 }
+    "tray": { "icon-size": 16, "spacing": 10 }
   }
 ]

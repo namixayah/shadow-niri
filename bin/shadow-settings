@@ -1106,7 +1106,7 @@ class Settings(Gtk.ApplicationWindow):
             card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
                  setrow("DESKTOP", button("RELOAD EVERYTHING", self.reload_desktop),
                         "niri config, bar, notifications, wallpaper, idle — Mod+Ctrl+Shift+R"),
-                 setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the HUD and dock"),
+                 setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the top bar"),
                  setrow("NOTIFICATIONS", button("RELOAD SWAYNC", lambda: spawn(["swaync-client", "-R", "-rs"])),
                         "re-read swaync config + style")),
             spacing=4)

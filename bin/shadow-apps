@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shadow-apps — 始 START, the SHADOW//NIRI app drawer (Mod+Space, ✦ in the dock).
+"""shadow-apps — 始 START, the SHADOW//NIRI app drawer (Mod+Space, ✦ in the top bar).
 
     shadow-apps            open the drawer (run it again to close it)
     shadow-apps --window   open as a normal window even when gtk4-layer-shell is installed

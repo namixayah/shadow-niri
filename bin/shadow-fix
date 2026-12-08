@@ -49,6 +49,7 @@ issue core     SYSTEM "Desktop parts missing (bar, drawer, wallpaper, lock, icon
 issue icons    APPS   "Icons look mixed / missing in the drawer, dock and settings → one theme" "fix_icons check" "fix_icons apply" n
 issue walls    APPS   "Black screen instead of a wallpaper → render the bundled ones, restart swaybg" "fix_walls check" "fix_walls apply" n
 issue splash   SYSTEM "No boot splash / text scrolls at boot → Plymouth theme + quiet splash + early KMS" "fix_splash check" "fix_splash apply" y
+issue wifi     SYSTEM "Wi-Fi keeps cutting out: two network managers / Wi-Fi power saving" "fix_wifi check" "fix_wifi apply" y
 issue preload  SYSTEM "Apps never open: GTK4 / layer-shell preloaded into everything (LD_PRELOAD)" "fix_preload check" "fix_preload apply" n
 issue session  SYSTEM "Apps from the drawer / D-Bus never open: session env not imported (plain \`niri\` start)" "fix_session check" "fix_session apply" n
 issue polkit   SYSTEM "No polkit agent — password prompts fail"              "! pkg polkit-gnome"   "pac polkit-gnome" y
@@ -162,6 +163,27 @@ fix_splash() {
     return 1
   fi
   rootrun "$REPO/boot/install-boot.sh" --plymouth --yes
+}
+
+fix_wifi() {
+  local o others=()
+  for o in iwd dhcpcd systemd-networkd netctl; do
+    [[ $o == iwd ]] && grep -rqs '^wifi.backend *= *iwd' /etc/NetworkManager/ && continue   # NM's own backend
+    systemctl is-active --quiet "$o" 2>/dev/null && others+=("$o")
+  done
+  if [[ $1 == check ]]; then
+    systemctl is-active --quiet NetworkManager 2>/dev/null || return 1   # not an NM system: leave it
+    (( ${#others[@]} )) && return 0
+    [[ -f /etc/NetworkManager/conf.d/shadow-wifi.conf ]] || return 0
+    return 1
+  fi
+  rootrun sh -c '
+    for o in "$@"; do systemctl disable --now "$o"; echo "  disabled $o (fought NetworkManager for the Wi-Fi card)"; done
+    mkdir -p /etc/NetworkManager/conf.d
+    printf "# SHADOW//NIRI: keep Wi-Fi awake — driver power saving makes the connection cut out\n[connection]\nwifi.powersave = 2\n" \
+      > /etc/NetworkManager/conf.d/shadow-wifi.conf
+    systemctl restart NetworkManager' sh "${others[@]}"
+  echo "  Wi-Fi power saving off; NetworkManager restarted (reconnects in a few seconds)"
 }
 
 fix_preload() {
