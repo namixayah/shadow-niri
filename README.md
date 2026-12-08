@@ -104,6 +104,14 @@ shadow-fix apply preload session
 never learn `WAYLAND_DISPLAY`, so D-Bus-started apps (Nautilus, Text Editor, portals, file pickers) die
 headless. The niri config now imports the session environment at every login either way.
 
+### Changed something and the desktop didn't refresh
+
+niri re-reads `config.kdl` by itself, but a reload never re-runs `spawn-at-startup` and leaves running
+programs alone, so the bar, notifications, wallpaper and idle times kept their old state. Press
+**Mod+Ctrl+Shift+R**, use 設定 SETTINGS → APPEARANCE → **RELOAD EVERYTHING**, or run `shadow-reload`. It
+re-renders and loads the config right away, waits for the old waybar to exit before starting the new one,
+and starts everything through niri so it gets the clean session environment, like at login.
+
 ### Firefox, Discord and other apps
 
 `install.sh` already sets up what these apps need on niri: GTK file chooser for the portal (otherwise "upload file" / "save as" dialogs never open), Wayland + PipeWire screen-share flags for Electron apps and for Discord / Slack / Spotify launchers (a copy in `~/.local/share/applications`, delete it to undo), the keyring so logins stick, emoji + Latin fonts, and a default browser so links open. Qt apps (OBS, VLC, KeePassXC) run natively on Wayland with the dark GTK look (`qt5-wayland` / `qt6-wayland`, `QT_QPA_PLATFORMTHEME=gtk3`), GTK3 apps use `adw-gtk3-dark`, and one Adwaita cursor (size in 設定 SETTINGS → APPEARANCE) reaches every app, X11 ones like Steam and Wine included. `SDL_VIDEODRIVER` is deliberately not forced, because forcing it stops Steam and older games from starting. niri rules float picture-in-picture, file dialogs (by their exact titles), password prompts, small tools and Steam pop-ups; a window you're screen-sharing is never dimmed and gets an orange frame; the top-left hot corner is off so the bar's brand doesn't open the overview (switch it back on in APPEARANCE). If something still misbehaves, open 修理 FIX CENTER (`Mod+Shift+H`) and press FIX; after a big update, 更新 AFTER AN UPDATE → CLEAR CACHES fixes blank Electron / Firefox windows.
@@ -164,6 +172,7 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+1-9` · `Mod+Ctrl+←/→` | workspace 壱–玖 · previous / next |
 | `Mod+Shift+B` | hide / show the bars |
 | `Mod+Alt+L` | 施錠 lock |
+| `Mod+Ctrl+Shift+R` | 再読込 reload the desktop (config, bar, notifications, wallpaper, idle) |
 | `Mod+F1` | every key, with its bilingual title |
 
 ### Your own hotkeys

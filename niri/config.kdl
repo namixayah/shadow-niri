@@ -335,6 +335,7 @@ binds {
     // Session
     Mod+Shift+Escape { toggle-keyboard-shortcuts-inhibit; }
     Mod+Shift+B hotkey-overlay-title="HIDE / SHOW BARS" { spawn "pkill" "-SIGUSR1" "waybar"; }
+    Mod+Ctrl+Shift+R hotkey-overlay-title="再読込 RELOAD DESKTOP" { spawn "shadow-reload"; }
     Mod+Shift+E hotkey-overlay-title="退出 LOG OUT" { quit; }
     Mod+Shift+P { power-off-monitors; }
 }

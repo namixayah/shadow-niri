@@ -158,8 +158,7 @@ done
 mkdir -p "$HOME/.local/share/applications"
 for d in "$REPO"/applications/*.desktop; do ln -sfn "$d" "$HOME/.local/share/applications/$(basename "$d")"; done
 if [[ -n ${NIRI_SOCKET:-} ]]; then
-  pkill -x waybar 2>/dev/null; (setsid -f waybar >/dev/null 2>&1 &)
-  echo "  waybar restarted"
+  "$REPO/bin/shadow-reload" --no-render --quiet | sed 's/^/  /' 
 fi
 : > "$STATE/shadow-apps.log" 2>/dev/null; : > "$STATE/shadow-settings.log" 2>/dev/null
 printf '\n%s■ repaired.%s Try Mod+Space and Mod+Comma. Still broken? run shadow-doctor again and send me the output.\n' "$S" "$Z"

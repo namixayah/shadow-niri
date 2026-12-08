@@ -424,6 +424,12 @@ def apply_niri(s=None):
     if os.path.islink(NIRI_OUT):
         os.unlink(NIRI_OUT)
     os.replace(tmp, NIRI_OUT)
+    # don't wait for niri's file watcher (it can miss a replaced file / an old symlink): load it now
+    if os.environ.get("NIRI_SOCKET") and shutil.which("niri"):
+        try:
+            subprocess.run(["niri", "msg", "action", "load-config-file"], capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
     return True, "niri config updated"
 
 
@@ -1060,6 +1066,8 @@ class Settings(Gtk.ApplicationWindow):
                         "mouse into the top-left corner opens the overview")),
             section("APPS"),
             card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
+                 setrow("DESKTOP", button("RELOAD EVERYTHING", self.reload_desktop),
+                        "niri config, bar, notifications, wallpaper, idle — Mod+Ctrl+Shift+R"),
                  setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the HUD and dock"),
                  setrow("NOTIFICATIONS", button("RELOAD SWAYNC", lambda: spawn(["swaync-client", "-R", "-rs"])),
                         "re-read swaync config + style")),
@@ -1105,9 +1113,13 @@ class Settings(Gtk.ApplicationWindow):
            lambda r: self.notify("■ colour scheme set" if r[0] else "▲ " + r[1], bad=not r[0]))
 
     def reload_waybar(self):
-        sh("pkill -x waybar")
-        GLib.timeout_add(400, lambda: (spawn(["waybar"]), False)[1])
-        self.notify("■ waybar restarted")
+        self.reload_desktop()
+
+    def reload_desktop(self):
+        tool = os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-reload")
+        bg(lambda: run_ok([tool], timeout=40),
+           lambda r: self.notify("■ desktop reloaded" if r[0] else "▲ " + r[1].splitlines()[-1:][0] if r[1] else "▲ reload failed",
+                                 bad=not r[0]))
 
     # ================================================================ 表示 DISPLAY
     def page_display(self):

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# shadow-reload — 再読込 RELOAD: refresh the whole desktop without logging out (Mod+Ctrl+Shift+R).
+#
+#   shadow-reload            re-render + reload the niri config, restart bar / notifications / wallpaper / idle
+#   shadow-reload --no-render  keep ~/.config/niri/config.kdl as it is, only reload it and the UI
+#   shadow-reload --quiet    no notification at the end
+#
+# Why it exists: niri re-reads config.kdl by itself, but a reload does NOT re-run spawn-at-startup and
+# does not touch programs that are already running. Waybar, swaync, swaybg and swayidle keep their old
+# config and style. Restarted from a terminal, they would also inherit that terminal's environment (an
+# old LD_PRELOAD, a missing XDG_CURRENT_DESKTOP...). Here everything is started through niri itself,
+# so it gets the session's clean environment, exactly like at login.
+set -uo pipefail
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+RENDER=1; QUIET=0
+for a in "$@"; do case $a in
+  --no-render) RENDER=0 ;; --quiet) QUIET=1 ;;
+  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac; done
+
+ERR=()
+say() { printf '  %s\n' "$*"; }
+in_niri() { [[ -n ${NIRI_SOCKET:-} ]] && niri msg version >/dev/null 2>&1; }
+# start through niri (clean session environment); setsid outside a session
+nspawn() {
+  if in_niri; then niri msg action spawn -- "$@" >/dev/null 2>&1 && return; fi
+  env -u LD_PRELOAD setsid -f "$@" >/dev/null 2>&1
+}
+# stop every instance and wait until it is really gone, so the new one doesn't race the old one
+stop() {
+  local n=$1 i
+  pkill -u "$UID" -x "$n" 2>/dev/null || return 0
+  for i in $(seq 30); do pgrep -u "$UID" -x "$n" >/dev/null || return 0; sleep 0.1; done
+  pkill -9 -u "$UID" -x "$n" 2>/dev/null; sleep 0.2
+}
+
+echo "再読込 SHADOW-RELOAD"
+
+# 1. niri config: render, validate, then make niri load it now (not "whenever the watcher notices")
+if (( RENDER )); then
+  if out=$("$HERE/shadow-settings" --apply 2>&1); then say "$out"
+  else say "$out"; ERR+=("niri config rejected — kept the old one"); fi
+fi
+if in_niri; then
+  if niri msg action load-config-file >/dev/null 2>&1; then say "■ niri config loaded"
+  else
+    # older niri has no load-config-file: touching the file wakes its watcher
+    touch "${XDG_CONFIG_HOME:-$HOME/.config}/niri/config.kdl"; say "■ niri config touched (niri reloads on change)"
+  fi
+  # 2. the session environment for D-Bus / systemd started apps, and no stray preload
+  v=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY)
+  systemctl --user import-environment "${v[@]}" 2>/dev/null
+  dbus-update-activation-environment --systemd "${v[@]}" 2>/dev/null
+  systemctl --user unset-environment LD_PRELOAD 2>/dev/null
+else
+  say "▲ not inside niri — config written, the UI restarts at the next login"
+fi
+
+# 3. the drawer / settings / fix windows would show stale state: close the drawer, the rest stay
+pkill -u "$UID" -f 'bin/shadow-apps' 2>/dev/null
+
+if in_niri; then
+  # 4. bar + dock
+  stop waybar
+  nspawn waybar; sleep 0.6
+  pgrep -u "$UID" -x waybar >/dev/null && say "■ waybar restarted" || ERR+=("waybar didn't start (run: waybar)")
+  # 5. notifications: reload in place if alive, else start
+  if pgrep -u "$UID" -x swaync >/dev/null && swaync-client -R -rs >/dev/null 2>&1; then say "■ swaync reloaded"
+  else stop swaync; nspawn swaync; say "■ swaync started"; fi
+  # 6. wallpaper (swaybg is swapped without a black frame) and idle / lock times
+  nspawn "$HERE/shadow-wallpaper" restore && say "■ wallpaper restored"
+  nspawn "$HERE/shadow-idle" && say "■ idle + lock times applied"
+  # 7. polkit agent: password prompts fail silently without it
+  P=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+  [[ -x $P ]] && ! pgrep -u "$UID" -f "$P" >/dev/null && nspawn "$P" && say "■ polkit agent started"
+fi
+
+if (( ${#ERR[@]} )); then
+  for e in "${ERR[@]}"; do say "▲ $e"; done
+  (( QUIET )) || notify-send -a "再読込 RELOAD" -u critical "Reload finished with problems" "${ERR[*]}" 2>/dev/null
+  exit 1
+fi
+(( QUIET )) || notify-send -a "再読込 RELOAD" "Desktop reloaded" "config · bar · notifications · wallpaper · idle" 2>/dev/null
+echo "■ done"

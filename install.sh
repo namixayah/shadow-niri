@@ -165,9 +165,7 @@ user_part() {
   # live session: pick up the new bars / notifications / idle times without logging out
   if [[ -n ${NIRI_SOCKET:-} ]]; then
     echo "■ reloading the running session"
-    pkill -x waybar 2>/dev/null; (setsid -f waybar >/dev/null 2>&1 &)
-    swaync-client -R -rs >/dev/null 2>&1 || true
-    (setsid -f "$HERE/bin/shadow-idle" >/dev/null 2>&1 &)
+    "$HERE/bin/shadow-reload" --no-render --quiet | sed 's/^/  /' || true
   fi
 }
 
