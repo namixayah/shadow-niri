@@ -39,6 +39,8 @@ PKGS=(
   waybar fuzzel swaync hyprlock swayidle swaybg libnotify
   # 始 app drawer + 設定 settings (GTK4 / Python), icons for the drawer, dock and launcher
   python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme
+  # apps' windows on niri: Qt native on Wayland, dark GTK3 theme, one cursor theme, clipboard tools
+  qt5-wayland qt6-wayland adw-gtk-theme adwaita-icon-theme wl-clipboard
   # terminal + TUI apps
   kitty zsh starship btop yazi fastfetch
   # network (UC-Secure / eduroam), audio, power, brightness, Bluetooth
@@ -54,7 +56,16 @@ PKGS=(
 system_part() {
   echo "■ SHADOW//NIRI // installing packages"
   local flags=(--needed); (( YES )) && flags+=(--noconfirm)
-  $SUDO pacman -S "${flags[@]}" "${PKGS[@]}"
+  if ! $SUDO pacman -S "${flags[@]}" "${PKGS[@]}"; then
+    # one renamed / dropped package must not cost all the others: install what the repos still have
+    echo "  ▲ pacman refused the full list — retrying with only the packages the repos know"
+    local ok=() p
+    for p in "${PKGS[@]}"; do
+      if pacman -Si "$p" >/dev/null 2>&1 || pacman -Qi "$p" >/dev/null 2>&1; then ok+=("$p")
+      else echo "  ▲ not in the repos, skipped: $p"; fi
+    done
+    $SUDO pacman -S "${flags[@]}" "${ok[@]}"
+  fi
 
   echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
@@ -122,17 +133,30 @@ user_part() {
   echo "■ app fixes (file pickers, Electron / Discord Wayland flags, default browser)"
   "$HERE/bin/shadow-fix" apply picker electron bundled browser </dev/null | sed 's/^/  /' || true
 
-  echo "■ dark GTK + Papirus icons"
+  echo "■ dark GTK3 + GTK4 + Qt, Papirus icons, Adwaita cursor"
+  local cur; cur=$("$HERE/bin/shadow-settings" --get appearance.cursor_size 2>/dev/null); cur=${cur:-24}
   if command -v gsettings >/dev/null; then
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark 2>/dev/null || true
     gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface cursor-theme Adwaita 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface cursor-size "$cur" 2>/dev/null || true
   fi
-  for v in 3.0 4.0; do       # fallback when there is no session bus yet (archinstall chroot)
+  # settings.ini: read when there is no session bus yet (archinstall chroot) and by apps that skip the
+  # portal. Only keys that are missing are added — your own choices stay.
+  for v in 3.0 4.0; do
     f="$CFG/gtk-$v/settings.ini"
-    [[ -e $f ]] && continue
     mkdir -p "$(dirname "$f")"
-    printf '[Settings]\ngtk-application-prefer-dark-theme=1\ngtk-icon-theme-name=Papirus-Dark\n' > "$f"
+    [[ -s $f ]] || echo '[Settings]' > "$f"
+    grep -q '^\[Settings\]' "$f" || sed -i '1i [Settings]' "$f"
+    for kv in gtk-application-prefer-dark-theme=1 gtk-icon-theme-name=Papirus-Dark gtk-cursor-theme-name=Adwaita \
+              "gtk-cursor-theme-size=$cur" $([[ $v == 3.0 ]] && echo gtk-theme-name=adw-gtk3-dark); do
+      grep -q "^${kv%%=*}=" "$f" || sed -i "/^\[Settings\]/a $kv" "$f"
+    done
   done
+  # X11 apps that read the cursor from the default theme instead of XCURSOR_THEME
+  mkdir -p "$HOME/.icons/default"
+  [[ -e $HOME/.icons/default/index.theme ]] || printf '[Icon Theme]\nInherits=Adwaita\n' > "$HOME/.icons/default/index.theme"
 
   grep -q 'starship init zsh' "$HOME/.zshrc" 2>/dev/null || echo 'eval "$(starship init zsh)"' >> "$HOME/.zshrc"
   mkdir -p "$HOME/Pictures/Screenshots"

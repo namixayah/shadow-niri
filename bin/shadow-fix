@@ -49,6 +49,10 @@ issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-s
 issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
 issue pipewire SYSTEM "No sound / no screen share — PipeWire isn't running"  "! systemctl --user is-active -q pipewire 2>/dev/null" "fix_pipewire" n
 issue dark     SYSTEM "Light GTK apps → dark colour scheme"                  "[[ \$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) != \"'prefer-dark'\" ]]" "gsettings set org.gnome.desktop.interface color-scheme prefer-dark" n
+issue qtwl     APPS   "Qt apps (OBS, VLC, KeePassXC) blurry through X11 → qt-wayland" "(pkg qt6-base && ! pkg qt6-wayland) || (pkg qt5-base && ! pkg qt5-wayland)" "fix_qtwl" y
+issue gtk3     APPS   "GTK3 windows light / mismatched (pavucontrol, dialogs) → adw-gtk3-dark" "! pkg adw-gtk-theme || [[ \$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null) != \"'adw-gtk3-dark'\" ]]" "fix_gtk3" y
+issue cursor   APPS   "Tiny, huge or missing cursor in Steam / Wine / X11 apps" "fix_cursor check" "fix_cursor apply" y
+issue sdl      APPS   "Games won't start: SDL_VIDEODRIVER forced in your environment" "fix_sdl check" "fix_sdl apply" n
 issue fonts    APPS   "Boxes instead of emoji / symbols in Discord, Firefox"  "! pkg noto-fonts-emoji || ! pkg noto-fonts" "pac noto-fonts noto-fonts-emoji" y
 issue picker   APPS   "File picker never opens (Firefox / Discord uploads) → GTK picker" "fix_picker check" "fix_picker apply" n
 issue browser  APPS   "Links from Discord / the terminal do nothing — no default browser" "fix_browser check" "fix_browser apply" n
@@ -60,6 +64,42 @@ issue vscode   APPS   "VS Code: OS keyring couldn't be identified"           "fi
 issue chromium APPS   "Chromium-family browsers: Wayland + keyring flags"    "fix_chromium check" "fix_chromium apply" n
 issue vaapi    APPS   "Firefox / Chromium video decode on Intel graphics"    "lspci 2>/dev/null | grep -qi 'VGA.*Intel' && ! pkg intel-media-driver" "pac intel-media-driver" y
 issue keyring  SYSTEM "Keyring not unlocked at login (PAM)"                  "fix_keyring check" "fix_keyring apply" y
+
+fix_qtwl() {
+  local p=()
+  pkg qt6-base && ! pkg qt6-wayland && p+=(qt6-wayland)
+  pkg qt5-base && ! pkg qt5-wayland && p+=(qt5-wayland)
+  (( ${#p[@]} )) && pac "${p[@]}"
+  echo "  restart the Qt apps that are open"
+}
+fix_gtk3() {
+  pkg adw-gtk-theme || pac adw-gtk-theme || return 1
+  gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
+  gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+}
+fix_cursor() {
+  local idx=$HOME/.icons/default/index.theme
+  if [[ $1 == check ]]; then
+    [[ ! -d /usr/share/icons/Adwaita/cursors ]] || [[ ! -f $idx ]] \
+      || [[ $(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null) != "'Adwaita'" ]]; return
+  fi
+  [[ -d /usr/share/icons/Adwaita/cursors ]] || pac adwaita-icon-theme || return 1
+  mkdir -p "$(dirname "$idx")"; bak "$idx"; printf '[Icon Theme]\nInherits=Adwaita\n' > "$idx"
+  gsettings set org.gnome.desktop.interface cursor-theme Adwaita 2>/dev/null || true
+  echo "  apps pick the cursor up when they restart"
+}
+fix_sdl() {
+  # an SDL_VIDEODRIVER exported by a shell profile or environment.d overrides the session's choice
+  local f files=("$HOME/.profile" "$HOME/.bash_profile" "$HOME/.zprofile" "$HOME/.zshenv" "$HOME/.pam_environment")
+  for f in "$CFG"/environment.d/*.conf; do [[ -f $f ]] && files+=("$f"); done
+  if [[ $1 == check ]]; then grep -qsE '^[^#]*SDL_VIDEODRIVER' "${files[@]}"; return; fi
+  for f in "${files[@]}"; do
+    grep -qsE '^[^#]*SDL_VIDEODRIVER' "$f" || continue
+    bak "$f"; sed -i -E 's/^([^#]*SDL_VIDEODRIVER.*)$/# \1   # disabled by shadow-fix: breaks Steam \/ older games/' "$f"
+    echo "  disabled SDL_VIDEODRIVER in $f"
+  done
+  systemctl --user unset-environment SDL_VIDEODRIVER 2>/dev/null || true
+}
 
 fix_pipewire() { systemctl --user enable --now pipewire pipewire-pulse wireplumber; }
 

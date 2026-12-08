@@ -53,7 +53,8 @@ DEFAULTS = {
     "keyboard": {"layout": "us", "variant": "", "options": "", "repeat_delay": 250, "repeat_rate": 40},
     "touchpad": {"tap": True, "natural_scroll": True},
     "focus_follows_mouse": True,
-    "appearance": {"accent": "#5CFFE0", "gaps": 18, "ring_width": 1, "inactive_opacity": 0.82},
+    "appearance": {"accent": "#5CFFE0", "gaps": 18, "ring_width": 1, "inactive_opacity": 0.82,
+                   "cursor_size": 24, "hot_corner": False},
     "idle": {"lock": 600, "screen_off": 900, "suspend": 0},
     "outputs": {},
     # hotkeys: custom = your binds, disabled = built-in keys turned off, remap = built-in key → new key
@@ -344,6 +345,7 @@ def render_niri(s):
         "ring_width": lambda: f"width {_num(ap.get('ring_width'), 0, 8)}",
         "accent": lambda: f"active-color {kdl_str(_color(ap.get('accent')))}",
         "inactive_opacity": lambda: f"opacity {_num(ap.get('inactive_opacity'), 0.3, 1.0, float):.2f}",
+        "cursor_size": lambda: f"xcursor-size {_num(ap.get('cursor_size'), 16, 96)}",
     }
     old_niri = niri_before(25, 8)        # no built-in xwayland-satellite yet
     out, binds_buf = [], None
@@ -361,6 +363,14 @@ def render_niri(s):
                 binds_buf.append(line)
             continue
         m = re.match(r"^(\s*)(.*?)\s*// @(\w+)\s*$", line)
+        if m and m.group(3) == "hot_corners":
+            if ap.get("hot_corner"):
+                out.append("// hot corner on (設定 SETTINGS → APPEARANCE)")
+            elif niri_before(25, 5):
+                out.append("// (this niri has no hot corner)")
+            else:
+                out.append("gestures {\n    hot-corners {\n        off\n    }\n}")
+            continue
         if m and m.group(3) == "xwayland":
             out.append('spawn-at-startup "xwayland-satellite"' if old_niri else "// (niri runs xwayland-satellite itself)")
             continue
@@ -1043,13 +1053,23 @@ class Settings(Gtk.ApplicationWindow):
             section("WINDOWS"),
             card(setrow("GAPS", spin(ap.get("gaps", 18), 0, 64, 2, lambda v: setap("gaps", v)), "space between windows (px)"),
                  setrow("RING WIDTH", spin(ap.get("ring_width", 1), 0, 8, 1, lambda v: setap("ring_width", v)), "0 hides it"),
-                 setrow("INACTIVE OPACITY", self.opacity_scale(ap), "unfocused windows fade to this")),
+                 setrow("INACTIVE OPACITY", self.opacity_scale(ap), "unfocused windows fade to this"),
+                 setrow("CURSOR SIZE", spin(ap.get("cursor_size", 24), 16, 96, 8, lambda v: self.set_cursor(int(v))),
+                        "every app, X11 ones too (24 · 32 · 48 for HiDPI)"),
+                 setrow("HOT CORNER", switch(ap.get("hot_corner", False), lambda v: setap("hot_corner", v, bool)),
+                        "mouse into the top-left corner opens the overview")),
             section("APPS"),
             card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
                  setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the HUD and dock"),
                  setrow("NOTIFICATIONS", button("RELOAD SWAYNC", lambda: spawn(["swaync-client", "-R", "-rs"])),
                         "re-read swaync config + style")),
             spacing=4)
+
+    def set_cursor(self, size):
+        self.s["appearance"]["cursor_size"] = size
+        self.save(niri=True)
+        # GTK apps read it from gsettings rather than XCURSOR_SIZE
+        spawn(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)])
 
     def opacity_scale(self, ap):
         sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.3, 1.0, 0.02)

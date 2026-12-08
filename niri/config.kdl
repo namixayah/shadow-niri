@@ -22,6 +22,18 @@ input {
     warp-mouse-to-focus
 }
 
+// One cursor everywhere: niri passes XCURSOR_THEME / XCURSOR_SIZE to every app, X11 ones included,
+// so Steam, Wine and games stop showing a tiny, huge or missing cursor
+cursor {
+    xcursor-theme "Adwaita"
+    xcursor-size 24 // @cursor_size
+    hide-when-typing
+}
+
+// The top-left hot corner opens the overview — right where the SHADOW//NIRI brand sits.
+// Off unless switched on in 設定 SETTINGS → APPEARANCE (needs niri 25.05+, left out on older ones).
+// @hot_corners
+
 // Monitors: set scale / mode / rotation in 設定 SETTINGS → DISPLAY (or `niri msg outputs`)
 // @outputs
 
@@ -77,10 +89,13 @@ screenshot-path "~/Pictures/Screenshots/shadow_%Y-%m-%d_%H-%M-%S.png"
 hotkey-overlay { skip-at-startup; }
 
 // Session fixes carried over from Shadow TUI Restricted (system/shadow-session):
-// Qt falls back to X11 instead of crashing, Java apps stop opening grey, Firefox/Electron/SDL go native.
+// Qt native on Wayland with X11 fallback and the dark GTK look, Java apps stop opening grey,
+// Firefox/Electron native. SDL_VIDEODRIVER is deliberately NOT set: forcing it breaks Steam and
+// older games whose bundled SDL doesn't understand "wayland,x11" — SDL picks the right one itself.
 environment {
     QT_QPA_PLATFORM "wayland;xcb"
-    SDL_VIDEODRIVER "wayland,x11"
+    QT_QPA_PLATFORMTHEME "gtk3"
+    QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
     MOZ_ENABLE_WAYLAND "1"
     ELECTRON_OZONE_PLATFORM_HINT "auto"
     _JAVA_AWT_WM_NONREPARENTING "1"
@@ -119,14 +134,37 @@ window-rule {
     match is-active=false
     opacity 0.82 // @inactive_opacity
 }
+// small tools and file dialogs float instead of taking half the screen
 window-rule {
     match app-id="^pavucontrol$"
+    match app-id="^org.pulseaudio.pavucontrol$"
     match app-id="^nm-connection-editor$"
+    match app-id="^blueman-manager$"
     match app-id="^org.gnome.FileRoller$"
+    match app-id="^org.gnome.Calculator$"
+    match app-id="^(qalculate-gtk|nwg-look|qt5ct|qt6ct|kvantummanager)$"
     match app-id="^xdg-desktop-portal-gtk$"
-    match title="^(Open|Save|Select|Choose|Upload).*"
+    // file dialogs by their exact titles only ("Open File", "Save As", "Select a Folder"…),
+    // never any window whose title just starts with "Open" or "Save"
+    match title="^(Open|Save|Select|Choose|Upload)( (a |an )?(File|Files|Folder|Folders|Image|Images|Directory|As|Location|Picture))?(…|\\.\\.\\.)?$"
     match title="^(Library|Downloads)$"
     open-floating true
+}
+// password prompts (polkit, keyring unlock): small, floating, centred, always on top of the column
+window-rule {
+    match app-id="^polkit-gnome-authentication-agent-1$"
+    match app-id="^(gcr-prompter|org.gnome.keyring.SystemPrompter)$"
+    match app-id="^(lxqt-policykit-agent|polkit-mate-authentication-agent-1)$"
+    open-floating true
+    open-focused true
+    opacity 1.0
+}
+// the window you're screen-sharing: never dimmed (viewers see it at full brightness), orange frame
+window-rule {
+    match is-window-cast-target=true
+    opacity 1.0
+    focus-ring { active-color "#FF8A3D"; inactive-color "#FF8A3D"; }
+    border { inactive-color "#FF8A3D"; }
 }
 // Firefox / Chromium picture-in-picture: small, floating, bottom-right, never dimmed
 window-rule {
