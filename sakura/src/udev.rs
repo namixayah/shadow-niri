@@ -51,6 +51,10 @@ pub struct UdevData {
     pending: bool,
     libinput: Libinput,
     pub power_off: bool,
+    /// the screen's modes, in the order out_info lists them
+    modes: Vec<smithay::reexports::drm::control::Mode>,
+    /// touchpads, so a Settings change applies without replugging
+    touchpads: Vec<smithay::reexports::input::Device>,
 }
 
 pub fn init(state: &mut State) -> anyhow::Result<()> {
@@ -105,18 +109,26 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
         pending: false,
         libinput,
         power_off: false,
+        modes: vec![],
+        touchpads: vec![],
     }));
     scan(state);
 
     state.lh.insert_source(li_backend, |mut event, _, state| {
         if let InputEvent::DeviceAdded { device } = &mut event {
             if device.config_tap_finger_count() > 0 {
-                let _ = device.config_tap_set_enabled(state.cfg.touchpad.tap);
-                let _ = device.config_scroll_set_natural_scroll_enabled(state.cfg.touchpad.natural_scroll);
-                let _ = device.config_dwt_set_enabled(true);
+                touchpad(device, &state.cfg.touchpad);
+                if let Some(Backend::Udev(u)) = &mut state.backend {
+                    u.touchpads.push(device.clone());
+                }
             }
             if device.has_capability(DeviceCapability::Pointer) {
                 let _ = device.config_accel_set_profile(smithay::reexports::input::AccelProfile::Adaptive);
+            }
+        }
+        if let InputEvent::DeviceRemoved { device } = &event {
+            if let Some(Backend::Udev(u)) = &mut state.backend {
+                u.touchpads.retain(|d| d != device);
             }
         }
         if let Some(Backend::Udev(u)) = &mut state.backend {
@@ -218,10 +230,27 @@ fn scan(state: &mut State) {
     if modes.is_empty() {
         return;
     }
-    let mode = modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(modes[0]);
     let name = format!("{}-{}", conn.interface().as_str(), conn.interface_id());
-    let wl_mode = WlMode::from(mode);
+    // what Settings → DISPLAY lists, and the mode the config asks for (else the preferred one)
     let (pw, ph) = conn.size().unwrap_or((0, 0));
+    state.out_info = crate::output::Info {
+        make: String::new(),
+        model: name.clone(),
+        physical: (pw, ph),
+        modes: modes
+            .iter()
+            .map(|m| {
+                let (w, h) = m.size();
+                (w, h, WlMode::from(*m).refresh as u32, m.mode_type().contains(ModeTypeFlags::PREFERRED))
+            })
+            .collect(),
+        current: None,
+    };
+    u.modes = modes.to_vec();
+    let want = crate::output::wanted_mode(&state.out_info, state.cfg.output(&name).mode).unwrap_or(0);
+    state.out_info.current = Some(want);
+    let mode = modes[want];
+    let wl_mode = WlMode::from(mode);
 
     let output = match state.output.clone() {
         Some(o) => o,
@@ -240,14 +269,10 @@ fn scan(state: &mut State) {
             o
         }
     };
-    let scale = state.cfg.outputs.iter().find(|(n, _)| *n == name).map(|(_, s)| *s).unwrap_or(1.0);
-    output.set_preferred(wl_mode);
-    output.change_current_state(
-        Some(wl_mode),
-        None,
-        Some(smithay::output::Scale::Fractional(scale)),
-        Some((0, 0).into()),
-    );
+    if let Some(p) = state.out_info.modes.iter().position(|m| m.3) {
+        output.set_preferred(WlMode::from(u_mode_at(state, p).unwrap_or(mode)));
+    }
+    output.change_current_state(Some(wl_mode), None, None, Some((0, 0).into()));
     state.space.map_output(&output, (0, 0));
     state.output = Some(output.clone());
 
@@ -289,8 +314,34 @@ fn scan(state: &mut State) {
         }
         Err(e) => tracing::warn!("screen {name}: {e:?}"),
     }
-    state.layer_arrange();
-    state.relayout();
+    // scale and rotation from the config
+    crate::output::apply(state);
+}
+
+fn u_mode_at(state: &State, i: usize) -> Option<smithay::reexports::drm::control::Mode> {
+    match &state.backend {
+        Some(Backend::Udev(u)) => u.modes.get(i).copied(),
+        _ => None,
+    }
+}
+
+/// Switches the screen to mode `i` (Settings → DISPLAY → MODE). Returns true if it took.
+pub fn use_mode(state: &mut State, i: usize) -> bool {
+    let Some(Backend::Udev(u)) = &mut state.backend else { return false };
+    let Some(m) = u.modes.get(i).copied() else { return false };
+    let Some((c, _, _)) = &mut u.comp else { return false };
+    match c.use_mode(m) {
+        Ok(()) => {
+            u.pending = false;
+            let (w, h) = m.size();
+            tracing::info!("screen mode {w}x{h}@{}", m.vrefresh());
+            true
+        }
+        Err(e) => {
+            tracing::warn!("screen mode {:?}: {e:?}", m.size());
+            false
+        }
+    }
 }
 
 pub fn render(state: &mut State) {
@@ -320,6 +371,22 @@ pub fn render(state: &mut State) {
             crate::frame_done(state);
             TimeoutAction::Drop
         });
+    }
+}
+
+fn touchpad(d: &mut smithay::reexports::input::Device, t: &crate::config::Touchpad) {
+    let _ = d.config_tap_set_enabled(t.tap);
+    let _ = d.config_scroll_set_natural_scroll_enabled(t.natural_scroll);
+    let _ = d.config_dwt_set_enabled(true);
+}
+
+/// Touchpad settings from the (reloaded) config.
+pub fn touchpads(state: &mut State) {
+    let t = state.cfg.touchpad.clone();
+    if let Some(Backend::Udev(u)) = &mut state.backend {
+        for d in &mut u.touchpads {
+            touchpad(d, &t);
+        }
     }
 }
 

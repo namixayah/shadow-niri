@@ -127,10 +127,16 @@ protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep workin
   hyprlock work too.
 - **Password prompts built in**: when an app asks for admin rights, sakura itself draws the
   認証 AUTHENTICATION box; polkit's own helper checks the password. If that can't start, polkit-gnome runs.
+- **Display settings live**: 設定 SETTINGS → DISPLAY works as under niri: scale (1.0, 1.25, 1.5, 2.0 …),
+  rotation and resolution apply at once, and apps that support fractional scaling (GTK 4, Qt 6, Firefox,
+  kitty, foot) redraw sharp at it; sakura's own title bars, lock screen and cursor too. `niri msg output
+  <name> scale 1.5` works for a change that lasts until the next config load.
+- **Config reload**: when Settings rewrites the config (or on `niri msg action load-config-file`), keys,
+  gaps and widths, keyboard layout, touchpad, window rules and the screen settings apply within a second.
 - Waybar, notifications and launchers (layer-shell), clipboard, drag and drop, X11 apps through
   xwayland-satellite, VT switching (Ctrl+Alt+F*).
 
-Not in sakura yet: more than one screen (it uses the first connected one), screen sharing and
+Not in sakura yet: more than one screen (it uses the first connected one), variable refresh, screen sharing and
 screenshots (no screencopy / screencast portal yet), the overview, tabbed columns, animations. For those,
 use *shdntw//sakura* (sakura-wm) or *niri*.
 

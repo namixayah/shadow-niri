@@ -52,6 +52,27 @@ pub struct Touchpad {
     pub natural_scroll: bool,
 }
 
+/// An `output "name" { … }` block: what 設定 SETTINGS → DISPLAY writes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutputCfg {
+    pub name: String,
+    /// "1920x1080" or "1920x1080@60.000"
+    pub mode: Option<(u16, u16, Option<f64>)>,
+    pub scale: Option<f64>,
+    /// niri's names: normal 90 180 270 flipped flipped-90 flipped-180 flipped-270
+    pub transform: Option<String>,
+    pub off: bool,
+}
+
+pub fn parse_mode(s: &str) -> Option<(u16, u16, Option<f64>)> {
+    let (res, hz) = match s.split_once('@') {
+        Some((a, b)) => (a, b.parse::<f64>().ok()),
+        None => (s, None),
+    };
+    let (w, h) = res.split_once('x')?;
+    Some((w.trim().parse().ok()?, h.trim().parse().ok()?, hz))
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub binds: Vec<Bind>,
@@ -61,7 +82,7 @@ pub struct Config {
     pub keyboard: Keyboard,
     pub touchpad: Touchpad,
     pub rules: Vec<Rule>,
-    pub outputs: Vec<(String, f64)>,
+    pub outputs: Vec<OutputCfg>,
     pub warp_mouse: bool,
     pub path: Option<std::path::PathBuf>,
 }
@@ -143,6 +164,10 @@ pub fn parse_key(k: &str) -> Option<(Mods, String)> {
 }
 
 impl Config {
+    pub fn output(&self, name: &str) -> OutputCfg {
+        self.outputs.iter().rev().find(|o| o.name == name).cloned().unwrap_or_default()
+    }
+
     pub fn path() -> std::path::PathBuf {
         if let Ok(p) = std::env::var("SAKURA_CONFIG") {
             return p.into();
@@ -151,6 +176,10 @@ impl Config {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"));
         base.join("niri/config.kdl")
+    }
+
+    pub fn mtime() -> Option<std::time::SystemTime> {
+        std::fs::metadata(Self::path()).and_then(|m| m.modified()).ok()
     }
 
     pub fn load() -> Self {
@@ -260,10 +289,17 @@ impl Config {
                     }
                 }
                 "output" => {
-                    let name = args(n).first().cloned().unwrap_or_default();
-                    if let Some(sc) = children(n).iter().find(|x| x.name().value() == "scale").and_then(first_f) {
-                        c.outputs.push((name, sc));
+                    let mut o = OutputCfg { name: args(n).first().cloned().unwrap_or_default(), ..Default::default() };
+                    for x in children(n) {
+                        match x.name().value() {
+                            "scale" => o.scale = first_f(x).filter(|v| (0.5..=4.0).contains(v)),
+                            "mode" => o.mode = args(x).first().and_then(|m| parse_mode(m)),
+                            "transform" => o.transform = args(x).first().cloned(),
+                            "off" => o.off = true,
+                            _ => {}
+                        }
                     }
+                    c.outputs.push(o);
                 }
                 "window-rule" => {
                     let mut r = Rule::default();
@@ -359,5 +395,19 @@ mod tests {
         assert!(c.startup.iter().any(|s| s.first().map(|x| x == "waybar").unwrap_or(false)));
         assert!(c.binds.iter().any(|b| b.action.name == "spawn"));
         assert!(!c.rules.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    /// The block 設定 SETTINGS → DISPLAY writes.
+    #[test]
+    fn settings_output_block() {
+        let c = super::Config::parse("output \"eDP-1\" {\n    mode \"2560x1600@165.000\"\n    scale 1.25\n    transform \"90\"\n}\n").unwrap();
+        let o = c.output("eDP-1");
+        assert_eq!(o.mode, Some((2560, 1600, Some(165.0))));
+        assert_eq!(o.scale, Some(1.25));
+        assert_eq!(o.transform.as_deref(), Some("90"));
+        assert_eq!(c.output("HDMI-A-1").scale, None);
     }
 }

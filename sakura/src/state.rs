@@ -130,6 +130,9 @@ pub struct State {
     /// a floating window being dragged: (id, pointer at start, window position at start)
     pub moving: Option<(WinId, Point<f64, Logical>, (f64, f64))>,
     pub polkit_tx: Option<smithay::reexports::calloop::channel::Sender<crate::polkit::Msg>>,
+    pub out_info: crate::output::Info,
+    /// the config file's last change, to reload it when Settings rewrites it
+    pub cfg_mtime: Option<std::time::SystemTime>,
 }
 
 #[derive(Default)]
@@ -245,6 +248,8 @@ impl State {
             nested,
             moving: None,
             polkit_tx: None,
+            out_info: Default::default(),
+            cfg_mtime: None,
         }
     }
 

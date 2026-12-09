@@ -67,6 +67,14 @@ impl CompositorHandler for State {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.redraw = true;
+        // the scale to draw at, for new surfaces (cached: only sent when it changes)
+        if let Some((sc, tf)) = crate::output::client_state(self) {
+            let mut root = surface.clone();
+            while let Some(p) = get_parent(&root) {
+                root = p;
+            }
+            crate::output::send_scale(&root, sc, tf);
+        }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(p) = get_parent(&root) {

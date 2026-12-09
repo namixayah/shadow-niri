@@ -1177,8 +1177,11 @@ class Settings(Gtk.ApplicationWindow):
         self.disp_box = vbox(spacing=4)
         self.disp_box.append(label("reading outputs…", "dim"))
         bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
-        return vbox(label("Changes are written to the niri config and applied at once.", "dim", wrap=True),
-                    self.disp_box, spacing=4)
+        note = "Changes are written to the niri config and applied at once."
+        if os.environ.get("SAKURA_NATIVE") == "1":
+            note += (" Under sakura: scale, rotation and resolution apply live, apps redraw sharp at the new"
+                     " scale; variable refresh and more than one screen aren't in sakura yet.")
+        return vbox(label(note, "dim", wrap=True), self.disp_box, spacing=4)
 
     def fill_display(self, raw):
         while (c := self.disp_box.get_first_child()):

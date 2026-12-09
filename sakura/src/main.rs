@@ -12,6 +12,7 @@ mod input;
 mod ipc;
 mod layout;
 mod lock;
+mod output;
 mod pam;
 mod polkit;
 mod render;
@@ -27,7 +28,11 @@ use smithay::{
     desktop::{layer_map_for_output, utils::send_frames_surface_tree},
     input::pointer::CursorImageStatus,
     reexports::{
-        calloop::{channel, EventLoop},
+        calloop::{
+            channel,
+            timer::{TimeoutAction, Timer},
+            EventLoop,
+        },
         wayland_server::Display,
     },
 };
@@ -47,6 +52,10 @@ pub fn backend_power_off(state: &mut State) {
         u.power_off = true;
         state.redraw = true;
     }
+}
+
+pub fn backend_touchpad(state: &mut State) {
+    udev::touchpads(state);
 }
 
 pub fn backend_change_vt(state: &mut State, vt: i32) {
@@ -213,6 +222,21 @@ fn main() {
         }
         state.spawn(&cmd);
     }
+    // the screen's scale / rotation / resolution from the config
+    output::apply(&mut state);
+
+    // 設定 SETTINGS rewrites the config file: pick it up within a second, like niri's file watcher
+    state.cfg_mtime = config::Config::mtime();
+    event_loop
+        .handle()
+        .insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state| {
+            let m = config::Config::mtime();
+            if m.is_some() && m != state.cfg_mtime {
+                actions::reload(state);
+            }
+            TimeoutAction::ToDuration(Duration::from_secs(1))
+        })
+        .unwrap();
     state.relayout();
 
     event_loop

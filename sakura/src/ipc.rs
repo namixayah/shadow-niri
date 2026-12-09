@@ -66,8 +66,8 @@ fn handle_client(state: &mut State, mut s: UnixStream) {
             "Windows" => Ok(Response::Windows(windows(state))),
             "Workspaces" => Ok(Response::Workspaces(workspaces(state))),
             "FocusedWindow" => Ok(Response::FocusedWindow(windows(state).into_iter().find(|w| w.is_focused))),
-            "FocusedOutput" => Ok(Response::FocusedOutput(None)),
-            "Outputs" => Ok(Response::Outputs(Default::default())),
+            "FocusedOutput" => Ok(Response::FocusedOutput(crate::output::ipc_outputs(state).into_values().next())),
+            "Outputs" => Ok(Response::Outputs(crate::output::ipc_outputs(state))),
             "Layers" => Ok(Response::Layers(vec![])),
             "KeyboardLayouts" => Ok(Response::KeyboardLayouts(kb(state))),
             "EventStream" => {
@@ -94,9 +94,34 @@ fn handle_client(state: &mut State, mut s: UnixStream) {
             };
             crate::actions::from_ipc(state, &name, &fields).map(|_| Response::Handled)
         }
+        // `niri msg output <name> scale 1.5 / transform 90 / mode 1920x1080@60`: until the next config load
+        Value::Object(o) if o.contains_key("Output") => output_request(state, &o["Output"]),
         _ => Err("sakura doesn't support that request yet".into()),
     };
     reply(&mut s, r);
+}
+
+fn output_request(state: &mut State, v: &Value) -> Result<Response, String> {
+    use niri_ipc::{ModeToSet, OutputAction, OutputConfigChanged, ScaleToSet};
+    let name = v.get("output").and_then(|x| x.as_str()).ok_or("no output name")?.to_string();
+    let action: OutputAction = serde_json::from_value(v.get("action").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+    let mut o = state.cfg.output(&name);
+    o.name = name.clone();
+    match action {
+        OutputAction::Scale { scale: ScaleToSet::Specific(s) } => o.scale = Some(s.clamp(0.5, 4.0)),
+        OutputAction::Scale { scale: ScaleToSet::Automatic } => o.scale = None,
+        OutputAction::Transform { transform } => {
+            o.transform = serde_json::to_value(transform).ok().and_then(|t| t.as_str().map(|s| s.to_ascii_lowercase()))
+        }
+        OutputAction::Mode { mode: ModeToSet::Specific(m) } => o.mode = Some((m.width, m.height, m.refresh)),
+        OutputAction::Mode { mode: ModeToSet::Automatic } => o.mode = None,
+        OutputAction::On => o.off = false,
+        _ => return Err("sakura doesn't support that output change yet".into()),
+    }
+    state.cfg.outputs.push(o);
+    let here = state.output.as_ref().map(|x| x.name() == name).unwrap_or(false);
+    crate::output::apply(state);
+    Ok(Response::OutputConfigChanged(if here { OutputConfigChanged::Applied } else { OutputConfigChanged::OutputWasMissing }))
 }
 
 fn send(s: &mut UnixStream, e: &Event) -> bool {

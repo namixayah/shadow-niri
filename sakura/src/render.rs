@@ -57,8 +57,10 @@ pub fn rgba(c: &str, a: f32) -> [f32; 4] {
 pub struct Deco {
     rects: HashMap<String, SolidColorBuffer>,
     used: Vec<String>,
-    cursor: Option<(MemoryRenderBuffer, (i32, i32))>,
+    cursor: Option<(MemoryRenderBuffer, (i32, i32), (i32, i32))>,
     cursor_tried: bool,
+    /// the screen's scale: everything is laid out in logical pixels and drawn at this
+    pub scale: f64,
 }
 
 impl Deco {
@@ -71,13 +73,18 @@ impl Deco {
         self.used = used;
     }
     pub fn rect(&mut self, key: &str, r: Rect, color: [f32; 4]) -> Elem {
-        let size = (r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32);
-        let b = self.rects.entry(key.to_string()).or_insert_with(|| SolidColorBuffer::new(size, color));
-        b.update(size, color);
+        let s = if self.scale > 0.0 { self.scale } else { 1.0 };
+        // snap both edges to physical pixels so lines stay crisp at 1.25 / 1.5
+        let (x0, y0) = ((r.x * s).round(), (r.y * s).round());
+        let (x1, y1) = (((r.x + r.w) * s).round().max(x0 + 1.0), ((r.y + r.h) * s).round().max(y0 + 1.0));
+        // the buffer is sized in physical pixels and drawn at scale 1: edges land exactly where computed
+        let isize = ((x1 - x0) as i32, (y1 - y0) as i32);
+        let b = self.rects.entry(key.to_string()).or_insert_with(|| SolidColorBuffer::new(isize, color));
+        b.update(isize, color);
         self.used.push(key.to_string());
         Elem::Solid(SolidColorRenderElement::from_buffer(
             b,
-            Point::<i32, Physical>::from((r.x.round() as i32, r.y.round() as i32)),
+            Point::<i32, Physical>::from((x0 as i32, y0 as i32)),
             1.0,
             1.0,
             Kind::Unspecified,
@@ -85,10 +92,23 @@ impl Deco {
     }
 }
 
+/// Text at logical position (x, y), rasterised at the screen's scale so it stays sharp. Returns the
+/// element and its logical width / height.
 pub fn text_el(r: &mut GlesRenderer, text: &mut Text, style: Style, s: &str, px: f32, color: &str, x: f64, y: f64) -> Option<(Elem, i32, i32)> {
-    let (buf, (w, h)) = text.render(style, s, px, hex(color))?;
-    let e = MemoryRenderBufferRenderElement::from_buffer(r, (x, y), &buf, None, None, None, Kind::Unspecified).ok()?;
-    Some((Elem::Mem(e), w, h))
+    let sc = text.scale.max(0.25);
+    let (buf, (w, h)) = text.render(style, s, px * sc as f32, hex(color))?;
+    let (lw, lh) = ((w as f64 / sc).round() as i32, (h as f64 / sc).round() as i32);
+    let e = MemoryRenderBufferRenderElement::from_buffer(
+        r,
+        ((x * sc).round(), (y * sc).round()),
+        &buf,
+        None,
+        Some(smithay::utils::Rectangle::from_size((w as f64, h as f64).into())),
+        Some((lw.max(1), lh.max(1)).into()),
+        Kind::Unspecified,
+    )
+    .ok()?;
+    Some((Elem::Mem(e), lw, lh))
 }
 
 /// Terminal apps get the 端 badge, everything else 窓.
@@ -99,9 +119,10 @@ pub fn is_tui(app_id: &str) -> bool {
         || a.starts_with("shdntw.tui.")
 }
 
-fn load_cursor() -> Option<(MemoryRenderBuffer, (i32, i32))> {
+fn load_cursor(scale: f64) -> Option<(MemoryRenderBuffer, (i32, i32), (i32, i32))> {
     let theme = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "Adwaita".into());
     let size: u32 = std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(24);
+    let size = (size as f64 * scale).round() as u32;
     let t = xcursor::CursorTheme::load(&theme);
     let path = ["default", "left_ptr"].iter().find_map(|n| t.load_icon(n)).or_else(|| {
         xcursor::CursorTheme::load("default").load_icon("left_ptr")
@@ -110,15 +131,16 @@ fn load_cursor() -> Option<(MemoryRenderBuffer, (i32, i32))> {
     let imgs = xcursor::parser::parse_xcursor(&data)?;
     let img = imgs.iter().min_by_key(|i| (i.size as i64 - size as i64).abs())?;
     let buf = MemoryRenderBuffer::from_slice(&img.pixels_rgba, Fourcc::Abgr8888, (img.width as i32, img.height as i32), 1, Transform::Normal, None);
-    Some((buf, (img.xhot as i32, img.yhot as i32)))
+    Some((buf, (img.xhot as i32, img.yhot as i32), (img.width as i32, img.height as i32)))
 }
 
 fn layer_elems(r: &mut GlesRenderer, output: &Output, layer: Layer, og: Point<i32, Physical>, out: &mut Vec<Elem>) {
     let map = layer_map_for_output(output);
+    let s = output.current_scale().fractional_scale();
     for l in map.layers_on(layer).rev() {
         let Some(g) = map.layer_geometry(l) else { continue };
-        let loc = og + g.loc.to_physical(1);
-        let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = l.render_elements(r, loc, Scale::from(1.0), 1.0);
+        let loc = og + g.loc.to_physical_precise_round(s);
+        let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = l.render_elements(r, loc, Scale::from(s), 1.0);
         out.extend(els.into_iter().map(Elem::Surface));
     }
 }
@@ -128,11 +150,19 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
     let mut out: Vec<Elem> = vec![];
     let Some(output) = state.output.clone() else { return out };
     state.deco.begin();
-    let og: Point<i32, Physical> = state.space.output_geometry(&output).map(|g| g.loc.to_physical(1)).unwrap_or_default();
+    let sc = output.current_scale().fractional_scale();
+    if state.deco.scale != sc {
+        // text and the cursor are rasterised for the new scale
+        state.deco.cursor = None;
+        state.deco.cursor_tried = false;
+    }
+    state.deco.scale = sc;
+    state.text.scale = sc;
+    let og: Point<i32, Physical> = state.space.output_geometry(&output).map(|g| g.loc.to_physical_precise_round(sc)).unwrap_or_default();
 
     // ---- cursor
     let ptr = state.pointer.current_location();
-    let cursor_loc: Point<i32, Physical> = (ptr.x.round() as i32, ptr.y.round() as i32).into();
+    let cursor_loc: Point<i32, Physical> = ((ptr.x * sc).round() as i32, (ptr.y * sc).round() as i32).into();
     match &state.cursor_status {
         CursorImageStatus::Surface(s) => {
             let hot = with_states(s, |st| {
@@ -141,8 +171,8 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
             let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = render_elements_from_surface_tree(
                 r,
                 s,
-                cursor_loc - hot.to_physical(1),
-                Scale::from(1.0),
+                cursor_loc - hot.to_physical_precise_round(sc),
+                Scale::from(sc),
                 1.0,
                 Kind::Cursor,
             );
@@ -152,16 +182,17 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         CursorImageStatus::Named(_) => {
             if !state.deco.cursor_tried {
                 state.deco.cursor_tried = true;
-                state.deco.cursor = load_cursor();
+                state.deco.cursor = load_cursor(sc);
             }
-            if let Some((buf, (hx, hy))) = state.deco.cursor.clone() {
+            if let Some((buf, (hx, hy), (cw, ch))) = state.deco.cursor.clone() {
+                // loaded at size × scale: drawn 1:1 in physical pixels
                 if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
                     r,
                     ((cursor_loc.x - hx) as f64, (cursor_loc.y - hy) as f64),
                     &buf,
                     None,
-                    None,
-                    None,
+                    Some(smithay::utils::Rectangle::from_size((cw as f64, ch as f64).into())),
+                    Some((((cw as f64) / sc).round().max(1.0) as i32, ((ch as f64) / sc).round().max(1.0) as i32).into()),
                     Kind::Cursor,
                 ) {
                     out.push(Elem::Mem(e));
@@ -193,8 +224,8 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
     let fullscreen = placed.iter().find(|p| p.fullscreen).copied();
     if let Some(p) = fullscreen {
         if let Some(d) = state.wins.get(&p.id) {
-            let loc = state.space.element_location(&d.window).unwrap_or_default().to_physical(1);
-            let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = d.window.render_elements(r, loc, Scale::from(1.0), 1.0);
+            let loc = state.space.element_location(&d.window).unwrap_or_default().to_physical_precise_round(sc);
+            let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = d.window.render_elements(r, loc, Scale::from(sc), 1.0);
             out.extend(els.into_iter().map(Elem::Surface));
             out.push(state.deco.rect("fs-bg", full, rgba("#000000", 1.0)));
         }
@@ -217,15 +248,15 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         let Some(d) = state.wins.get(&p.id) else { continue };
         let window = d.window.clone();
         let (app, title) = State::app_id_title(&window);
-        let loc = state.space.element_location(&window).unwrap_or_default().to_physical(1);
+        let loc = state.space.element_location(&window).unwrap_or_default().to_physical_precise_round(sc);
         let popups: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = {
             // popups above the window itself
             let mut v = vec![];
             if let Some(t) = window.toplevel() {
                 for (popup, ploc) in PopupManager::popups_for_surface(t.wl_surface()) {
                     let geo = window.geometry();
-                    let at = loc + (geo.loc + ploc - popup.geometry().loc).to_physical(1);
-                    v.extend(render_elements_from_surface_tree(r, popup.wl_surface(), at, Scale::from(1.0), 1.0, Kind::Unspecified));
+                    let at = loc + (geo.loc + ploc - popup.geometry().loc).to_physical_precise_round(sc);
+                    v.extend(render_elements_from_surface_tree(r, popup.wl_surface(), at, Scale::from(sc), 1.0, Kind::Unspecified));
                 }
             }
             v
@@ -233,7 +264,7 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         out.extend(popups.into_iter().map(Elem::Surface));
         let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = window
             .toplevel()
-            .map(|t| render_elements_from_surface_tree(r, t.wl_surface(), loc, Scale::from(1.0), 1.0, Kind::Unspecified))
+            .map(|t| render_elements_from_surface_tree(r, t.wl_surface(), loc, Scale::from(sc), 1.0, Kind::Unspecified))
             .unwrap_or_default();
         out.extend(els.into_iter().map(Elem::Surface));
         title_bar(state, r, p.id, &app, &title, p.tile, p.focused, &mut out);

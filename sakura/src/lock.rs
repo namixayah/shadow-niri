@@ -222,8 +222,8 @@ pub fn elements(state: &mut State, r: &mut GlesRenderer, full: Rect) -> Vec<Elem
             let els = render_elements_from_surface_tree(
                 r,
                 s.wl_surface(),
-                Point::<i32, Physical>::from((full.x as i32, full.y as i32)),
-                Scale::from(1.0),
+                Point::<i32, Physical>::from(((full.x * state.deco.scale).round() as i32, (full.y * state.deco.scale).round() as i32)),
+                Scale::from(state.deco.scale.max(0.25)),
                 1.0,
                 Kind::Unspecified,
             );
@@ -238,19 +238,25 @@ pub fn elements(state: &mut State, r: &mut GlesRenderer, full: Rect) -> Vec<Elem
     let (n, status, user) = (b.input.chars().count(), b.status, b.user.clone());
     let cx = full.x + full.w / 2.0;
     let (time, date) = clock();
-    let fw = 420.0;
+    // sized to the screen: a 1280×800 logical screen gets the full design, smaller ones (high scale,
+    // small laptops) shrink it so nothing overlaps
+    let k = (full.h / 800.0).min(full.w / 1280.0).clamp(0.45, 1.0);
+    let clock_px = (150.0 * k) as f32;
+    let clock_y = (full.y + full.h * 0.16).max(full.y + 110.0);
+    let tw = state.text.width(Style::Face, &time, clock_px) as f64;
+    if let Some((e, _, _)) = text_el(r, &mut state.text, Style::Face, &time, clock_px, FG, cx - tw / 2.0, clock_y) {
+        out.push(e);
+    }
+    let date_y = clock_y + clock_px as f64 * 1.12;
+    let dw = state.text.width(Style::Mono, &date, 16.0) as f64;
+    if let Some((e, _, _)) = text_el(r, &mut state.text, Style::Mono, &date, 16.0, DIM, cx - dw / 2.0, date_y) {
+        out.push(e);
+    }
+    let fw = 420.0f64.min(full.w * 0.8);
     let fx = cx - fw / 2.0;
-    let fy = full.y + full.h * 0.58;
+    let fy = (full.y + full.h * 0.58).max(date_y + 60.0);
     field(state, r, "lock", fx, fy, fw, n, status, &mut out);
     if let Some((e, _, _)) = text_el(r, &mut state.text, Style::Mono, &format!("USER  {}", user.to_uppercase()), 12.0, DIM, fx, fy - 26.0) {
-        out.push(e);
-    }
-    let tw = state.text.width(Style::Face, &time, 150.0) as f64;
-    if let Some((e, _, _)) = text_el(r, &mut state.text, Style::Face, &time, 150.0, FG, cx - tw / 2.0, full.y + full.h * 0.22) {
-        out.push(e);
-    }
-    let dw = state.text.width(Style::Mono, &date, 16.0) as f64;
-    if let Some((e, _, _)) = text_el(r, &mut state.text, Style::Mono, &date, 16.0, DIM, cx - dw / 2.0, full.y + full.h * 0.22 + 175.0) {
         out.push(e);
     }
     if let Some((e, _, _)) = text_el(r, &mut state.text, Style::Face, "shdntw//sakura", 22.0, FG, full.x + 60.0, full.y + 48.0) {

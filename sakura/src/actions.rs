@@ -34,6 +34,37 @@ pub fn close(state: &mut State, id: Option<WinId>) {
     }
 }
 
+/// Reads the config again (Settings rewrote it, or `niri msg action load-config-file`): binds, layout,
+/// keyboard, touchpad, window rules, and the screen's scale / rotation / resolution, live.
+pub fn reload(state: &mut State) {
+    let new = crate::config::Config::load();
+    state.cfg_mtime = crate::config::Config::mtime();
+    let kb_changed = {
+        let (a, b) = (&state.cfg.keyboard, &new.keyboard);
+        (&a.layout, &a.variant, &a.options, &a.model) != (&b.layout, &b.variant, &b.options, &b.model)
+    };
+    state.layout.cfg = new.layout.clone();
+    state.cfg = new;
+    if kb_changed {
+        let k = state.cfg.keyboard.clone();
+        let xkb = smithay::input::keyboard::XkbConfig {
+            layout: &k.layout,
+            variant: &k.variant,
+            options: if k.options.is_empty() { None } else { Some(k.options.clone()) },
+            model: &k.model,
+            ..Default::default()
+        };
+        if let Some(kbd) = state.seat.get_keyboard() {
+            if kbd.set_xkb_config(state, xkb).is_err() {
+                tracing::warn!("keyboard layout {:?} didn't load", k.layout);
+            }
+        }
+    }
+    crate::backend_touchpad(state);
+    crate::output::apply(state);
+    tracing::info!("config reloaded: {} binds", state.cfg.binds.len());
+}
+
 pub fn lock(state: &mut State) {
     state.lock.lock_builtin();
     state.cursor_status = smithay::input::pointer::CursorImageStatus::default_named();
@@ -148,6 +179,7 @@ pub fn run(state: &mut State, a: &Action) {
         }
         "switch-focus-between-floating-and-tiling" => state.layout.toggle_focus_floating(),
         "power-off-monitors" => crate::backend_power_off(state),
+        "load-config-file" => reload(state),
         "screenshot" | "screenshot-screen" | "screenshot-window" => {
             // grim can't capture without wlr-screencopy yet: hand it to the user's screenshot tool if any
             for tool in [["shadow-screenshot"].as_slice(), &["sh", "-c", "grim - | wl-copy"]] {
