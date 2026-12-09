@@ -48,7 +48,7 @@ issue() { ISSUES+=("$1$SEP$2$SEP$3$SEP$4$SEP$5$SEP$6"); }
 issue core     SYSTEM "Desktop parts missing (bar, drawer, wallpaper, lock, icons…) → install them" "fix_core check" "fix_core apply" y
 issue icons    APPS   "Icons look mixed / missing in the drawer, dock and settings → one theme" "fix_icons check" "fix_icons apply" n
 issue walls    APPS   "Black screen instead of a wallpaper → render the bundled ones, restart swaybg" "fix_walls check" "fix_walls apply" n
-issue splash   SYSTEM "No boot splash / text scrolls at boot → Plymouth theme + quiet splash + early KMS" "fix_splash check" "fix_splash apply" y
+issue splash   SYSTEM "No boot splash, Arch logo or text at boot → Plymouth theme + quiet splash + early KMS" "fix_splash check" "fix_splash apply" y
 issue greeter  SYSTEM "No shdntw//sakura login screen (greetd not set up / not enabled)" "fix_greeter check" "fix_greeter apply" y
 issue hybrid   SYSTEM "No 端窓 shdntw//sakura hybrid entry on the login screen" "fix_hybrid check" "fix_hybrid apply" y
 issue services SYSTEM "No notifications / password prompts in this session (swaync, polkit agent not running)" "fix_services check" "fix_services apply" n
@@ -164,6 +164,10 @@ fix_splash() {
     [[ -d /usr/share/plymouth/themes/shadow-niri ]] || return 0
     grep -qE '^HOOKS=.*\bplymouth\b' /etc/mkinitcpio.conf 2>/dev/null || return 0
     grep -qw splash /proc/cmdline || return 0
+    # another theme (Arch's bgrt / spinner, with the Arch logo) or the Arch logo still in plymouth's files
+    [[ $(plymouth-set-default-theme 2>/dev/null) == shadow-niri ]] || return 0
+    [[ -f /usr/share/plymouth/arch-logo.png && -f /usr/share/plymouth/themes/shadow-niri/logo.png ]] &&
+      ! cmp -s /usr/share/plymouth/arch-logo.png /usr/share/plymouth/themes/shadow-niri/logo.png && return 0
     return 1
   fi
   rootrun "$REPO/boot/install-boot.sh" --plymouth --yes

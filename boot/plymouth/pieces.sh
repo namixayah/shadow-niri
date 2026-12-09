@@ -63,3 +63,19 @@ txt st_update  '#FFB31A' 'SYS.UPDATE // INSTALLING — DO NOT POWER OFF'
 txt decrypt    '#ECECE8' 'DECRYPT // PASSPHRASE' 16
 for d in 0 1 2 3 4 5 6 7 8 9; do txt "d$d" '#8E8E8A' "$d" 14 16; done
 txt dpct '#8E8E8A' '%' 14 16
+
+# the mark that replaces Arch's logo in plymouth's own themes (spinner, bgrt): the four prism panels and
+# the ember core, then the wordmark — shown only if one of those themes ever runs instead of ours
+cat <<'SVG' | png logo
+<svg xmlns="http://www.w3.org/2000/svg" width="412" height="72" viewBox="0 0 412 72">
+  <g stroke-width="2">
+    <polygon points="6,14 22,11 26,58 10,60" fill="#FF2E88" fill-opacity=".18" stroke="#FF2E88"/>
+    <polygon points="18,12 34,9 38,57 22,59" fill="#2EE86B" fill-opacity=".18" stroke="#2EE86B"/>
+    <polygon points="30,10 46,7 50,56 34,58" fill="#22E5F0" fill-opacity=".18" stroke="#22E5F0"/>
+    <polygon points="42,8 58,5 62,55 46,57" fill="#FFB31A" fill-opacity=".18" stroke="#FFB31A"/>
+  </g>
+  <rect x="29" y="29" width="8" height="8" fill="#E8491D"/>
+  <text x="80" y="45" fill="#ECECE8" font-family="shdntw sakura, JetBrains Mono, monospace" font-size="24"
+        letter-spacing="2">shdntw<tspan fill="#E8491D">//</tspan>sakura</text>
+</svg>
+SVG

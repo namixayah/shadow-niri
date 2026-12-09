@@ -1,0 +1,12 @@
+# shdntw//sakura: a plymouth update brings back the Arch logo; swap it for the shdntw//sakura mark again.
+# 85: before mkinitcpio's own hook (90) rebuilds the initramfs, so the new image has the mark.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = plymouth
+
+[Action]
+Description = shdntw//sakura: keeping the boot splash on-theme
+When = PostTransaction
+Exec = /usr/local/lib/shdntw-sakura/hide-arch-logo.sh

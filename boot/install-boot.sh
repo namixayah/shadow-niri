@@ -130,9 +130,16 @@ plymouth() {
       run $SUDO sed -i -E '/^HOOKS=/ s/\budev\b/udev plymouth/' /etc/mkinitcpio.conf
     fi
   fi
-  # kernel line: splash on, boot text off (otherwise kernel / udev messages draw over the splash)
+  # kernel line: splash on, boot text off (otherwise kernel / udev messages draw over the splash);
+  # logo.nologo: no Tux penguins in the corner before the splash starts
+  KPARAMS+=(logo.nologo)
   kernel_params "${KPARAMS[@]}"
-  run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs
+  # no Arch logo anywhere in the boot: plymouth's own themes get the shdntw//sakura mark instead, and a
+  # pacman hook keeps it that way after plymouth updates
+  run $SUDO install -Dm755 "$HERE/plymouth/hide-arch-logo.sh" /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
+  run $SUDO install -Dm644 "$HERE/plymouth/85-shdntw-plymouth-logo.hook" /etc/pacman.d/hooks/85-shdntw-plymouth-logo.hook
+  run $SUDO /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
+  run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs (with the mark in it)
 }
 
 # ---------------------------------------------------------------- greetd
@@ -205,7 +212,7 @@ quiet() {
   ask "Silent boot and shutdown (no kernel / fsck / 'Loading Linux' text, 15 s stop timeout instead of 90 s)?" || return 0
   local Q="$HERE/quiet"
   # kernel + systemd + udev: errors only (also for systemd-boot / UKI), the splash stays clean
-  local kp=(quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 vt.global_cursor_default=0
+  local kp=(quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 vt.global_cursor_default=0 logo.nologo
             rd.systemd.show_status=auto systemd.show_status=auto)
   kernel_params "${kp[@]}"
   # kernel messages printed later (USB, firmware, the shutdown itself): errors only
