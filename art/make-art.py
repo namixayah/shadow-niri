@@ -5,6 +5,7 @@
   art/wallpapers/shadow-kanji.svg     a giant blocky 桜 with prism offset outlines
   art/wallpapers/shadow-stencil.svg   wordmark rows as a texture, one row lit, a glass band across
   art/wallpapers/shadow-specimen.svg  the typeface as a poster: Latin + katakana + kanji
+  art/wallpapers/shadow-gulag.svg     off to the gulag: an agouti bun in an ushanka, dewlap visible
 
   python3 art/make-art.py        (the text uses the "shdntw sakura" face: install it before rendering)
 """
@@ -187,8 +188,186 @@ def specimen():
     save("wallpapers/shadow-specimen.svg", o)
 
 
+# ---------------------------------------------------------------- wallpaper: off to the gulag
+def fur(o, clip, box, n, seed, cols, lmin=10, lmax=26, down=1.3, width=2.4, op=.85):
+    """Short fur strokes inside a clip path, flowing down and outwards from the box's top centre."""
+    rnd = random.Random(seed)
+    x0, y0, x1, y1 = box
+    cx = (x0 + x1) / 2
+    o.append(f'<g clip-path="url(#{clip})" stroke-linecap="round" fill="none" stroke-width="{width}" stroke-opacity="{op}">')
+    for _ in range(n):
+        x, y = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+        a = math.atan2(down, (x - cx) / max(1, (x1 - x0) / 2) * 0.9) + rnd.uniform(-.35, .35)
+        L = rnd.uniform(lmin, lmax)
+        o.append(f'<path d="M{x:.0f} {y:.0f} l{L * math.cos(a):.1f} {L * math.sin(a):.1f}" stroke="{rnd.choice(cols)}"/>')
+    o.append('</g>')
+
+
+def gulag():
+    W, H = 2560, 1600
+    o = head(W, H)
+    o.append('<!-- off to the gulag: one agouti bun in an ushanka, dewlap and all -->')
+    o.append('<defs>'
+             '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1016"/>'
+             '<stop offset=".62" stop-color="#1b2028"/><stop offset="1" stop-color="#262b33"/></linearGradient>'
+             '<linearGradient id="snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9ced6"/>'
+             '<stop offset="1" stop-color="#8d939c"/></linearGradient>'
+             '<radialGradient id="dew" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#b8976a"/>'
+             '<stop offset=".7" stop-color="#8a6a45"/><stop offset="1" stop-color="#5e4429"/></radialGradient>'
+             '<radialGradient id="cheek" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#8a6a46"/>'
+             '<stop offset="1" stop-color="#4a3522"/></radialGradient>'
+             '<radialGradient id="lamp" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FFB31A" stop-opacity=".55"/>'
+             '<stop offset="1" stop-color="#FFB31A" stop-opacity="0"/></radialGradient>'
+             '<clipPath id="cBody"><ellipse cx="1700" cy="1050" rx="520" ry="285"/></clipPath>'
+             '<clipPath id="cHead"><ellipse cx="1700" cy="905" rx="300" ry="265"/></clipPath>'
+             '<clipPath id="cDew"><path d="M1450 1205 C1450 1140 1560 1130 1700 1130 C1840 1130 1950 1140 1950 1205 C1950 1285 1830 1310 1700 1310 C1570 1310 1450 1285 1450 1205 Z"/></clipPath>'
+             '<clipPath id="cCrown"><path d="M1440 740 C1440 560 1560 505 1700 505 C1840 505 1960 560 1960 740 Z"/></clipPath>'
+             '<clipPath id="cBrim"><rect x="1430" y="690" width="540" height="120" rx="58"/></clipPath>'
+             '<clipPath id="cFlapL"><path d="M1418 730 L1508 730 L1500 1000 Q1462 1040 1424 1000 Z"/></clipPath>'
+             '<clipPath id="cFlapR"><path d="M1892 730 L1982 730 L1976 1000 Q1938 1040 1900 1000 Z"/></clipPath>'
+             '</defs>')
+    o.append(f'<rect width="{W}" height="{H}" fill="url(#sky)"/>')
+    scratches(o, W, H, 160, 77)
+    # far camp: watchtower with a lamp, two barracks
+    o.append('<g fill="#11151b"><g transform="translate(2110 0)">'
+             '<rect x="250" y="700" width="16" height="420"/><rect x="380" y="700" width="16" height="420"/>'
+             '<path d="M250 760 L396 900 M396 760 L250 900 M250 900 L396 1040 M396 900 L250 1040" stroke="#11151b" stroke-width="9"/>'
+             '<rect x="222" y="610" width="202" height="96"/><path d="M200 612 L323 540 L446 612 Z"/></g>'
+             '<rect x="560" y="1000" width="430" height="140"/><path d="M545 1004 L775 930 L1005 1004 Z"/>'
+             '<rect x="1060" y="1030" width="300" height="110"/><path d="M1048 1034 L1210 975 L1372 1034 Z"/></g>')
+    o.append('<circle cx="2433" cy="660" r="190" fill="url(#lamp)"/>'
+             '<path d="M2433 670 L1900 1250 L2560 1250 Z" fill="#FFB31A" fill-opacity=".05"/>'
+             '<rect x="2410" y="640" width="46" height="34" fill="#FFB31A" fill-opacity=".85"/>')
+    for x in (600, 680, 760, 860, 1100, 1180, 1280):
+        o.append(f'<rect x="{x}" y="1060" width="26" height="22" fill="{AMBER}" fill-opacity=".55"/>')
+    # snow ground
+    o.append(f'<path d="M0 1150 Q640 1110 1280 1150 T2560 1140 L2560 {H} L0 {H} Z" fill="url(#snow)"/>')
+    o.append(f'<path d="M0 1150 Q640 1110 1280 1150 T2560 1140" fill="none" stroke="#e8ecf1" stroke-width="4" stroke-opacity=".7"/>')
+    # barbed-wire fence across the middle
+    posts = list(range(60, 2561, 230))
+    o.append('<g stroke="#1a1e25" stroke-linecap="round">')
+    for x in posts:
+        o.append(f'<line x1="{x}" y1="880" x2="{x + 6}" y2="1170" stroke-width="18"/>')
+    o.append('</g><g fill="none" stroke="#5b616b" stroke-width="3">')
+    for y in (915, 975, 1035, 1095):
+        o.append(f'<path d="M0 {y} ' + " ".join(f"Q{x + 115} {y + 14} {x + 230} {y}" for x in posts) + '"/>')
+    o.append('</g><g stroke="#5b616b" stroke-width="3">')
+    for y in (915, 975, 1035, 1095):
+        for x in range(30, 2560, 58):
+            o.append(f'<path d="M{x - 8} {y - 9} L{x + 8} {y + 9} M{x - 8} {y + 9} L{x + 8} {y - 9}"/>')
+    o.append('</g>')
+    # the sign
+    o.append('<g transform="translate(-200 40) rotate(-4 1160 840)">'
+             '<rect x="1150" y="860" width="18" height="300" fill="#1a1e25"/>'
+             '<rect x="985" y="770" width="350" height="150" fill="#d9d2c0" stroke="#1a1e25" stroke-width="6"/>'
+             f'<text x="1160" y="845" text-anchor="middle" font-size="46" fill="#9e1b12" {FACE}>ГУЛАГ №7</text>'
+             f'<text x="1160" y="895" text-anchor="middle" font-size="20" letter-spacing="2" fill="#2a2a2a" {MONO}>→ 4 000 KM · NO CARROTS</text>'
+             '<path d="M985 772 Q1160 740 1335 772" stroke="#f4f6f8" stroke-width="14" fill="none" stroke-linecap="round"/></g>')
+    # ---- the bun
+    o.append('<ellipse cx="1700" cy="1335" rx="600" ry="60" fill="#5d636c" fill-opacity=".55" filter="url(#glow)"/>')
+    # body (a loaf) behind the head
+    o.append('<ellipse cx="1700" cy="1050" rx="520" ry="285" fill="#33251a"/>')
+    fur(o, "cBody", (1180, 760, 2220, 1340), 4800, 101, ["#1f160e", "#4a3522", "#6e5032", "#2c1f14", "#8a6a44", "#3b2a1b"], 14, 30)
+    # the head throws a shadow on the body: this is what makes it a head and not a seal
+    o.append('<ellipse cx="1700" cy="930" rx="330" ry="285" fill="#0c0805" fill-opacity=".7" filter="url(#glow)"/>')
+    o.append('<path d="M1210 960 Q1700 760 2190 960" fill="none" stroke="#c7a46e" stroke-opacity=".18" stroke-width="40" filter="url(#glow)"/>')
+    # snow on the back
+    o.append('<path d="M1270 900 Q1350 850 1430 880 Q1480 860 1520 885 L1510 905 Q1400 890 1290 925 Z" fill="#eef1f4"/>'
+             '<path d="M1900 880 Q1990 845 2080 870 Q2130 880 2150 910 L2130 920 Q2020 890 1910 900 Z" fill="#eef1f4"/>')
+    # head
+    o.append('<ellipse cx="1700" cy="905" rx="300" ry="265" fill="#5e4429"/>')
+    fur(o, "cHead", (1400, 640, 2000, 1170), 3600, 202, ["#3b2a1b", "#6e5032", "#9a7748", "#4a3522", "#b48f5a", "#7d5c38"], 9, 20, down=1.6)
+    o.append('<ellipse cx="1700" cy="905" rx="300" ry="265" fill="none" stroke="#1a120b" stroke-opacity=".6" stroke-width="6"/>')
+    # cheeks
+    for cx in (1545, 1855):
+        o.append(f'<ellipse cx="{cx}" cy="1020" rx="160" ry="125" fill="url(#cheek)" fill-opacity=".9"/>')
+    o.append('<clipPath id="cCheeks"><ellipse cx="1545" cy="1020" rx="160" ry="125"/><ellipse cx="1855" cy="1020" rx="160" ry="125"/></clipPath>')
+    fur(o, "cCheeks", (1385, 895, 2015, 1145), 2200, 303, ["#3b2a1b", "#6e5032", "#8a6a44", "#a3804f"], 8, 17, down=1.0)
+    # eyes: sleepy, half shut, on the sides
+    for cx, flip in ((1540, 1), (1860, -1)):
+        o.append(f'<path d="M{cx - 46 * flip} 915 Q{cx} 885 {cx + 46 * flip} 906 Q{cx} 935 {cx - 46 * flip} 915 Z" fill="#120c08"/>')
+        o.append(f'<path d="M{cx - 50 * flip} 912 Q{cx} 878 {cx + 50 * flip} 903" fill="none" stroke="#b8976a" stroke-width="5" stroke-linecap="round"/>')
+        o.append(f'<circle cx="{cx + 14 * flip}" cy="910" r="5" fill="#e8e0d0" fill-opacity=".8"/>')
+    # whisker pads with the pale rims
+    for cx in (1640, 1760):
+        o.append(f'<ellipse cx="{cx}" cy="1060" rx="86" ry="64" fill="#4a3522"/>')
+        o.append(f'<path d="M{cx - 70} 1092 Q{cx} 1132 {cx + 70} 1092" fill="none" stroke="#e9dcc4" stroke-width="7" stroke-linecap="round" stroke-opacity=".75"/>')
+    o.append('<clipPath id="cPads"><ellipse cx="1640" cy="1060" rx="86" ry="64"/><ellipse cx="1760" cy="1060" rx="86" ry="64"/></clipPath>')
+    fur(o, "cPads", (1550, 995, 1850, 1125), 900, 404, ["#2c1f14", "#4a3522", "#6e5032"], 6, 12, down=1.0)
+    # nose + mouth
+    o.append('<path d="M1652 1000 Q1700 978 1748 1000 Q1740 1030 1700 1040 Q1660 1030 1652 1000 Z" fill="#9a7563"/>'
+             '<path d="M1668 1004 Q1700 994 1732 1004" fill="none" stroke="#c9a08c" stroke-width="5" stroke-linecap="round"/>'
+             '<path d="M1700 1040 L1700 1062 M1700 1062 Q1688 1074 1674 1070 M1700 1062 Q1712 1074 1726 1070" fill="none" stroke="#1d140d" stroke-width="5" stroke-linecap="round"/>')
+    # THE DEWLAP: the fur roll under the chin, resting on the snow
+    dew = "M1450 1205 C1450 1140 1560 1130 1700 1130 C1840 1130 1950 1140 1950 1205 C1950 1285 1830 1310 1700 1310 C1570 1310 1450 1285 1450 1205 Z"
+    o.append(f'<path d="{dew}" transform="translate(0 14)" fill="#0c0805" fill-opacity=".6" filter="url(#glow)"/>')
+    o.append(f'<path d="{dew}" fill="url(#dew)"/>')
+    fur(o, "cDew", (1440, 1120, 1960, 1315), 3000, 505, ["#8a6a44", "#b48f5a", "#d2b07c", "#9a7748", "#6e5032"], 8, 18, down=1.4, op=.85)
+    o.append('<path d="M1500 1170 Q1700 1205 1900 1170" fill="none" stroke="#e9dcc4" stroke-width="22" stroke-opacity=".18" stroke-linecap="round" filter="url(#glow)"/>')
+    # the crease between chin and dewlap
+    o.append('<path d="M1478 1150 Q1700 1112 1922 1150" fill="none" stroke="#1a120b" stroke-width="12" stroke-opacity=".85" stroke-linecap="round"/>')
+    # fluff at its bottom edge
+    rnd = random.Random(55)
+    o.append('<g stroke="#c4a273" stroke-width="2.5" stroke-linecap="round" stroke-opacity=".8">')
+    for k in range(90):
+        t = k / 89
+        x = 1470 + 460 * t
+        y = 1300 - 40 * (2 * t - 1) ** 2 * 1.0 + (6 if 0.1 < t < 0.9 else -10)
+        o.append(f'<path d="M{x:.0f} {y:.0f} l{rnd.uniform(-5, 5):.1f} {rnd.uniform(6, 14):.1f}"/>')
+    o.append('</g>')
+    # whiskers
+    o.append('<g stroke="#f2f2ee" stroke-width="2.4" stroke-opacity=".85" fill="none" stroke-linecap="round">')
+    for dy, bend in ((0, -30), (18, -6), (36, 22)):
+        o.append(f'<path d="M1590 {1060 + dy} Q1300 {1040 + dy + bend} 1040 {1080 + dy + bend * 2}"/>')
+        o.append(f'<path d="M1810 {1060 + dy} Q2100 {1040 + dy + bend} 2380 {1080 + dy + bend * 2}"/>')
+    o.append('</g>')
+    # ---- the ushanka
+    for side, clip in (("L", "cFlapL"), ("R", "cFlapR")):
+        x0 = 1418 if side == "L" else 1892
+        o.append(f'<path d="M{x0} 730 L{x0 + 90} 730 L{x0 + 84} 1000 Q{x0 + 45} 1040 {x0 + 6} 1000 Z" fill="#2b2018"/>')
+        fur(o, clip, (x0 - 10, 720, x0 + 100, 1045), 700, 600 + x0, ["#1b140e", "#3a2c20", "#5a4532", "#2b2018"], 8, 16, down=2.0)
+    o.append('<path d="M1440 740 C1440 560 1560 505 1700 505 C1840 505 1960 560 1960 740 Z" fill="#2b2018"/>')
+    fur(o, "cCrown", (1430, 500, 1970, 750), 2600, 707, ["#1b140e", "#3a2c20", "#5a4532", "#2b2018", "#47382a"], 8, 18, down=0.6)
+    o.append('<path d="M1468 600 Q1700 470 1932 600" fill="none" stroke="#7d6a55" stroke-opacity=".35" stroke-width="10"/>')
+    o.append('<rect x="1430" y="690" width="540" height="120" rx="58" fill="#5a4532"/>')
+    fur(o, "cBrim", (1425, 685, 1975, 815), 2400, 808, ["#3a2c20", "#5a4532", "#7d6a55", "#9a8670", "#47382a"], 7, 15, down=1.0)
+    o.append('<path d="M1470 692 Q1700 672 1930 692" fill="none" stroke="#a8957d" stroke-opacity=".5" stroke-width="8" stroke-linecap="round"/>')
+    # snow on the crown
+    o.append('<path d="M1520 560 Q1600 505 1700 512 Q1810 505 1880 560 Q1840 552 1800 570 Q1760 548 1715 566 Q1660 545 1610 568 Q1565 552 1520 560 Z" fill="#f2f4f7"/>')
+    # red star badge on the brim
+    pts = []
+    for k in range(10):
+        r = 44 if k % 2 == 0 else 18
+        a = -math.pi / 2 + k * math.pi / 5
+        pts.append(f"{1700 + r * math.cos(a):.1f},{752 + r * math.sin(a):.1f}")
+    o.append(f'<polygon points="{" ".join(pts)}" fill="#c8241a" stroke="{AMBER}" stroke-width="4" stroke-linejoin="round"/>')
+    # ---- falling snow over everything
+    rnd = random.Random(1937)
+    o.append('<g fill="#f4f6f8">')
+    for _ in range(520):
+        x, y, r = rnd.uniform(0, W), rnd.uniform(0, H), rnd.choice((1.5, 2, 2.5, 3, 4, 5))
+        o.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{r}" fill-opacity="{rnd.uniform(.35, .9):.2f}"/>')
+    o.append('</g>')
+    # ---- words
+    header(o, W, "shdntw//sakura", "ССЫЛКА // DEPORTATION ORDER Nº 0451", "EDITION 2026", y=110, pad=160, size=20)
+    o.append(f'<g {MONO} font-size="34" letter-spacing="10" fill="{DIM}"><text x="160" y="300">OFF TO THE</text></g>')
+    o.append(f'<g {FACE} letter-spacing="4"><text x="160" y="500" font-size="230" fill="{FG}">GULAG</text>'
+             f'<text x="160" y="660" font-size="150" fill="none" stroke="{EMBER}" stroke-width="3">ГУЛАГ</text></g>')
+    o.append(f'<g {MONO} font-size="22" letter-spacing="5" fill="{DIM}">'
+             '<text x="160" y="730">PRISONER   1 BUN · AGOUTI · LARGE DEWLAP</text>'
+             '<text x="160" y="766">CRIME      CHEWED THE CHARGER CABLE</text>'
+             '<text x="160" y="802">SENTENCE   10 WINTERS · NO TREATS</text></g>')
+    for i, c in enumerate(PRISM):
+        o.append(f'<rect x="{160 + i * 64}" y="836" width="48" height="8" fill="{c}"/>')
+    o.append(f'<path d="M1915 1240 L2060 1300 L2110 1300" stroke="{EMBER}" stroke-width="3" fill="none"/>'
+             f'<circle cx="1915" cy="1240" r="7" fill="{EMBER}"/>'
+             f'<text x="2120" y="1308" {MONO} font-size="22" letter-spacing="4" fill="#1a1e25">DEWLAP · EXHIBIT A</text>')
+    ticks(o, W, H, pad=160, labels=False)
+    save("wallpapers/shadow-gulag.svg", o)
+
 if __name__ == "__main__":
     login()
     kanji()
     stencil()
     specimen()
+    gulag()
