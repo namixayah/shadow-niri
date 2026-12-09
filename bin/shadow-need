@@ -9,7 +9,7 @@
 # otherwise (hotkeys, the dock, login). Exit 0 when everything is there afterwards.
 set -uo pipefail
 
-CORE=(niri waybar swaync swaybg swayidle hyprlock fuzzel kitty jq librsvg libnotify python python-gobject gtk4
+CORE=(niri waybar swaync swaybg swayidle hyprlock fuzzel kitty jq librsvg libnotify python python-gobject python-cairo gtk4
       gtk4-layer-shell papirus-icon-theme adwaita-icon-theme xwayland-satellite polkit-gnome
       xdg-desktop-portal-gnome xdg-desktop-portal-gtk ttf-jetbrains-mono noto-fonts noto-fonts-cjk noto-fonts-emoji)
 # command → package, for the commands whose package has another name

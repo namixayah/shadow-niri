@@ -12,21 +12,22 @@
     "modules-center": ["clock#hud", "custom/date"],
     "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update", "custom/settings"],
 
-    // 端 / 窓: which face the hotkeys and bar buttons open (the TUI or the GTK windows). Click to switch.
+    // 窓 GUI · 端窓 HYBRID · 端 TUI (+ 箱N cubes on the shelf). Click: next mode · right-click: ◆ palette.
+    // In plain niri it is the old 端 / 窓 switch (which face the Shadow tools open).
     "custom/mode": {
-      "exec": "m=$(shadow-open --mode 2>/dev/null); if [ \"$m\" = tui ]; then echo '{\"text\":\"端 TUI\",\"class\":\"tui\",\"tooltip\":\"UI MODE: TERMINAL — click or Mod+Ctrl+T for the windows\"}'; else echo '{\"text\":\"窓 GUI\",\"class\":\"gui\",\"tooltip\":\"UI MODE: DESKTOP — click or Mod+Ctrl+T for the terminal UI\"}'; fi",
+      "exec": "shadow-hybrid status --waybar",
       "return-type": "json",
-      "interval": 30,
+      "interval": 5,
       "signal": 10,
-      "on-click": "shadow-open --toggle >/dev/null; pkill -RTMIN+10 waybar",
-      "on-click-right": "kitty --class shadow-tui -e shadow-tui"
+      "on-click": "shadow-hybrid mode cycle; pkill -RTMIN+10 waybar",
+      "on-click-right": "shadow-hybrid palette"
     },
 
     "niri/workspaces": {
       "format": "{icon}",
       "format-icons": {
         "1": "壱", "2": "弐", "3": "参", "4": "肆", "5": "伍",
-        "6": "陸", "7": "漆", "8": "捌", "9": "玖", "default": "◇"
+        "6": "陸", "7": "漆", "8": "捌", "9": "玖", "箱": "箱", "default": "◇"
       }
     },
 

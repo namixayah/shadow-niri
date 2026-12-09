@@ -117,6 +117,9 @@ spawn-at-startup "shadow-wallpaper" "restore"
 spawn-at-startup "shadow-idle"
 // After an update, triage what broke (Shadow: "repairs after updates, never during")
 // Anything the desktop needs that went missing (removed by hand, a renamed package): installed back
+// 端窓 HYBRID layer: only does something in the "shdntw//sakura hybrid" login session; in plain niri
+// it exits at once, so plain niri stays plain (the fallback). shadow-hybrid stop turns it off live.
+spawn-at-startup "shadow-hybrid" "daemon"
 spawn-at-startup "sh" "-c" "sleep 8; shadow-need --core"
 spawn-at-startup "sh" "-c" "sleep 20; shadow-fix triage --notify"
 
@@ -188,6 +191,17 @@ window-rule {
     match app-id="^(discord|vesktop|WebCord)$" title="^Discord Updater$"
     open-floating true
 }
+// 端 TUI faces opened by a flip or the palette: never dimmed text, like the terminal they replace
+window-rule {
+    match app-id="^shdntw\\.tui\\."
+    opacity 0.97
+}
+// the palette / shelf as plain windows (only without gtk4-layer-shell): float, centred
+window-rule {
+    match app-id="^shdntw\\.hybrid\\."
+    open-floating true
+    open-focused true
+}
 // video and games: full opacity even when unfocused
 window-rule {
     match app-id="^(mpv|vlc|steam_app_.*|gamescope)$"
@@ -248,7 +262,15 @@ binds {
     Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "shadow-open" "settings"; }
     // 端 TERMINAL UI: Mod+Shift+T always opens shadow-tui; Mod+Ctrl+T switches what the keys above open
     Mod+Shift+T hotkey-overlay-title="端 TERMINAL UI"      { spawn "kitty" "--class" "shadow-tui" "-e" "shadow-tui"; }
-    Mod+Ctrl+T hotkey-overlay-title="端 UI MODE GUI ⇄ TUI" { spawn "shadow-open" "--toggle"; }
+    Mod+Ctrl+T hotkey-overlay-title="端窓 MODE GUI → HYBRID → TUI" { spawn "shadow-hybrid" "mode" "cycle"; }
+    // 端窓 HYBRID: one window, two faces · the 箱 shelf · the palette (Mod+F stays niri's maximize)
+    Mod+X      hotkey-overlay-title="⇄ FLIP GUI / TUI FACE"  { spawn "shadow-hybrid" "flip"; }
+    Mod+Alt+X  hotkey-overlay-title="⇄ FLIP THE COLUMN"      { spawn "shadow-hybrid" "flip" "--column"; }
+    Mod+Ctrl+X hotkey-overlay-title="⇄ FLIP THE WORKSPACE"   { spawn "shadow-hybrid" "flip" "--workspace"; }
+    Mod+Z      hotkey-overlay-title="箱 TO THE SHELF"        { spawn "shadow-hybrid" "cube"; }
+    Mod+Shift+Z hotkey-overlay-title="箱 BACK FROM THE SHELF" { spawn "shadow-hybrid" "restore"; }
+    Mod+Alt+Z  hotkey-overlay-title="箱 HIDE / SHOW SHELF"   { spawn "shadow-hybrid" "shelf" "--toggle"; }
+    Mod+P      hotkey-overlay-title="◆ PALETTE"              { spawn "shadow-hybrid" "palette"; }
     Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
     Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "hyprlock"; }

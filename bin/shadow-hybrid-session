@@ -1,0 +1,10 @@
+#!/bin/sh
+# shdntw//sakura hybrid — the login entry's command: niri with the 端窓 HYBRID layer on top.
+# It only leaves a note for `shadow-hybrid daemon` (started by niri) and then starts niri the normal way,
+# so portals, password prompts, notifications and the keyring come up exactly as in plain niri.
+# Plain "niri" in the login list is the fallback: it never sees the note and stays plain.
+rt=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+rm -f "$rt/shdntw-hybrid.active"
+date +%s > "$rt/shdntw-hybrid.session" 2>/dev/null
+if command -v niri-session >/dev/null 2>&1; then exec niri-session; fi
+exec niri --session

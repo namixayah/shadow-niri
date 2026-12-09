@@ -42,6 +42,7 @@ tooltip label { color: @fg; }
 }
 #custom-mode.gui { color: @amber; border-left: 2px solid @amber; }
 #custom-mode.tui { color: @cyan;  border-left: 2px solid @cyan; }
+#custom-mode.hybrid { color: @fg; border-left: 2px solid @signal; }
 #custom-mode:hover { border-color: @fg; }
 #workspaces { padding: 0 8px; }
 #workspaces button {

@@ -49,7 +49,7 @@ PKGS=(
   # shell: bars, launcher, notifications + quick settings, lock, idle, wallpaper
   waybar fuzzel swaync hyprlock swayidle swaybg libnotify
   # 始 app drawer + 設定 settings (GTK4 / Python), icons for the drawer, dock and launcher
-  python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme
+  python python-gobject python-cairo gtk4 gtk4-layer-shell papirus-icon-theme
   # apps' windows on niri: Qt native on Wayland, dark GTK3 theme, one cursor theme, clipboard tools
   qt5-wayland qt6-wayland adw-gtk-theme adwaita-icon-theme wl-clipboard
   # terminal + TUI apps
@@ -88,6 +88,10 @@ system_part() {
   $SUDO install -Dm644 "$HERE/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf" /usr/local/share/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf
   $SUDO install -Dm644 "$HERE/fonts/shdntw-sakura/OFL.txt" /usr/local/share/fonts/shdntw-sakura/OFL.txt
   $SUDO fc-cache -f /usr/local/share/fonts >/dev/null 2>&1 || true
+  # login entries: 端窓 shdntw//sakura hybrid (niri + the hybrid layer) and 端 terminal; plain niri stays
+  echo "■ login sessions: shdntw//sakura hybrid · terminal (plain niri is the fallback)"
+  $SUDO install -Dm644 "$HERE/boot/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
+  $SUDO install -Dm644 "$HERE/boot/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
 
   echo "■ services"
   local now=(--now); in_chroot && now=()

@@ -172,6 +172,8 @@ greetd() {
   run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/lib/shdntw-sakura/shdntw-greeter
   # 端 the terminal session (shadow-tui on the console, no niri), listed by both greeters
   run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
+  # 端窓 the hybrid session (niri + shadow-hybrid); plain niri stays in the list as the fallback
+  run $SUDO install -Dm644 "$HERE/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
   if [[ -e /usr/local/share/shdntw-sessions ]]; then run $SUDO rm -rf /usr/local/share/shdntw-sessions; fi
   # the login comes after the splash, not on top of it (greetd on tty1 used to cut the splash short)
   run $SUDO install -d /etc/systemd/system/greetd.service.d

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=shdntw//sakura hybrid
+Comment=niri with TUI and GUI side by side: flip faces, the 箱 shelf, the palette. Plain niri is the fallback.
+Exec=/usr/local/bin/shadow-hybrid-session
+Type=Application
+DesktopNames=niri

@@ -125,6 +125,21 @@ else
   else ok "login: tuigreet on the console"; fi
 fi
 
+# ------------------------------------------------------------------ 4c. 端窓 hybrid layer
+head_ "HYBRID"
+if [[ -f /usr/share/wayland-sessions/shdntw-hybrid.desktop ]]; then ok "login entry: shdntw//sakura hybrid (plain niri stays as the fallback)"
+else bad "no hybrid login entry"; FIXES+=("rootrun install -Dm644 '$REPO/boot/greetd/shdntw-hybrid.desktop' /usr/share/wayland-sessions/shdntw-hybrid.desktop"); fi
+if [[ -n ${NIRI_SOCKET:-} ]]; then
+  if "$REPO/bin/shadow-hybrid" status | grep -q '"session": "hybrid"'; then
+    pgrep -u "$UID" -f "shadow-hybrid daemon" >/dev/null && ok "hybrid session, layer running" || bad "hybrid session but the layer isn't running (start: shadow-hybrid daemon &)"
+  else note "plain niri session — log in to shdntw//sakura hybrid for the 端窓 layer"; fi
+  pgrep -u "$UID" -x swaync >/dev/null && ok "notifications: swaync running" || { bad "no notification daemon"; FIXES+=("niri msg action spawn -- swaync"); }
+  if [[ -x /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 ]]; then
+    pgrep -u "$UID" -f polkit-gnome-authentication-agent-1 >/dev/null && ok "password prompts: polkit agent running" \
+      || { bad "no polkit agent — password prompts fail"; FIXES+=("niri msg action spawn -- /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"); }
+  fi
+fi
+
 # ------------------------------------------------------------------ 5. live test: start each app for a moment
 if (( LIVE )) && [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
   head_ "LIVE TEST (each window opens for 4 s)"

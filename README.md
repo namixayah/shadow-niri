@@ -91,6 +91,37 @@ shadow-open settings         # what the hotkeys run: the GTK window or the TUI, 
 
 Keys: ←/→ or Tab change page, ↑/↓ or j/k move, ↵ runs, r refreshes, Esc goes back, q quits, ? help.
 
+## 端窓 Hybrid — TUI and GUI side by side
+
+Pick **shdntw//sakura hybrid** on the login screen. It is niri with a layer on top (`shadow-hybrid`), not a
+new compositor, so every niri key, window rule, portal, password prompt, notification and the keyring work
+exactly as in plain niri. **Plain *niri* stays in the login list as the fallback**, and `shadow-hybrid stop`
+turns the layer off in a running session. If the layer ever fails, niri keeps running underneath.
+
+| Key | What it does |
+|---|---|
+| **Mod+X** | ⇄ flip the focused window to its other face: Firefox ⇄ w3m, Nautilus ⇄ yazi, Resources ⇄ btop, Amberol ⇄ cmus, Thunderbird ⇄ aerc, VS Code ⇄ nvim, Settings ⇄ shadow-tui. The folder, file or page carries over where it can be read |
+| **Mod+Alt+X / Mod+Ctrl+X** | flip the whole column / workspace |
+| **Mod+Z** | 箱 put the window on the shelf (cubes at the bottom of the screen) |
+| **Mod+Shift+Z** | bring the newest cube back (or click it; right-click closes it) |
+| **Mod+Alt+Z** | hide / show the shelf |
+| **Mod+P** | ◆ palette: every app in a 窓 GUI and a 端 TUI column, Tab switches face |
+| **Mod+Ctrl+T** | mode: 窓 GUI → 端窓 HYBRID → 端 TUI (whole screen text: text bar, GUI windows float on top) |
+
+Nothing is lost on a flip: a face that could hold unsaved work (editor, mail, music, a browser's tabs) is
+**parked on the shelf**, not closed, and comes back on the next flip. Only viewers (btop, w3m, yazi, the
+Shadow tools) are closed. Mod+F stays niri's maximize, Mod+Shift+F full screen (the bar and the shelf
+hide under a full-screen window by themselves).
+
+**Apps with known trouble on niri / Hyprland are never moved, floated, parked or flipped**: games and
+Steam (`steam_app_*`, gamescope, Lutris, Heroic), Wine / Proton (`*.exe`), OBS, Zoom, JetBrains pop-ups,
+portal file pickers and screen-share dialogs, polkit / keyring password prompts, picture-in-picture.
+Add your own: `"hybrid_never": ["regex"]` in `~/.config/shadow-niri/settings.json`. Your own face
+pairs: `~/.config/shadow-niri/faces.json` (same shape as `FACES` in `bin/shadow-hybrid`).
+The layer also restarts the notification daemon and the password-prompt agent if they aren't running;
+in plain niri, 修理 FIX CENTER → *No notifications / password prompts* does the same.
+Check it: `shadow-hybrid check` · log: `~/.local/state/shadow-niri/shadow-hybrid.log`.
+
 ## 字 The font — shdntw sakura
 
 `fonts/shdntw-sakura/ShdntwSakura-Regular.ttf` is the shdntw//sakura lettering as a real font, for English
