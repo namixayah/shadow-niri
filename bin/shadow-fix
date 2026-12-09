@@ -49,6 +49,7 @@ issue core     SYSTEM "Desktop parts missing (bar, drawer, wallpaper, lock, icon
 issue icons    APPS   "Icons look mixed / missing in the drawer, dock and settings → one theme" "fix_icons check" "fix_icons apply" n
 issue walls    APPS   "Black screen instead of a wallpaper → render the bundled ones, restart swaybg" "fix_walls check" "fix_walls apply" n
 issue splash   SYSTEM "No boot splash / text scrolls at boot → Plymouth theme + quiet splash + early KMS" "fix_splash check" "fix_splash apply" y
+issue greeter  SYSTEM "No shdntw//sakura login screen (greetd not set up / not enabled)" "fix_greeter check" "fix_greeter apply" y
 issue wifi     SYSTEM "Wi-Fi keeps cutting out: two network managers / Wi-Fi power saving" "fix_wifi check" "fix_wifi apply" y
 issue preload  SYSTEM "Apps never open: GTK4 / layer-shell preloaded into everything (LD_PRELOAD)" "fix_preload check" "fix_preload apply" n
 issue session  SYSTEM "Apps from the drawer / D-Bus never open: session env not imported (plain \`niri\` start)" "fix_session check" "fix_session apply" n
@@ -163,6 +164,19 @@ fix_splash() {
     return 1
   fi
   rootrun "$REPO/boot/install-boot.sh" --plymouth --yes
+}
+
+fix_greeter() {
+  # greetd installed, enabled as the display manager, with the shdntw//sakura config
+  if [[ $1 == check ]]; then
+    local dm; dm=$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null)" 2>/dev/null)
+    pacman -Q greetd >/dev/null 2>&1 || return 0
+    systemctl is-enabled --quiet greetd.service 2>/dev/null || return 0
+    [[ -z $dm || $dm == greetd.service ]] || return 0
+    grep -qs 'shdntw//sakura' /etc/greetd/config.toml || return 0
+    return 1
+  fi
+  rootrun "$REPO/boot/install-boot.sh" --greetd --yes
 }
 
 fix_wifi() {

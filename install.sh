@@ -23,13 +23,13 @@ shopt -s extglob
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 DO_SYSTEM=1; DO_USER=1; YES=0; ARTCRAFT=0; TUI_LOGIN=()
-BOOT=(--grub --plymouth --greetd --quiet)        # all in one: the boot chain is part of the install
+BOOT=(--greetd --grub --plymouth --quiet)        # all in one: the boot chain is part of the install
 for a in "$@"; do
   case $a in
     --system) DO_USER=0 ;;
     --user)   DO_SYSTEM=0 ;;
     --yes|--noconfirm|-y) YES=1 ;;
-    --boot)   BOOT=(--grub --plymouth --greetd --quiet) ;;
+    --boot)   BOOT=(--greetd --grub --plymouth --quiet) ;;
     --boot=*) BOOT=(); IFS=, read -ra _parts <<<"${a#*=}"; for p in "${_parts[@]}"; do BOOT+=("--$p"); done ;;
     --no-boot) BOOT=() ;;
     --tui-login) TUI_LOGIN=(--tui-login) ;;

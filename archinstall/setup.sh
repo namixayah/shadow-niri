@@ -18,14 +18,14 @@ cd /   # runuser keeps the cwd; /root is unreadable for the user
 REPO="https://github.com/namixayah/shadow-niri.git"
 BRANCH="main"
 USERNAME=""
-BOOT=(--grub --plymouth --greetd --quiet); TUI_LOGIN=()
+BOOT=(--greetd --grub --plymouth --quiet); TUI_LOGIN=()
 
 for a in "$@"; do
   case $a in
     --user=*)   USERNAME=${a#*=} ;;
     --repo=*)   REPO=${a#*=} ;;
     --branch=*) BRANCH=${a#*=} ;;
-    --boot)     BOOT=(--grub --plymouth --greetd --quiet) ;;
+    --boot)     BOOT=(--greetd --grub --plymouth --quiet) ;;
     --boot=*)   BOOT=(); IFS=, read -ra parts <<<"${a#*=}"; for p in "${parts[@]}"; do BOOT+=("--$p"); done ;;
     --no-boot)  BOOT=() ;;
     --tui-login) TUI_LOGIN=(--tui-login) ;;

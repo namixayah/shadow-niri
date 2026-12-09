@@ -13,7 +13,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 DRY=0; YES=0; TUI_LOGIN=0; WANT=()
 for a in "$@"; do case $a in --yes) YES=1 ;; --dry-run) DRY=1 ;; --tui-login) TUI_LOGIN=1 ;;
   --grub|--plymouth|--greetd|--quiet) WANT+=("${a#--}") ;; esac; done
-(( ${#WANT[@]} )) || WANT=(grub plymouth greetd quiet)
+(( ${#WANT[@]} )) || WANT=(greetd grub plymouth quiet)
 
 run() { echo "  \$ $*"; (( DRY )) || "$@"; }
 ask() { if (( YES )); then echo "■ $1 [yes]"; return 0; fi; read -rp "■ $1 [y/N] " r; [[ $r == y || $r == Y ]]; }
@@ -132,13 +132,6 @@ plymouth() {
   fi
   # kernel line: splash on, boot text off (otherwise kernel / udev messages draw over the splash)
   kernel_params "${KPARAMS[@]}"
-  # login screen after the splash, not on top of it (greetd on tty1 used to cut the splash short)
-  if systemctl list-unit-files greetd.service >/dev/null 2>&1; then
-    (( DRY )) || $SUDO install -d /etc/systemd/system/greetd.service.d
-    (( DRY )) || printf '[Unit]\nAfter=plymouth-quit-wait.service\nConflicts=getty@tty1.service\nAfter=getty@tty1.service\n' \
-      | $SUDO tee /etc/systemd/system/greetd.service.d/shadow-splash.conf >/dev/null
-    echo "  greetd waits for the splash to finish"
-  fi
   run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs
 }
 
@@ -146,40 +139,59 @@ plymouth() {
 greetd() {
   ask "Use greetd as the login screen (disables your current display manager)?" || return 0
   backup /etc/greetd/config.toml
+  # tuigreet always: it's the console login and the fallback when the graphical one can't start
+  run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-tuigreet
   if (( ! TUI_LOGIN )); then
     # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
-    if run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-regreet cage papirus-icon-theme; then
+    if run $SUDO pacman -S "${PACFLAGS[@]}" greetd-regreet cage papirus-icon-theme; then
       mkdir -p "$TMP/login"
-      rsvg-convert -w 1920 -h 1080 -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"
-      run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
+      if rsvg-convert -w 1920 -h 1080 -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"; then
+        run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
+      else
+        echo "  ▲ couldn't render the login picture — ReGreet shows a plain background"
+      fi
       backup /etc/greetd/regreet.toml; backup /etc/greetd/regreet.css
       run $SUDO install -Dm644 "$HERE/greetd/regreet.toml" /etc/greetd/regreet.toml
       run $SUDO install -Dm644 "$HERE/greetd/regreet.css" /etc/greetd/regreet.css
       run $SUDO install -Dm644 "$HERE/greetd/config-regreet.toml" /etc/greetd/config.toml
-      # wlroots + the proprietary NVIDIA driver: an invisible cursor without this
-      if lspci 2>/dev/null | grep -qiE 'VGA.*NVIDIA|3D.*NVIDIA'; then
-        run $SUDO sed -i 's|^command = "cage |command = "env WLR_NO_HARDWARE_CURSORS=1 cage |' /etc/greetd/config.toml
-      fi
       # ReGreet keeps the last user / session in /var/lib/regreet (the package's tmpfiles.d entry)
       (( DRY )) || $SUDO systemd-tmpfiles --create >/dev/null 2>&1 || true
-      echo "  login: ReGreet with the shdntw//sakura picture"
+      echo "  login: ReGreet with the shdntw//sakura picture (console login if it can't start)"
     else
       echo "  ▲ ReGreet couldn't be installed — using the console login (tuigreet) instead"
       TUI_LOGIN=1
     fi
   fi
   if (( TUI_LOGIN )); then
-    run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-tuigreet
     run $SUDO install -Dm644 "$HERE/greetd/config.toml" /etc/greetd/config.toml
     echo "  login: tuigreet on the console (no picture: a text console can't show one)"
   fi
+  run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/lib/shdntw-sakura/shdntw-greeter
   # 端 the terminal session (shadow-tui on the console, no niri), listed by both greeters
   run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
-  [[ -e /usr/local/share/shdntw-sessions ]] && run $SUDO rm -rf /usr/local/share/shdntw-sessions
-  local dm; dm=$(systemctl show -p Id --value display-manager.service 2>/dev/null || true)
-  if [[ -n $dm && $dm != greetd.service ]]; then run $SUDO systemctl disable "$dm"; fi
-  run $SUDO systemctl enable greetd.service
-  echo "  takes effect at the next boot"
+  if [[ -e /usr/local/share/shdntw-sessions ]]; then run $SUDO rm -rf /usr/local/share/shdntw-sessions; fi
+  # the login comes after the splash, not on top of it (greetd on tty1 used to cut the splash short)
+  run $SUDO install -d /etc/systemd/system/greetd.service.d
+  (( DRY )) || printf '[Unit]\nAfter=plymouth-quit-wait.service\nConflicts=getty@tty1.service\nAfter=getty@tty1.service\n' \
+    | $SUDO tee /etc/systemd/system/greetd.service.d/shadow-splash.conf >/dev/null
+  # switch off the current display manager. `systemctl show display-manager.service` names the unit
+  # itself when there is none (a fresh Arch install), so read the alias link instead.
+  local dm=""
+  if [[ -L /etc/systemd/system/display-manager.service ]]; then
+    dm=$(basename "$(readlink -f /etc/systemd/system/display-manager.service)")
+  fi
+  if [[ -n $dm && $dm != greetd.service ]]; then
+    run $SUDO systemctl disable "$dm" || echo "  ▲ couldn't disable $dm — greetd takes the display-manager slot anyway"
+  fi
+  # --force: take over the display-manager.service alias even if another one still holds it
+  run $SUDO systemctl enable --force greetd.service
+  if (( ! DRY )); then
+    if systemctl is-enabled --quiet greetd.service 2>/dev/null; then
+      echo "  ✓ greetd is enabled — the login screen shows from the next boot"
+    else
+      echo "  ▲ greetd isn't enabled — run: sudo systemctl enable --force greetd.service"; return 1
+    fi
+  fi
 }
 
 # ---------------------------------------------------------------- silent boot and shutdown
@@ -220,5 +232,14 @@ quiet() {
   echo "  quiet from the boot menu to the login and back. One verbose boot: press E in GRUB, delete 'quiet splash', F10."
 }
 
-for w in "${WANT[@]}"; do "$w"; done
+# each part on its own: a failing GRUB or splash step doesn't stop the login screen from being set up
+FAILED=()
+for w in "${WANT[@]}"; do
+  set +e; ( set -e; "$w" ); rc=$?; set -e
+  (( rc == 0 )) || { FAILED+=("$w"); echo "  ▲ $w stopped with an error (exit $rc) — the other parts go on"; }
+done
+if (( ${#FAILED[@]} )); then
+  echo "■ done, except: ${FAILED[*]} — rerun just that: ./boot/install-boot.sh --yes${FAILED[*]/#/ --}"
+  exit 1
+fi
 echo "■ DONE — reboot to see it. Undo: restore the *.shadow-bak-$STAMP files and rerun grub-mkconfig / mkinitcpio -P."

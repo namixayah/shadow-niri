@@ -102,6 +102,20 @@ if [[ -f $STATE/apps-layer-broken ]]; then
   FIXES+=("layer")
 fi
 
+# ------------------------------------------------------------------ 4b. login screen (greetd)
+head_ "LOGIN SCREEN"
+DM=$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null)" 2>/dev/null)
+if ! pacman -Q greetd >/dev/null 2>&1; then
+  bad "greetd isn't installed — no shdntw//sakura login screen"; FIXES+=("greeter")
+elif ! systemctl is-enabled --quiet greetd.service 2>/dev/null || [[ -n $DM && $DM != greetd.service ]]; then
+  bad "greetd is installed but not the login screen (display manager: ${DM:-none})"; FIXES+=("greeter")
+elif ! grep -qs 'shdntw//sakura' /etc/greetd/config.toml; then
+  bad "greetd uses its default config, not the shdntw//sakura login"; FIXES+=("greeter")
+else
+  if grep -qs shdntw-greeter /etc/greetd/config.toml; then ok "login: ReGreet with the picture (console login as fallback)"
+  else ok "login: tuigreet on the console"; fi
+fi
+
 # ------------------------------------------------------------------ 5. live test: start each app for a moment
 if (( LIVE )) && [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
   head_ "LIVE TEST (each window opens for 4 s)"
@@ -149,6 +163,9 @@ for f in "${FIXES[@]}"; do
         ln -sfn "$REPO/waybar/$x" "$CFG/waybar/$x"
       done
       echo "  waybar config linked" ;;
+    greeter)
+      echo "  setting up the login screen (asks your password once)"
+      rootrun bash "$REPO/boot/install-boot.sh" --greetd --yes ;;
     layer)
       rm -f "$STATE/apps-layer-broken" "$STATE/apps-layer-starting"; echo "  drawer overlay re-enabled" ;;
     *) echo "  \$ $f"; eval "$f" ;;
