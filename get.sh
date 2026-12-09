@@ -4,9 +4,12 @@
 #   curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 #
 # Options go after `bash -s --`:
-#   curl -fsSL …/get.sh | bash -s -- --boot          also theme GRUB + Plymouth + greetd login
-#   curl -fsSL …/get.sh | bash -s -- --yes           no questions (pacman --noconfirm, boot steps auto-yes)
-#   --boot=plymouth,greetd   only some boot parts      --dir PATH    clone somewhere else (default ~/shadow-niri)
+# All in one: the desktop, the font, the boot menu theme, the splash, the login screen with its picture and
+# the silent boot / shutdown. One question at the start (none with --yes).
+#   curl -fsSL …/get.sh | bash -s -- --yes           no questions at all (pacman --noconfirm too)
+#   --no-boot                leave the boot chain out  --boot=plymouth,greetd  only some boot parts
+#   --tui-login              console login, no picture --artcraft  also the ArtCraft Launcher
+#   --dir PATH               clone somewhere else (default ~/shadow-niri)
 #   --branch NAME            another branch            --repo URL    another fork / mirror
 #
 # What it does: installs git, clones (or fast-forwards) the repo, then runs ./install.sh, which installs
@@ -28,8 +31,8 @@ main() {
       --dir)      dir=$2; shift ;;
       --dir=*)    dir=${1#*=} ;;
       --yes|-y)   yes=1; pass+=(--yes) ;;
-      --boot|--boot=*) pass+=("$1") ;;
-      -h|--help)  sed -n '2,16p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null || echo "see the header of get.sh"; return 0 ;;
+      --boot|--boot=*|--no-boot|--tui-login|--artcraft) pass+=("$1") ;;
+      -h|--help)  sed -n '2,18p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null || echo "see the header of get.sh"; return 0 ;;
       *) echo "unknown option: $1" >&2; return 2 ;;
     esac
     shift
@@ -49,7 +52,7 @@ main() {
       || curl -fsSL "https://raw.githubusercontent.com/namixayah/shadow-niri/${branch}/archinstall/setup.sh" -o "$tmp" \
       || die "could not download archinstall/setup.sh"
     local boot=()
-    for a in "${pass[@]}"; do [[ $a == --boot* ]] && boot+=("$a"); done
+    for a in "${pass[@]}"; do [[ $a == --boot* || $a == --no-boot || $a == --tui-login ]] && boot+=("$a"); done
     bash "$tmp" --repo="$repo" --branch="$branch" "${boot[@]}"
     return
   fi

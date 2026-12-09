@@ -1,30 +1,40 @@
 #!/usr/bin/env bash
 # shdntw//sakura installer — Arch Linux.
 #
-#   ./install.sh                  everything, as your normal user (asks sudo for the system part)
-#   ./install.sh --system [--yes] root part only: packages, tools in /usr/local/bin, services
-#   ./install.sh --user           user part only: configs into ~/.config, wallpapers, prompt (no sudo)
-#   ./install.sh --boot           also the themed boot chain (GRUB, Plymouth, greetd) — see boot/install-boot.sh
+#   ./install.sh                  EVERYTHING, all in one: packages, tools, font, configs, wallpapers, services,
+#                                 the boot menu theme, the boot splash, the login screen with its picture and
+#                                 the silent boot / shutdown. One question at the start, then it runs through.
+#   --yes                         not even that question (pacman --noconfirm too)
+#   --no-boot                     leave GRUB / Plymouth / the login screen / the kernel line alone
+#   --boot=grub,plymouth,greetd,quiet   only those boot parts
+#   --tui-login                   the console login (tuigreet) instead of the one with the picture (ReGreet)
+#   --artcraft                    also the ArtCraft Launcher (big download: PhotoCraft, VectorCraft, …)
+#   --system [--yes]              root part only: packages, tools in /usr/local/bin, font, services, boot chain
+#   --user                        user part only: configs into ~/.config, wallpapers, prompt (no sudo)
 #
 # One line, on a fresh Arch install, as your normal user:
 #   curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 #
 # Safe inside archinstall's chroot: services are enabled without being started.
-# Existing configs are backed up, never overwritten. The boot chain is separate: ./boot/install-boot.sh
+# Existing files are backed up, never overwritten (configs: *.bak-DATE, boot files: *.shadow-bak-DATE).
 set -euo pipefail
 shopt -s extglob
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-DO_SYSTEM=1; DO_USER=1; YES=0; BOOT=()
+DO_SYSTEM=1; DO_USER=1; YES=0; ARTCRAFT=0; TUI_LOGIN=()
+BOOT=(--grub --plymouth --greetd --quiet)        # all in one: the boot chain is part of the install
 for a in "$@"; do
   case $a in
     --system) DO_USER=0 ;;
     --user)   DO_SYSTEM=0 ;;
-    --yes|--noconfirm) YES=1 ;;
+    --yes|--noconfirm|-y) YES=1 ;;
     --boot)   BOOT=(--grub --plymouth --greetd --quiet) ;;
-    --boot=*) IFS=, read -ra _parts <<<"${a#*=}"; for p in "${_parts[@]}"; do BOOT+=("--$p"); done ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --boot=*) BOOT=(); IFS=, read -ra _parts <<<"${a#*=}"; for p in "${_parts[@]}"; do BOOT+=("--$p"); done ;;
+    --no-boot) BOOT=() ;;
+    --tui-login) TUI_LOGIN=(--tui-login) ;;
+    --artcraft) ARTCRAFT=1 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -218,9 +228,36 @@ user_part() {
 }
 
 boot_part() {
-  echo "■ boot chain: ${BOOT[*]}"
-  local y=(); (( YES || BOOT_YES )) && y=(--yes)
-  bash "$HERE/boot/install-boot.sh" "${y[@]}" "${BOOT[@]}"
+  echo "■ boot chain: ${BOOT[*]#--}"
+  # confirmed once at the start: no question per part. A failing part doesn't undo the desktop.
+  bash "$HERE/boot/install-boot.sh" --yes "${BOOT[@]}" "${TUI_LOGIN[@]}" || echo "  ▲ the boot chain stopped early — see above; rerun: ./boot/install-boot.sh"
+}
+
+# one question at the start, on the terminal even under `curl | bash` (stdin is the script there)
+confirm_plan() {
+  (( YES )) && return 0
+  { exec 3</dev/tty; } 2>/dev/null || return 0         # no terminal at all: go ahead, like --yes
+  local boot_txt="boot menu theme · boot splash · login screen ($([[ -n ${TUI_LOGIN[*]} ]] && echo console || echo with picture)) · silent boot + shutdown"
+  (( ${#BOOT[@]} == 4 )) || boot_txt="boot parts: ${BOOT[*]//--/}"
+  (( ${#BOOT[@]} )) || boot_txt="boot chain: skipped (--no-boot)"
+  cat <<PLAN
+
+■ shdntw//sakura — all in one
+  desktop   niri · bar · drawer · settings · terminal UI · fix center · lock screen · wallpapers
+  font      shdntw sakura (Latin + Japanese) for the theme, boot and login
+  system    packages · NetworkManager (Wi-Fi fixes) · Bluetooth · power profiles · keyring
+  $( ((DO_SYSTEM)) && echo "boot      $boot_txt" || echo "boot      (not with --user)")
+  artcraft  $( ((ARTCRAFT)) && echo "ArtCraft Launcher" || echo "no (add --artcraft, or later: 設定 SETTINGS → 芸 ARTCRAFT)")
+  Every file it replaces is backed up. Your sudo password is asked once.
+
+PLAN
+  local r
+  read -rp "■ Install everything? [Y]es / [s]kip the boot part / [n]o " r <&3 || r=y
+  exec 3<&-
+  case $r in
+    [Nn]*) echo "nothing changed."; exit 0 ;;
+    [Ss]*) BOOT=() ;;
+  esac
 }
 
 if (( DO_SYSTEM )) && (( DO_USER )) && [[ $EUID -eq 0 ]]; then
@@ -228,31 +265,27 @@ if (( DO_SYSTEM )) && (( DO_USER )) && [[ $EUID -eq 0 ]]; then
   echo "or split it: sudo ./install.sh --system, then ./install.sh --user" >&2
   exit 1
 fi
+confirm_plan
+# sudo once up front and kept alive, so a long install doesn't stop halfway for the password again
+if (( DO_SYSTEM )) && [[ -n $SUDO ]]; then
+  $SUDO -v || { echo "sudo is needed for the system part" >&2; exit 1; }
+  while true; do sleep 50; $SUDO -n true 2>/dev/null || exit; kill -0 $$ 2>/dev/null || exit; done &
+  KEEPALIVE=$!; trap 'kill $KEEPALIVE 2>/dev/null' EXIT
+fi
 (( DO_SYSTEM )) && system_part
 (( DO_USER )) && user_part
-# No splash yet? Offer it (the boot chain changes boot files, so it is asked, never done silently).
-# Asked on the terminal even under `curl | bash`, where stdin is the script itself.
-BOOT_YES=0
-if (( ! ${#BOOT[@]} && DO_SYSTEM && ! YES )) && [[ ! -d /usr/share/plymouth/themes/shadow-niri ]] && ! in_chroot \
-   && { exec 3</dev/tty; } 2>/dev/null; then
-  read -rp "■ Also install the boot splash + GRUB theme (shows shdntw//sakura while booting)? [Y/n] " r <&3 || r=n
-  exec 3<&-
-  if [[ ! $r =~ ^[Nn] ]]; then BOOT=(--grub --plymouth --quiet); BOOT_YES=1; fi
-fi
-(( ${#BOOT[@]} )) && boot_part
-# 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads, so asked, never assumed.
-if (( DO_USER && ! YES )) && command -v pacman >/dev/null && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1 \
-   && { exec 3</dev/tty; } 2>/dev/null; then
-  read -rp "■ Install the ArtCraft Launcher (installs + updates PhotoCraft, VectorCraft, FilmCraft…)? [y/N] " r <&3 || r=n
-  exec 3<&-
-  [[ $r =~ ^[Yy] ]] && "$HERE/bin/shadow-artcraft" install craft-launcher </dev/tty || true
+(( DO_SYSTEM && ${#BOOT[@]} )) && boot_part
+# 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads: only with --artcraft.
+if (( DO_USER && ARTCRAFT )) && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1; then
+  echo "■ ArtCraft Launcher"
+  "$HERE/bin/shadow-artcraft" install craft-launcher || echo "  ▲ ArtCraft didn't install — 設定 SETTINGS → 芸 ARTCRAFT"
 fi
 
 cat <<'EOF'
-■ DONE
-  Start from a TTY:    niri-session      (or pick "Niri" in your display manager)
+■ DONE — reboot to see all of it (boot menu, splash, login picture)
+  Log in:              pick "niri" on the login screen (or "shdntw//sakura — terminal" for the TUI only)
   Campus Wi-Fi:        shadow-wifi campus ucalgary     /  shadow-wifi campus eduroam
-  Boot chain (opt-in): ./boot/install-boot.sh --dry-run   then without --dry-run
+  Boot chain again:    ./boot/install-boot.sh   (one part: --grub --plymouth --greetd --quiet)
   Something won't open: shadow-doctor   (shadow-doctor --fix repairs it)
   Art apps:            設定 SETTINGS → 芸 ARTCRAFT   or   shadow-artcraft install photocraft vectorcraft …
   Keys: Mod+Return term · Mod+Space 始 apps · Mod+D quick launch · Mod+Comma 設定 settings

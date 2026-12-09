@@ -2,11 +2,13 @@
 # shdntw//sakura — archinstall hook. Runs as root inside the new system's chroot, at the end of
 # archinstall (its "custom commands"), after your user account exists.
 #
-#   bash setup.sh [--user NAME] [--boot | --boot=grub,plymouth,greetd,quiet] [--repo URL] [--branch B]
+#   bash setup.sh [--user NAME] [--no-boot | --boot=grub,plymouth,greetd,quiet] [--tui-login] [--repo URL] [--branch B]
 #
-#   --user   who gets the desktop (default: the first normal account, UID >= 1000)
-#   --boot   also install the boot chain unattended: GRUB theme, Plymouth splash, greetd login, silent boot
-#            (or name the parts: --boot=plymouth,greetd)
+#   All in one, like ./install.sh: the desktop AND the boot chain (GRUB theme, Plymouth splash, the login
+#   screen with its picture, silent boot / shutdown), unattended.
+#   --user       who gets the desktop (default: the first normal account, UID >= 1000)
+#   --no-boot    leave the boot chain out · --boot=plymouth,greetd only those parts
+#   --tui-login  the console login (tuigreet) instead of the one with the picture
 #   --repo   where to clone from (default: the GitHub repo; a local path or file:// works too)
 #
 # The repo is cloned into the user's home (~/shadow-niri) because the configs are symlinks into it.
@@ -16,7 +18,7 @@ cd /   # runuser keeps the cwd; /root is unreadable for the user
 REPO="https://github.com/namixayah/shadow-niri.git"
 BRANCH="main"
 USERNAME=""
-BOOT=()
+BOOT=(--grub --plymouth --greetd --quiet); TUI_LOGIN=()
 
 for a in "$@"; do
   case $a in
@@ -24,8 +26,10 @@ for a in "$@"; do
     --repo=*)   REPO=${a#*=} ;;
     --branch=*) BRANCH=${a#*=} ;;
     --boot)     BOOT=(--grub --plymouth --greetd --quiet) ;;
-    --boot=*)   IFS=, read -ra parts <<<"${a#*=}"; for p in "${parts[@]}"; do BOOT+=("--$p"); done ;;
-    -h|--help)  sed -n '2,12p' "$0"; exit 0 ;;
+    --boot=*)   BOOT=(); IFS=, read -ra parts <<<"${a#*=}"; for p in "${parts[@]}"; do BOOT+=("--$p"); done ;;
+    --no-boot)  BOOT=() ;;
+    --tui-login) TUI_LOGIN=(--tui-login) ;;
+    -h|--help)  sed -n '2,13p' "$0"; exit 0 ;;
   esac
 done
 # also accept "--user NAME" / "--repo URL" with a space
@@ -59,18 +63,18 @@ else
 fi
 
 log "system part (packages, tools, services)"
-bash "$DEST/install.sh" --system --yes
+bash "$DEST/install.sh" --system --yes --no-boot     # the boot chain comes below, once
 
 log "user part (configs for $USERNAME)"
-runuser -l "$USERNAME" -c "bash '$DEST/install.sh' --user"
+runuser -l "$USERNAME" -c "bash '$DEST/install.sh' --user --yes"
 
 # zsh with the ▌SHADOW prompt as the login shell
 chsh -s /usr/bin/zsh "$USERNAME" >/dev/null && echo "  login shell: zsh"
 
 if (( ${#BOOT[@]} )); then
   log "boot chain: ${BOOT[*]}"
-  bash "$DEST/boot/install-boot.sh" --yes "${BOOT[@]}"
+  bash "$DEST/boot/install-boot.sh" --yes "${BOOT[@]}" "${TUI_LOGIN[@]}"
 fi
 
-log "done — reboot into the new system${BOOT[*]:+ (greetd/Plymouth/GRUB themed)}"
+log "done — reboot into the new system${BOOT[*]:+ (boot menu, splash and login themed)}"
 [[ " ${BOOT[*]} " == *" --greetd "* ]] || echo "  log in on the console, then run: niri-session"

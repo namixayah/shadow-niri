@@ -10,6 +10,11 @@ On Arch (a fresh install with a normal user in `wheel` and a network connection 
 curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 ```
 
+**All in one:** that is the whole thing. It shows what it will do, asks **once** (Y = everything, s = everything
+but the boot part, n = stop) and your sudo password once, then installs the desktop, the shdntw sakura font,
+the services, the boot menu theme, the boot splash, the login screen with its picture and the silent boot /
+shutdown. Reboot and it's all there.
+
 ### Already installed? Update to the app drawer + settings version
 
 If **Mod+Comma opens the niri config in nano**, or `shadow-settings` / `shadow-apps` say *command not found*, you're on the older version. One command switches `~/shadow-niri` to the new one and installs everything (it asks for your sudo password once; local edits are stashed, not lost):
@@ -20,14 +25,15 @@ curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh |
 
 It's the same one-liner as a fresh install: run on an existing clone, it switches it to the latest `main`. It worked when the key list at the end shows **Mod+Comma 設定 settings**. Mod+Space (app drawer) and Mod+Comma (settings) work right away; log out and back in once so the top bar shows ✦ and 設.
 
-That installs git, clones the repo to `~/shadow-niri` and runs `./install.sh`: packages, tools, configs, wallpapers, the rendered niri config and the services. Then log out and start niri (`niri-session` from a TTY). Options go after `bash -s --`:
+That installs git, clones the repo to `~/shadow-niri` and runs `./install.sh` (all in one, above). Then reboot and pick *niri* on the login screen. Options go after `bash -s --`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --boot   # + GRUB / Plymouth / login picture / silent boot
-curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --yes    # no questions
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --yes        # not even the one question
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --no-boot    # desktop only, boot files untouched
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --artcraft   # + the ArtCraft Launcher
 ```
 
-`--boot=plymouth,greetd` picks boot parts, `--dir PATH` / `--branch B` / `--repo URL` change where it comes from. Running it again updates the clone (fast-forward only) and re-applies everything; your settings are kept. Run as root (e.g. in the archinstall chroot) it hands over to `archinstall/setup.sh`.
+`--tui-login` uses the console login instead of the one with the picture, `--boot=plymouth,greetd` picks boot parts, `--dir PATH` / `--branch B` / `--repo URL` change where it comes from. Running it again updates the clone (fast-forward only) and re-applies everything; your settings are kept. Run as root (e.g. in the archinstall chroot) it hands over to `archinstall/setup.sh`.
 
 ## Palette — prism
 
@@ -75,7 +81,7 @@ extra packages and works in kitty, over SSH and on a bare Linux console (there i
   floating kitty window instead of the GTK windows. `Mod+Ctrl+T` again switches back.
 - **Without niri at all**: on the login screen press **F3** and pick *shdntw//sakura — terminal*. You land in
   the TUI on the console; SYSTEM → **START DESKTOP** starts niri from there, QUIT logs out. Handy when the
-  desktop won't start or the GPU driver is broken. (Installed with the login screen: `./install.sh --boot`.)
+  desktop won't start or the GPU driver is broken. (Installed with the login screen by `./install.sh`.)
 
 ```sh
 shadow-tui --page fix        # apps · artcraft · wallpaper · network · fix · update · system
@@ -129,7 +135,7 @@ Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts
 
 ```sh
 git clone https://github.com/namixayah/shadow-niri ~/shadow-niri && cd ~/shadow-niri
-./install.sh                          # add --boot for the boot chain, --yes for no questions
+./install.sh                          # all in one (--no-boot: desktop only, --yes: no question)
 niri-session                          # from a TTY
 shadow-wifi campus ucalgary           # campus Wi-Fi (asks for user + password)
 ```
@@ -213,10 +219,10 @@ archinstall --config user_configuration.json
 Pick disk, user, and **GRUB** as the bootloader in the menu as usual (systemd-boot works too, but can't be themed). The config sets NetworkManager and PipeWire and adds this custom command:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/archinstall/setup.sh -o /root/shadow-niri-setup.sh && bash /root/shadow-niri-setup.sh --boot
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/archinstall/setup.sh -o /root/shadow-niri-setup.sh && bash /root/shadow-niri-setup.sh
 ```
 
-`archinstall/setup.sh` clones the repo into the user's home, runs `install.sh --system --yes` as root and `install.sh --user` as the user, sets zsh, and with `--boot` installs the GRUB theme, Plymouth splash and greetd login without asking. Options: `--user NAME`, `--boot=plymouth,greetd`, `--repo URL`, `--branch B`.
+`archinstall/setup.sh` clones the repo into the user's home, runs `install.sh --system --yes` as root and `install.sh --user` as the user, sets zsh, and installs the GRUB theme, Plymouth splash, the login screen with its picture and the silent boot, all without asking. Options: `--user NAME`, `--no-boot`, `--boot=plymouth,greetd`, `--tui-login`, `--repo URL`, `--branch B`.
 
 On an existing install, the same split works by hand: `sudo ./install.sh --system` then `./install.sh --user`.
 
@@ -235,7 +241,7 @@ On an existing install, the same split works by hand: `sudo ./install.sh --syste
 - **Silent boot and shutdown** (`--quiet`): only errors on screen from the boot menu to the login and back. Kernel line `quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 systemd.show_status=auto rd.systemd.show_status=auto vt.global_cursor_default=0`; `kernel.printk = 3 3 3 3` for later kernel messages; fsck output to the journal; GRUB's *Loading Linux… / Loading initial ramdisk…* lines taken out (a pacman hook keeps them out after grub updates); 15 s instead of 90 s for a service that won't stop (*A stop job is running for… 1min 30s*); the Plymouth shutdown / reboot splash switched on. A single verbose boot when you need to see everything: press **E** in GRUB, delete `quiet splash`, **F10**.
 - A hidden GRUB menu (or a 0 s timeout) is switched to a 3 s menu so the theme is actually seen.
 
-`./install.sh` offers the splash + GRUB theme at the end when they aren't installed yet. No splash at
+`./install.sh` does all of this as part of the install (`--no-boot` leaves it out). No splash at
 boot? 修理 FIX CENTER → *No boot splash* repairs it (or `shadow-fix apply splash`).
 
 Every edited file is backed up as `*.shadow-bak-DATE`.
@@ -297,6 +303,6 @@ art/        wallpapers/*.svg, login/login.svg (rendered to PNG at install) · ma
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
 docs/       mockups/
 get.sh      one-line installer (curl … | bash)
-install.sh  packages + links (--system / --user / --yes / --boot)
+install.sh  everything, all in one (--no-boot / --tui-login / --artcraft / --yes / --system / --user)
 archinstall/ setup.sh + user_configuration.json (install during archinstall)
 ```
