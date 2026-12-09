@@ -30,7 +30,7 @@ except (ImportError, ValueError):
 CSS = """
 window.fix { background: #141414; color: #ECECE8; }
 .fix * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; letter-spacing: 1px; }
-.title { font-size: 20px; font-weight: 800; letter-spacing: 4px; }
+.title { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; font-size: 20px; font-weight: 800; letter-spacing: 4px; }
 .sub, .dim { color: #8E8E8A; font-size: 11px; }
 .section { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; margin-top: 16px; margin-bottom: 4px;
            border-bottom: 1px solid #2C2C2C; padding-bottom: 4px; }

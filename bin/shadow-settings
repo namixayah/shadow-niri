@@ -568,7 +568,7 @@ window.shadow, window.shadow.background { background: #141414; color: #ECECE8; }
 .sidebar row:hover { color: #ECECE8; background: alpha(#ECECE8, 0.04); }
 .sidebar row:selected { color: #ECECE8; background: alpha(#ECECE8, 0.06); border-left: 3px solid @accent; }
 .sidebar row:selected label { color: #ECECE8; }
-.brand { font-weight: 800; font-size: 15px; letter-spacing: 4px; padding: 18px 16px 4px 16px; color: #ECECE8; }
+.brand { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; font-weight: 800; font-size: 15px; letter-spacing: 4px; padding: 18px 16px 4px 16px; color: #ECECE8; }
 .brand-sub { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; padding: 0 16px 14px 16px; }
 .page-title { font-size: 20px; font-weight: 800; letter-spacing: 4px; color: #ECECE8; }
 .page-sub { color: #8E8E8A; font-size: 11px; letter-spacing: 2px; }

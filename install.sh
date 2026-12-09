@@ -73,6 +73,12 @@ system_part() {
   # on PATH for everything niri spawns, unlike ~/.local/bin
   for t in "$HERE"/bin/*; do $SUDO ln -sfn "$t" "/usr/local/bin/$(basename "$t")"; done
 
+  # the shdntw//sakura display face (Latin + Japanese) for everyone, the login and boot renders too
+  echo "■ font: shdntw sakura → /usr/local/share/fonts"
+  $SUDO install -Dm644 "$HERE/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf" /usr/local/share/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf
+  $SUDO install -Dm644 "$HERE/fonts/shdntw-sakura/OFL.txt" /usr/local/share/fonts/shdntw-sakura/OFL.txt
+  $SUDO fc-cache -f /usr/local/share/fonts >/dev/null 2>&1 || true
+
   echo "■ services"
   local now=(--now); in_chroot && now=()
   if systemctl is-enabled --quiet tlp 2>/dev/null; then
@@ -141,6 +147,13 @@ user_part() {
   for i in "$HERE"/icons/hicolor/scalable/apps/*.svg; do ln -sfn "$i" "$IC/$(basename "$i")"; done
   [[ -f $HOME/.local/share/icons/hicolor/index.theme ]] || cp /usr/share/icons/hicolor/index.theme "$HOME/.local/share/icons/hicolor/" 2>/dev/null || true
   gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+
+  # the display face, before anything is rendered with it (also without the --system part)
+  if ! fc-list 2>/dev/null | grep -qi "shdntw sakura"; then
+    mkdir -p "$HOME/.local/share/fonts"
+    ln -sfn "$HERE/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf" "$HOME/.local/share/fonts/ShdntwSakura-Regular.ttf"
+    fc-cache -f "$HOME/.local/share/fonts" >/dev/null 2>&1 || true
+  fi
 
   echo "■ rendering wallpapers → $SHARE/wallpapers (add your own in ~/Pictures/Wallpapers)"
   mkdir -p "$SHARE/wallpapers" "$HOME/Pictures/Wallpapers" "$CFG/shadow-niri"

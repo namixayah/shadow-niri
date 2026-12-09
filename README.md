@@ -85,6 +85,21 @@ shadow-open settings         # what the hotkeys run: the GTK window or the TUI, 
 
 Keys: ←/→ or Tab change page, ↑/↓ or j/k move, ↵ runs, r refreshes, Esc goes back, q quits, ? help.
 
+## 字 The font — shdntw sakura
+
+`fonts/shdntw-sakura/ShdntwSakura-Regular.ttf` is the shdntw//sakura lettering as a real font, for English
+**and Japanese**: heavy chamfered stencil capitals, a slashed zero and accented Latin (lowercase is typed as
+the same capitals). It also has kana, the 6,355 JIS kanji and more (6,700), Japanese punctuation, fullwidth forms, Greek and
+Cyrillic. The Japanese glyphs get the same chunky, cut-corner treatment as the Latin. About 8,300 glyphs.
+
+![specimen](fonts/shdntw-sakura/specimen.png)
+
+The installer puts it in `/usr/local/share/fonts` (and `~/.local/share/fonts`). It shows in the wallpaper,
+GRUB and splash wordmarks, the brand in the top bar and the titles of the drawer, settings and fix center.
+Use it anywhere as **`shdntw sakura`** (CSS `font-family: "shdntw sakura"`, Inkscape, LibreOffice, kitty...).
+It is OFL-1.1 (`fonts/shdntw-sakura/OFL.txt`): the Japanese glyphs are derived from DotGothic16.
+Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts/build.py`.
+
 ## What's included
 
 | Path | Component |
@@ -271,6 +286,7 @@ Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live 
 
 ```
 niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
+fonts/      shdntw sakura (TTF, OFL) + build.py that draws it
 bin/        shadow-apps · shadow-settings · shadow-tui · shadow-open · shadow-wallpaper · shadow-idle · shadow-doctor
             shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
 applications/  .desktop entries for 設定 SETTINGS and 始 START

@@ -146,7 +146,7 @@ window.drawer.as-window { background: #141414; }
 .backdrop { background: alpha(#0C0C0C, 0.80); }
 .panel { background: alpha(#1A1A1A, 0.97); border: 1px solid #3D3D3D; }
 .drawer * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; letter-spacing: 1px; }
-.title { color: #ECECE8; font-weight: 800; font-size: 15px; letter-spacing: 4px; }
+.title { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; color: #ECECE8; font-weight: 800; font-size: 15px; letter-spacing: 4px; }
 .sub { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; }
 entry.search { background: #141414; color: #ECECE8; border: 1px solid #ECECE8; border-radius: 0; box-shadow: none;
                min-height: 40px; font-size: 15px; padding: 0 12px; caret-color: #E8491D; }

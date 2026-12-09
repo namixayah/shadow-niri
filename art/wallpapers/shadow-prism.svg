@@ -427,9 +427,9 @@
 <path d="M386 1178 Q456 1198 568 1234"/>
 <path d="M2351 1146 Q2361 1157 2398 1138"/>
 </g>
-<text x="200" y="560" font-size="250" fill="#ECECE8" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-6">shdntw</text>
-<text x="200" y="800" font-size="250" fill="#E8491D" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-6">sakura</text>
-<text x="200" y="1040" font-size="250" fill="none" stroke="#ECECE8" stroke-opacity=".55" stroke-width="2.5" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-6">sakura</text>
+<text x="200" y="590" font-size="160" fill="#ECECE8" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="4">shdntw</text>
+<text x="200" y="745" font-size="160" fill="#E8491D" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="4">sakura</text>
+<text x="200" y="900" font-size="160" fill="none" stroke="#ECECE8" stroke-opacity=".55" stroke-width="2.5" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="4">sakura</text>
 <g font-family="JetBrains Mono, monospace" font-size="26" letter-spacing="8" fill="#8E8E8A"><rect x="200" y="96" width="34" height="34" fill="#E8491D"/><text x="256" y="124" fill="#ECECE8">shdntw//sakura</text><text x="2360" y="124" text-anchor="end">EDITION 2026</text><text x="1280" y="124" text-anchor="middle">MADE ONCE.</text></g>
 <g transform="translate(-250 0)"><ellipse cx="1780" cy="1390" rx="330" ry="70" fill="#FF2E88" opacity=".22" filter="url(#soft)"/>
 <ellipse cx="1970" cy="1390" rx="330" ry="70" fill="#2EE86B" opacity=".22" filter="url(#soft)"/>
@@ -459,7 +459,7 @@
 <line x1="2050" y1="186" x2="2160" y2="1360" stroke="#FFB31A" stroke-width="7"/>
 <line x1="2050" y1="186" x2="2500" y2="106" stroke="#FFB31A" stroke-opacity=".7" stroke-width="3"/>
 <text x="2430" y="166" font-family="JetBrains Mono, monospace" font-size="24" fill="#141414" fill-opacity=".5" transform="rotate(-14 2430 166)">影</text>
-<text x="1700" y="1180" font-size="190" fill="#0A0A0A" fill-opacity=".55" font-family="JetBrains Mono, monospace" font-weight="800" letter-spacing="-6">桜SAKURA</text>
+<text x="1440" y="1180" font-size="150" fill="#0A0A0A" fill-opacity=".55" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="4">桜SAKURA</text>
 </g><rect x="200" y="1480" width="2160" height="4" fill="#2C2C2C"/>
 <g font-family="JetBrains Mono, monospace" font-size="22" letter-spacing="6" fill="#8E8E8A">
 <rect x="200" y="1488" width="4" height="60" fill="#FF2E88"/><text x="220" y="1525" fill="#FF2E88">01</text>

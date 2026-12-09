@@ -36,8 +36,8 @@ EOF
 
 cat <<'EOF' | png wordmark
 <svg xmlns="http://www.w3.org/2000/svg" width="520" height="48" viewBox="0 0 520 48">
-  <text x="260" y="34" text-anchor="middle" fill="#ECECE8" font-family="Chakra Petch, JetBrains Mono, monospace"
-        font-weight="700" font-size="30" letter-spacing="10">shdntw<tspan fill="#E8491D">//</tspan>sakura</text>
+  <text x="260" y="34" text-anchor="middle" fill="#ECECE8" font-family="shdntw sakura, JetBrains Mono, monospace"
+        font-size="28" letter-spacing="3">shdntw<tspan fill="#E8491D">//</tspan>sakura</text>
 </svg>
 EOF
 

@@ -32,7 +32,8 @@ tooltip label { color: @fg; }
 
 /* ---------- HUD (top) ---------- */
 #custom-brand {
-  color: @fg; font-weight: 700; font-size: 13px; letter-spacing: 3px;
+  font-family: "shdntw sakura", "JetBrains Mono", monospace;
+  color: @fg; font-weight: 700; font-size: 13px; letter-spacing: 2px;
   padding: 0 18px; border-right: 1px solid @line;
 }
 #workspaces { padding: 0 8px; }
