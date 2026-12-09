@@ -1,20 +1,29 @@
 #!/bin/sh
-# shdntw//sakura — the greeter greetd starts (/etc/greetd/config.toml → command).
-# The login with the picture (ReGreet in cage). If that can't start (no GPU driver yet, a wlroots
-# problem, ReGreet missing), fall back to the console login instead of a black screen.
-tui() {
-  exec tuigreet --time --time-format '%H:%M  %Y-%m-%d' --remember --remember-user-session \
-    --asterisks --asterisks-char '■' --greeting 'shdntw//sakura — AUTHORIZED ACCESS ONLY' \
-    --window-padding 2 --container-padding 2 --prompt-padding 1 \
-    --theme 'border=darkgray;title=lightred;greet=gray;prompt=lightred;input=white;time=magenta;action=gray;button=lightred;container=black' \
-    --power-shutdown 'systemctl poweroff' --power-reboot 'systemctl reboot' --cmd niri-session
+# shdntw//sakura — the greeter greetd starts (/etc/greetd/config.toml → command):
+# the login with the picture, ReGreet inside cage. It never drops to a text login: if the first
+# start fails right away (GPU / renderer trouble), it tries again with software rendering, which
+# works on any screen. Errors: /var/log/regreet/cage.log (shown by shadow-doctor).
+LOG=/var/log/regreet/cage.log
+{ mkdir -p "${LOG%/*}" && : >>"$LOG"; } 2>/dev/null || LOG=/tmp/shdntw-greeter.log
+[ -n "$(find "$LOG" -size +512k 2>/dev/null)" ] && : >"$LOG"
+
+# wlroots + the proprietary NVIDIA driver: an invisible cursor without this
+[ -d /sys/module/nvidia_drm ] && export WLR_NO_HARDWARE_CURSORS=1
+# GTK's Vulkan renderer crashes in some kiosk / driver combinations: GL is the safe default
+export GSK_RENDERER="${GSK_RENDERER:-gl}"
+
+try() {
+  echo "--- $(date '+%F %T') shdntw-greeter: $*" >>"$LOG"
+  start=$(date +%s)
+  "$@" cage -s -m last -- regreet 2>>"$LOG"
+  rc=$?
+  echo "--- exit $rc after $(( $(date +%s) - start )) s" >>"$LOG"
+  [ "$rc" -eq 0 ] && exit 0
+  # ran for a while and then stopped: not a start-up problem, let greetd start it again
+  [ $(( $(date +%s) - start )) -ge 10 ] && exit "$rc"
 }
-[ "$1" = --tui ] && tui
-if command -v cage >/dev/null 2>&1 && command -v regreet >/dev/null 2>&1; then
-  # wlroots + the proprietary NVIDIA driver: an invisible cursor without this
-  [ -d /sys/module/nvidia_drm ] && export WLR_NO_HARDWARE_CURSORS=1
-  cage -s -m last -- regreet && exit 0
-  echo "shdntw-greeter: ReGreet/cage failed (exit $?) — console login instead" >&2
-fi
-command -v tuigreet >/dev/null 2>&1 && tui
-exec agreety --cmd niri-session      # greetd's own plain prompt: always there
+
+try env
+# failed straight away: software rendering for both cage (wlroots) and GTK
+try env WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+exit 1

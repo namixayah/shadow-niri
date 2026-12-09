@@ -139,8 +139,7 @@ plymouth() {
 greetd() {
   ask "Use greetd as the login screen (disables your current display manager)?" || return 0
   backup /etc/greetd/config.toml
-  # tuigreet always: it's the console login and the fallback when the graphical one can't start
-  run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-tuigreet
+  run $SUDO pacman -S "${PACFLAGS[@]}" greetd
   if (( ! TUI_LOGIN )); then
     # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
     if run $SUDO pacman -S "${PACFLAGS[@]}" greetd-regreet cage papirus-icon-theme; then
@@ -156,13 +155,17 @@ greetd() {
       run $SUDO install -Dm644 "$HERE/greetd/config-regreet.toml" /etc/greetd/config.toml
       # ReGreet keeps the last user / session in /var/lib/regreet (the package's tmpfiles.d entry)
       (( DRY )) || $SUDO systemd-tmpfiles --create >/dev/null 2>&1 || true
-      echo "  login: ReGreet with the shdntw//sakura picture (console login if it can't start)"
+      # …and writes its log (plus the greeter script's cage.log) to /var/log/regreet: make sure the
+      # greeter user owns both, or ReGreet can't start
+      run $SUDO install -d -o greeter -g greeter -m 755 /var/lib/regreet /var/log/regreet
+      echo "  login: ReGreet with the shdntw//sakura picture (retries with software rendering, never a text login)"
     else
-      echo "  ▲ ReGreet couldn't be installed — using the console login (tuigreet) instead"
-      TUI_LOGIN=1
+      echo "  ▲ ReGreet / cage couldn't be installed — the login screen is left as it was"
+      return 1
     fi
   fi
   if (( TUI_LOGIN )); then
+    run $SUDO pacman -S "${PACFLAGS[@]}" greetd-tuigreet
     run $SUDO install -Dm644 "$HERE/greetd/config.toml" /etc/greetd/config.toml
     echo "  login: tuigreet on the console (no picture: a text console can't show one)"
   fi

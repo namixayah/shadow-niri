@@ -1,8 +1,8 @@
 # shdntw//sakura — login screen with a picture (greetd + ReGreet in cage), /etc/greetd/config.toml
 # ReGreet: /etc/greetd/regreet.toml + regreet.css; the picture: /usr/share/shdntw-sakura/login.png.
 # Sessions: niri, and 端 shdntw//sakura — terminal (shadow-tui without niri). Pick the session in the
-# drop-down, power off / reboot with the buttons. If ReGreet can't start, the greeter script falls
-# back to the console login (tuigreet). Console login only: ./boot/install-boot.sh --greetd --tui-login
+# drop-down, power off / reboot with the buttons. If ReGreet can't start, the greeter script retries
+# with software rendering (never a text login). Console login only: ./boot/install-boot.sh --greetd --tui-login
 [terminal]
 vt = 1
 

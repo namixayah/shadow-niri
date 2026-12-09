@@ -112,7 +112,16 @@ elif ! systemctl is-enabled --quiet greetd.service 2>/dev/null || [[ -n $DM && $
 elif ! grep -qs 'shdntw//sakura' /etc/greetd/config.toml; then
   bad "greetd uses its default config, not the shdntw//sakura login"; FIXES+=("greeter")
 else
-  if grep -qs shdntw-greeter /etc/greetd/config.toml; then ok "login: ReGreet with the picture (console login as fallback)"
+  if grep -qs shdntw-greeter /etc/greetd/config.toml; then
+    ok "login: ReGreet with the picture"
+    pacman -Q greetd-regreet cage >/dev/null 2>&1 || { bad "ReGreet / cage missing"; FIXES+=("greeter"); }
+    for l in /var/log/regreet/cage.log /tmp/shdntw-greeter.log; do
+      [[ -r $l ]] || continue
+      if tail -n1 "$l" | grep -q -- '--- exit [1-9]'; then
+        bad "the login screen failed at its last start — $l:"
+        grep -v '^---' "$l" | tail -n 8 | sed 's/^/      /'
+      fi
+    done
   else ok "login: tuigreet on the console"; fi
 fi
 
