@@ -50,6 +50,7 @@ SHELLS = {"bash", "zsh", "fish", "sh", "dash", "nu", "elvish"}
 # Windows the hybrid layer never moves, floats, parks or flips. These are the apps with known trouble
 # on niri / Hyprland when a compositor (or a script) moves them around: games and Steam (lose the
 # pointer grab, resize to garbage, crash on a workspace change), Wine / Proton (X11 coordinates),
+# Discord / Vesktop / WebCord (a window being shared freezes or goes black for viewers when moved),
 # screen-share and portal pickers, password prompts, file dialogs, picture-in-picture, IDE pop-ups.
 # Add your own with "hybrid_never": ["regex", …] in ~/.config/shadow-niri/settings.json.
 NEVER_IDS = (r"^(steam|steamwebhelper|steam_app_\d+|steam_proton|gamescope|lutris|heroic|net\.lutris\..*|"
@@ -57,6 +58,7 @@ NEVER_IDS = (r"^(steam|steamwebhelper|steam_app_\d+|steam_proton|gamescope|lutri
              r"xdg-desktop-portal.*|polkit-gnome-authentication-agent-1|org\.kde\.polkit-kde-authentication-agent-1|"
              r"gcr-prompter|pinentry.*|org\.gnome\.Shell\.Extensions|zenity|kdialog|"
              r"jetbrains-.*|com\.obsproject\.Studio|obs|zoom|Zoom|"
+             r"discord|Discord|discord-ptb|discord-canary|vesktop|Vesktop|dev\.vencord\.Vesktop|WebCord|webcord|"
              r"shdntw-textbar|shdntw\.hybrid\..*|shadow\.niri\.Apps)$")
 NEVER_TITLES = (r"^(Picture-in-Picture|Picture in picture|Open File.*|Save( As| File)?.*|Choose .*|Select .*|"
                 r"Authenticate|Authentication Required|.*is sharing (your screen|a window).*|Steam - News.*)$")
