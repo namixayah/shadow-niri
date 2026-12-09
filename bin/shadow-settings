@@ -2010,6 +2010,7 @@ class Settings(Gtk.ApplicationWindow):
         def set_ui(on):
             self.s["ui"] = "tui" if on else "gui"
             self.save()
+            sh("pkill -RTMIN+10 waybar")    # the bar's 端 / 窓 mode button
             self.notify("■ UI MODE " + ("TERMINAL — hotkeys open shadow-tui" if on else "DESKTOP — hotkeys open these windows"))
 
         return vbox(section("THIS MACHINE"), info,

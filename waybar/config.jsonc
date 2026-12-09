@@ -8,12 +8,19 @@
     "position": "top",
     "height": 40,
     "spacing": 0,
-    "modules-left": ["custom/start", "custom/brand", "niri/workspaces", "niri/window"],
+    "modules-left": ["custom/start", "niri/workspaces", "custom/mode", "niri/window"],
     "modules-center": ["clock#hud", "custom/date"],
     "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update", "custom/settings"],
 
-    "custom/brand": { "format": "shdntw//sakura", "tooltip-format": "始 START — Mod+Space · right-click: 設定 SETTINGS",
-                      "on-click": "shadow-open apps", "on-click-right": "shadow-open settings" },
+    // 端 / 窓: which face the hotkeys and bar buttons open (the TUI or the GTK windows). Click to switch.
+    "custom/mode": {
+      "exec": "m=$(shadow-open --mode 2>/dev/null); if [ \"$m\" = tui ]; then echo '{\"text\":\"端 TUI\",\"class\":\"tui\",\"tooltip\":\"UI MODE: TERMINAL — click or Mod+Ctrl+T for the windows\"}'; else echo '{\"text\":\"窓 GUI\",\"class\":\"gui\",\"tooltip\":\"UI MODE: DESKTOP — click or Mod+Ctrl+T for the terminal UI\"}'; fi",
+      "return-type": "json",
+      "interval": 30,
+      "signal": 10,
+      "on-click": "shadow-open --toggle >/dev/null; pkill -RTMIN+10 waybar",
+      "on-click-right": "kitty --class shadow-tui -e shadow-tui"
+    },
 
     "niri/workspaces": {
       "format": "{icon}",

@@ -30,7 +30,7 @@ cursor {
     hide-when-typing
 }
 
-// The top-left hot corner opens the overview — right where the shdntw//sakura brand sits.
+// The top-left hot corner opens the overview — right where the ✦ start button sits.
 // Off unless switched on in 設定 SETTINGS → APPEARANCE (needs niri 25.05+, left out on older ones).
 // @hot_corners
 

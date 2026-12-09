@@ -101,7 +101,7 @@ Cyrillic. The Japanese glyphs get the same chunky, cut-corner treatment as the L
 ![specimen](fonts/shdntw-sakura/specimen.png)
 
 The installer puts it in `/usr/local/share/fonts` (and `~/.local/share/fonts`). It is the face of the boot menu,
-the splash, the login picture, the lock-screen clock, the wallpapers, the brand and clock in the top bar,
+the splash, the login picture, the lock-screen clock, the wallpapers, the clock in the top bar,
 notification titles and the titles of the drawer, settings and fix center.
 Use it anywhere as **`shdntw sakura`** (CSS `font-family: "shdntw sakura"`, Inkscape, LibreOffice, kitty...).
 It is OFL-1.1 (`fonts/shdntw-sakura/OFL.txt`): the Japanese glyphs are derived from DotGothic16.

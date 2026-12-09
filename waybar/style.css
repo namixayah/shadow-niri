@@ -25,17 +25,24 @@
 
 window#waybar { background: alpha(@void, 0.94); color: @dim; }
 window#waybar.hud     { border-bottom: 1px solid @line; }
-/* the prism edge under the bar: the four panel colours */
+/* the prism edge under the bar: the four panel colours, 2 px, under the left quarter */
+window#waybar.hud {
+  background-image: linear-gradient(to right, @pink 0%, @pink 6%, @green 6%, @green 12%, @cyan 12%, @cyan 18%, @amber 18%, @amber 24%, transparent 24%);
+  background-size: 100% 2px; background-position: left bottom; background-repeat: no-repeat;
+}
 
 tooltip { background: @void; border: 1px solid @fg; }
 tooltip label { color: @fg; }
 
 /* ---------- HUD (top) ---------- */
-#custom-brand {
-  font-family: "shdntw sakura", "JetBrains Mono", monospace;
-  color: @fg; font-weight: 700; font-size: 13px; letter-spacing: 2px;
-  padding: 0 18px; border-right: 1px solid @line;
+/* 端 / 窓 UI mode: cyan for the terminal UI, amber for the windows (the mockups' face colours) */
+#custom-mode {
+  padding: 0 10px; margin: 8px 6px 8px 4px; font-size: 11px; font-weight: 700;
+  border: 1px solid @edge; background: transparent;
 }
+#custom-mode.gui { color: @amber; border-left: 2px solid @amber; }
+#custom-mode.tui { color: @cyan;  border-left: 2px solid @cyan; }
+#custom-mode:hover { border-color: @fg; }
 #workspaces { padding: 0 8px; }
 #workspaces button {
   color: @dim; padding: 0 9px; margin: 7px 2px;
@@ -51,7 +58,8 @@ tooltip label { color: @fg; }
 #workspaces button.focused { background: @signal; color: @void; border-color: @signal; }
 #workspaces button.urgent { border-color: @alert; color: @alert; }
 
-#window { color: @fg; padding: 0 14px; }
+#window { color: @fg; padding: 0 14px; font-size: 11px; }
+window#waybar.empty #window { padding: 0; }
 #clock.hud { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: @fg; font-size: 15px; letter-spacing: 3px; }
 
 #battery, #temperature, #custom-power, #custom-wifi {

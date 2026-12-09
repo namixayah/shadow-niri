@@ -58,6 +58,8 @@ def write_setting(key, value):
     with open(tmp, "w") as f:
         json.dump(s, f, indent=2)
     os.replace(tmp, SETTINGS)
+    if key == "ui":   # the bar's 端 / 窓 mode button
+        subprocess.run(["pkill", "-RTMIN+10", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def ui_mode():
