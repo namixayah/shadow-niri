@@ -252,7 +252,7 @@ and starts everything through niri so it gets the clean session environment, lik
 
 **Discord won't open?** The launcher goes through `shadow-discord`: it ends a Discord that is running
 without a window (hidden in the tray or stuck — the usual reason nothing happens), removes the stale lock,
-turns off the update loop, and if Discord crashes at start it retries without the GPU, then in X11 mode,
+turns off the update loop, sets aside the `chrome-sandbox` helper of the copy Discord updates itself into (`~/.config/discord/app-1.x`, the *SUID sandbox helper … not configured correctly* crash), and if Discord crashes at start it retries without the GPU, then in X11 mode,
 then with no flags, and remembers what worked. `shadow-discord --reset` forgets it and clears the caches;
 the log is `~/.local/state/shadow-niri/discord.log`. 修理 FIX CENTER → *Discord won't open* does the same.
 

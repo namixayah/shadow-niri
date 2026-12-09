@@ -6,6 +6,9 @@ Discord "not launching" on niri is almost always one of these, and this fixes ea
     lock, so a new start only pokes the invisible one → it is ended, the stale lock files removed
   • the update loop ("Checking for updates…" → quits) on Arch → SKIP_HOST_UPDATE is set
   • a broken GPU cache after a driver / Discord update → cleared after a failed start
+  • Discord's own updater runs a copy from ~/.config/discord/app-1.x whose chrome-sandbox helper can't
+    work from a home folder ("SUID sandbox helper … not configured correctly") → the helper is set aside
+    so the kernel's sandbox is used; only if the kernel has none, --no-sandbox
   • a crash in Wayland mode (GPU process, IME) → it retries: Wayland without GPU / IME, then X11
     through xwayland-satellite, then no flags at all
 The way that worked is remembered (~/.config/shadow-niri/discord.json) and tried first next time.
@@ -28,6 +31,7 @@ CFG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local/state")), "shadow-niri")
 MEMO = os.path.join(CFG, "shadow-niri", "discord.json")
 LOG = os.path.join(STATE, "discord.log")
+OUT = os.path.join(STATE, "discord.last-start.log")
 
 # name → (command, config dir, process names, app_id regex)
 CLIENTS = {
@@ -195,8 +199,55 @@ def pick_client(arg):
     return None
 
 
-def start(client, way, extra):
-    cmd = CLIENTS[client][0] + WAYS[way] + extra
+SUID_RX = re.compile(r"SUID sandbox helper binary was found, but is not configured correctly.*?make sure that (\S+) is owned")
+NOSANDBOX_RX = re.compile(r"No usable sandbox|setuid sandbox|Failed to move to new namespace|unprivileged user namespaces")
+
+
+def userns_ok():
+    """Can this kernel give apps their own sandbox (unprivileged user namespaces)?"""
+    try:
+        return subprocess.run(["unshare", "--user", "--map-root-user", "true"], capture_output=True,
+                              timeout=3).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+
+
+def set_aside_sandbox_helpers(client, also=None):
+    """Discord's own updater runs a copy from ~/.config/discord/app-1.x, with a chrome-sandbox helper that
+    can only work owned by root with mode 4755 — never true in a home folder, so Discord aborts. Without
+    the helper next to it, Electron uses the kernel's sandbox (user namespaces) instead: sandboxed, no root.
+    The file is renamed, not deleted (…/chrome-sandbox.off-by-shdntw)."""
+    found = []
+    d = cfgdir(client)
+    try:
+        for n in os.listdir(d):
+            if n.startswith("app-"):
+                found.append(os.path.join(d, n, "chrome-sandbox"))
+    except OSError:
+        pass
+    if also:
+        found.append(also)
+    moved = 0
+    for f in found:
+        try:
+            st = os.stat(f)
+        except OSError:
+            continue
+        if st.st_uid == 0 and st.st_mode & 0o4000:
+            continue                                  # set up properly: leave it
+        if not f.startswith(HOME + "/"):
+            continue                                  # a system copy: not ours to touch
+        try:
+            os.replace(f, f + ".off-by-shdntw")
+            log(f"set aside {f} (a sandbox helper that can't work from a home folder)")
+            moved += 1
+        except OSError as e:
+            log(f"couldn't set aside {f}: {e}")
+    return moved
+
+
+def start(client, way, extra, nosandbox=False):
+    cmd = CLIENTS[client][0] + WAYS[way] + (["--no-sandbox"] if nosandbox else []) + extra
     env = dict(os.environ)
     env.pop("LD_PRELOAD", None)                    # never inherit gtk4-layer-shell from our own apps
     if way == "x11":
@@ -204,9 +255,20 @@ def start(client, way, extra):
     else:
         env["ELECTRON_OZONE_PLATFORM_HINT"] = "auto"
     log(f"start [{way}]: {' '.join(cmd)}")
-    out = open(LOG, "a")
+    out = open(OUT, "w")                            # this start's own output: read back for known errors
     return subprocess.Popen(cmd, env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
                             start_new_session=True)
+
+
+def output():
+    try:
+        with open(OUT, errors="replace") as f:
+            txt = f.read()
+    except OSError:
+        return ""
+    with open(LOG, "a") as f:
+        f.write("".join(l + "\n" for l in txt.splitlines()[-12:]))
+    return txt
 
 
 def x11_ok():
@@ -256,6 +318,8 @@ def main(argv):
         kill(pids_of(procs), "running without a window (hidden in the tray or stuck)")
     clear_locks(client)
     fix_settings(client)
+    set_aside_sandbox_helpers(client)
+    nosandbox = bool(memo("nosandbox")) and not userns_ok()
 
     # 2. the remembered way first, then the others
     good = memo(client)
@@ -263,11 +327,17 @@ def main(argv):
     if not x11_ok():
         order = [w for w in order if w != "x11"]
     if windows_of(rx) is None:                     # not inside niri: can't watch for the window
-        os.execvp(CLIENTS[client][0][0], CLIENTS[client][0] + WAYS[order[0]] + extra)
+        os.execvp(CLIENTS[client][0][0], CLIENTS[client][0] + WAYS[order[0]]
+                  + (["--no-sandbox"] if nosandbox else []) + extra)
 
-    for i, way in enumerate(order):
-        p = start(client, way, extra)
+    queue = list(order)
+    i = 0
+    fixed_sandbox = False
+    while queue:
+        way = queue.pop(0)
+        p = start(client, way, extra, nosandbox)
         end = time.time() + WAIT
+        quit_early = False
         while time.time() < end:
             time.sleep(0.5)
             if windows_of(rx):
@@ -279,13 +349,32 @@ def main(argv):
                 return 0
             if p.poll() is not None and not pids_of(procs):
                 log(f"exited with {p.returncode} before a window [{way}]")
+                quit_early = True
                 break
         else:
             log(f"no window after {WAIT}s [{way}]")
         kill(pids_of(procs) | ({p.pid} if p.poll() is None else set()), f"no window in {way} mode")
         clear_locks(client)
+        txt = output() if quit_early else ""
+        # the sandbox, not the display mode: fix it and try the same mode again
+        m = SUID_RX.search(txt)
+        if m and not fixed_sandbox:
+            fixed_sandbox = True
+            if set_aside_sandbox_helpers(client, also=m.group(1)):
+                queue.insert(0, way)
+                continue
+        if (NOSANDBOX_RX.search(txt) or (m and fixed_sandbox)) and not nosandbox:
+            nosandbox = True
+            memo(put={"nosandbox": True})
+            log("no working sandbox on this kernel (unprivileged user namespaces off?) — --no-sandbox")
+            notify("Discord without its sandbox",
+                   "this kernel blocks app sandboxes (user namespaces); Discord starts without one. "
+                   "Fix: sysctl kernel.unprivileged_userns_clone=1, or the normal linux kernel")
+            queue.insert(0, way)
+            continue
         if i == 0:
             clear_caches(client)                    # a stale GPU cache is the usual reason for the crash
+        i += 1
     notify("Discord won't start", f"tried {', '.join(order)} — see {LOG}")
     return 1
 
