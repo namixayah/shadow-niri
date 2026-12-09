@@ -8,6 +8,7 @@
 #   screen with its picture, silent boot / shutdown), unattended.
 #   --user       who gets the desktop (default: the first normal account, UID >= 1000)
 #   --no-boot    leave the boot chain out · --boot=plymouth,greetd only those parts
+#   --no-compositor  skip building sakura-wm (the compositor; niri + hybrid still installed)
 #   --tui-login  the console login (tuigreet) instead of the one with the picture
 #   --repo   where to clone from (default: the GitHub repo; a local path or file:// works too)
 #
@@ -18,7 +19,7 @@ cd /   # runuser keeps the cwd; /root is unreadable for the user
 REPO="https://github.com/namixayah/shadow-niri.git"
 BRANCH="main"
 USERNAME=""
-BOOT=(--greetd --grub --plymouth --quiet); TUI_LOGIN=()
+BOOT=(--greetd --grub --plymouth --quiet); TUI_LOGIN=(); COMPOSITOR=1
 
 for a in "$@"; do
   case $a in
@@ -29,7 +30,8 @@ for a in "$@"; do
     --boot=*)   BOOT=(); IFS=, read -ra parts <<<"${a#*=}"; for p in "${parts[@]}"; do BOOT+=("--$p"); done ;;
     --no-boot)  BOOT=() ;;
     --tui-login) TUI_LOGIN=(--tui-login) ;;
-    -h|--help)  sed -n '2,13p' "$0"; exit 0 ;;
+    --no-compositor) COMPOSITOR=0 ;;
+    -h|--help)  sed -n '2,14p' "$0"; exit 0 ;;
   esac
 done
 # also accept "--user NAME" / "--repo URL" with a space
@@ -74,6 +76,11 @@ chsh -s /usr/bin/zsh "$USERNAME" >/dev/null && echo "  login shell: zsh"
 if (( ${#BOOT[@]} )); then
   log "boot chain: ${BOOT[*]}"
   bash "$DEST/boot/install-boot.sh" --yes "${BOOT[@]}" "${TUI_LOGIN[@]}"
+fi
+
+if (( COMPOSITOR )); then
+  log "sakura-wm compositor (niri fork, compiled here: ~15 min)"
+  bash "$DEST/compositor/build.sh" || echo "  ▲ sakura-wm didn't build — the niri and hybrid login entries still work; later: ./compositor/build.sh"
 fi
 
 log "done — reboot into the new system${BOOT[*]:+ (boot menu, splash and login themed)}"

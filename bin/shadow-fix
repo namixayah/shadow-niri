@@ -36,7 +36,7 @@ pac() { rootrun pacman -S --needed --noconfirm "$@"; }
 # screens, screen sharing through PipeWire, IME
 EFLAGS="--enable-features=UseOzonePlatform,WaylandWindowDecorations,WebRTCPipeWireCapturer --ozone-platform-hint=auto --enable-wayland-ime"
 # apps that bundle their own Electron and ignore ~/.config/electron-flags.conf → .desktop override
-BUNDLED=(discord discord-ptb discord-canary slack spotify signal-desktop teams-for-linux whatsapp-for-linux)
+BUNDLED=(discord discord-ptb discord-canary vesktop webcord slack spotify signal-desktop teams-for-linux whatsapp-for-linux)
 BROWSERS=(firefox librewolf zen-browser chromium brave-browser google-chrome vivaldi-stable microsoft-edge-stable)
 
 # ---- issue table: id | category | title | detect (exit 0 = problem) | repair | needs root (y/n)
@@ -71,6 +71,7 @@ issue secrets  APPS   "Discord / VS Code / Chromium forget logins — keyring no
 issue electron APPS   "Electron apps blurry, no screen share → Wayland flags" "fix_electron check" "fix_electron apply" n
 issue bundled  APPS   "Discord / Slack / Spotify: Wayland + screen share flags" "fix_bundled check" "fix_bundled apply" n
 issue discord  APPS   "Discord update loop / hides in tray"                   "fix_discord check" "fix_discord apply" n
+issue dstart   APPS   "Discord won't open — end a hidden one, clear caches, start it safely" "fix_dstart check" "fix_dstart apply" n
 issue vscode   APPS   "VS Code: OS keyring couldn't be identified"           "fix_vscode check" "fix_vscode apply" n
 issue chromium APPS   "Chromium-family browsers: Wayland + keyring flags"    "fix_chromium check" "fix_chromium apply" n
 issue vaapi    APPS   "Firefox / Chromium video decode on Intel graphics"    "lspci 2>/dev/null | grep -qi 'VGA.*Intel' && ! pkg intel-media-driver" "pac intel-media-driver" y
@@ -312,10 +313,20 @@ fix_bundled() {
   for a in "${BUNDLED[@]}"; do
     src=/usr/share/applications/$a.desktop; dst=$APPS/$a.desktop
     [[ -f $src ]] || continue
-    if [[ $1 == check ]]; then grep -qs 'ozone-platform-hint' "$dst" || any=0; continue; fi
+    if [[ $1 == check ]]; then
+      if [[ $a == discord* ]]; then grep -qs 'shadow-discord' "$dst" || any=0
+      else grep -qs 'ozone-platform-hint' "$dst" || any=0; fi
+      continue
+    fi
     mkdir -p "$APPS"
-    # a copy of the package's launcher with the flags added; the package's own file stays untouched
-    sed -E "/^(Try)?Exec=/ s#^((Try)?Exec=[^ ]+)#\\1 $EFLAGS#; /^TryExec=/ s# --.*##" "$src" > "$dst"
+    # a copy of the package's launcher; the package's own file stays untouched
+    if [[ $a == discord* ]]; then
+      # Discord goes through shadow-discord: ends a hidden / stuck Discord, stops the update loop and
+      # retries in safer modes (no GPU, X11) when it crashes at start
+      sed -E "/^Exec=/ s#^Exec=[^ ]+#Exec=shadow-discord $a#; /^TryExec=/d" "$src" > "$dst"
+    else
+      sed -E "/^(Try)?Exec=/ s#^((Try)?Exec=[^ ]+)#\\1 $EFLAGS#; /^TryExec=/ s# --.*##" "$src" > "$dst"
+    fi
     echo "X-Shadow-Fix=wayland-flags (delete this file to undo)" >> "$dst"
     echo "  $a: launcher with Wayland flags → $dst"
   done
@@ -330,6 +341,18 @@ fix_discord() {
   bak "$f"
   has jq || pac jq
   jq '.SKIP_HOST_UPDATE=true | .MINIMIZE_TO_TRAY=false' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+fix_dstart() {
+  # problem: a Discord process with no window (hidden in the tray / stuck) or a start that failed last time
+  local log=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri/discord.log
+  if [[ $1 == check ]]; then
+    has discord || has discord-ptb || has discord-canary || has vesktop || return 1
+    [[ -f $log ]] && tail -n 1 "$log" | grep -q "no window\|exited with" && return 0
+    pgrep -x Discord >/dev/null && ! niri msg windows 2>/dev/null | grep -qi 'App ID: "discord"' && return 0
+    return 1
+  fi
+  shadow-discord --reset
+  setsid -f shadow-discord >/dev/null 2>&1
 }
 fix_vscode() {
   local f="$HOME/.vscode/argv.json"; [[ -d $HOME/.vscode-oss ]] && f="$HOME/.vscode-oss/argv.json"

@@ -1,0 +1,31 @@
+#!/bin/sh
+# sakura-wm-session — the login entry "shdntw//sakura" starts this: the sakura-wm compositor (a niri
+# fork with the 端窓 hybrid features built in) as a systemd user service, exactly the way niri-session
+# starts niri, so portals, password prompts, notifications and the keyring come up the same way.
+# If sakura-wm can't start (not built, crashed at start), plain niri starts instead: the fallback.
+if [ -n "$SHELL" ] && grep -q "$SHELL" /etc/shells && [ "$1" != '-l' ]; then
+  exec bash -c "exec -l '$SHELL' -c '$0 -l'"
+fi
+[ "$1" = '-l' ] && shift
+fallback() {
+  echo "sakura-wm-session: $1 — starting plain niri instead" >&2
+  logger -t sakura-wm-session "$1 — plain niri instead" 2>/dev/null
+  exec niri-session
+}
+[ -x /usr/local/bin/sakura-wm ] || fallback "sakura-wm isn't built (./compositor/build.sh)"
+command -v systemctl >/dev/null 2>&1 || fallback "no systemd"
+if systemctl --user -q is-active sakura-wm.service || systemctl --user -q is-active niri.service; then
+  echo 'A niri / sakura-wm session is already running.'; exit 1
+fi
+systemctl --user reset-failed
+systemctl --user import-environment
+command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --all
+start=$(date +%s)
+systemctl --user --wait start sakura-wm.service
+rc=$?
+systemctl --user start --job-mode=replace-irreversibly niri-shutdown.target 2>/dev/null
+systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP NIRI_SOCKET SAKURA_WM
+# died within 10 s of starting: a broken build, a GPU problem in the fork → fall back to niri now
+if [ "$rc" -ne 0 ] && [ $(( $(date +%s) - start )) -lt 10 ]; then
+  fallback "sakura-wm stopped right away (exit $rc; journalctl --user -u sakura-wm)"
+fi

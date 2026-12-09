@@ -91,6 +91,25 @@ shadow-open settings         # what the hotkeys run: the GTK window or the TUI, 
 
 Keys: ←/→ or Tab change page, ↑/↓ or j/k move, ↵ runs, r refreshes, Esc goes back, q quits, ? help.
 
+## 桜 sakura-wm — the shdntw//sakura compositor
+
+**shdntw//sakura** on the login screen is **sakura-wm**, a Wayland compositor built from niri's source
+(`compositor/`): niri at a pinned release plus patches, compiled on your machine by `install.sh`
+(~15 min the first time; skip with `--no-compositor`, build later with `./compositor/build.sh`).
+Because it *is* niri underneath, your config, keys, window rules, portals, screen sharing, password
+prompts, notifications and the keyring work exactly as in niri, and every niri fix applies.
+
+What the patches add natively: **minimize** — `sakura-wm msg action minimize-window [--id N]` puts a
+window on the 箱 shelf (a workspace at the end of the monitor that Mod+Up/Down skip) and
+`restore-window [--id N]` brings the newest (or that one) back, focused, into the workspace you're on.
+Mod+Z / Mod+Shift+Z use these under sakura-wm. Flip, the palette, TUI mode and the text bar come from
+the hybrid layer below, which starts by itself in a sakura-wm session.
+
+**Fallback:** if sakura-wm isn't built or stops within 10 s of starting, the session starts plain niri
+instead; *niri* and *shdntw//sakura hybrid* also stay in the login list. The config stays valid for
+plain niri (the new actions are only called through `shadow-hybrid`). `./compositor/build.sh --check`
+shows what's installed, `--remove` takes it out again.
+
 ## 端窓 Hybrid — TUI and GUI side by side
 
 Pick **shdntw//sakura hybrid** on the login screen. It is niri with a layer on top (`shadow-hybrid`), not a
@@ -230,6 +249,12 @@ re-renders and loads the config right away, waits for the old waybar to exit bef
 and starts everything through niri so it gets the clean session environment, like at login.
 
 ### Firefox, Discord and other apps
+
+**Discord won't open?** The launcher goes through `shadow-discord`: it ends a Discord that is running
+without a window (hidden in the tray or stuck — the usual reason nothing happens), removes the stale lock,
+turns off the update loop, and if Discord crashes at start it retries without the GPU, then in X11 mode,
+then with no flags, and remembers what worked. `shadow-discord --reset` forgets it and clears the caches;
+the log is `~/.local/state/shadow-niri/discord.log`. 修理 FIX CENTER → *Discord won't open* does the same.
 
 `install.sh` already sets up what these apps need on niri: GTK file chooser for the portal (otherwise "upload file" / "save as" dialogs never open), Wayland + PipeWire screen-share flags for Electron apps and for Discord / Slack / Spotify launchers (a copy in `~/.local/share/applications`, delete it to undo), the keyring so logins stick, emoji + Latin fonts, and a default browser so links open. Qt apps (OBS, VLC, KeePassXC) run natively on Wayland with the dark GTK look (`qt5-wayland` / `qt6-wayland`, `QT_QPA_PLATFORMTHEME=gtk3`), GTK3 apps use `adw-gtk3-dark`, and one Adwaita cursor (size in 設定 SETTINGS → APPEARANCE) reaches every app, X11 ones like Steam and Wine included. `SDL_VIDEODRIVER` is deliberately not forced, because forcing it stops Steam and older games from starting. niri rules float picture-in-picture, file dialogs (by their exact titles), password prompts, small tools and Steam pop-ups; a window you're screen-sharing is never dimmed and gets an orange frame; the top-left hot corner is off so the bar's brand doesn't open the overview (switch it back on in APPEARANCE). If something still misbehaves, open 修理 FIX CENTER (`Mod+Shift+H`) and press FIX; after a big update, 更新 AFTER AN UPDATE → CLEAR CACHES fixes blank Electron / Firefox windows.
 

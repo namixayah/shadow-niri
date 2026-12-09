@@ -129,8 +129,13 @@ fi
 head_ "HYBRID"
 if [[ -f /usr/share/wayland-sessions/shdntw-hybrid.desktop ]]; then ok "login entry: shdntw//sakura hybrid (plain niri stays as the fallback)"
 else bad "no hybrid login entry"; FIXES+=("rootrun install -Dm644 '$REPO/boot/greetd/shdntw-hybrid.desktop' /usr/share/wayland-sessions/shdntw-hybrid.desktop"); fi
+if [[ -x /usr/local/bin/sakura-wm ]]; then
+  ok "compositor: $(/usr/local/bin/sakura-wm --version 2>/dev/null | head -n1) — login entry “shdntw//sakura”"
+  [[ -f /usr/share/wayland-sessions/sakura-wm.desktop ]] || { bad "sakura-wm login entry missing"; FIXES+=("bash '$REPO/compositor/build.sh'"); }
+  [[ ${SAKURA_WM:-} == 1 ]] && ok "this session runs on sakura-wm (native 箱 shelf)"
+else note "sakura-wm (the shdntw//sakura compositor) isn't built — ./compositor/build.sh; niri + hybrid work without it"; fi
 if [[ -n ${NIRI_SOCKET:-} ]]; then
-  if "$REPO/bin/shadow-hybrid" status | grep -q '"session": "hybrid"'; then
+  if "$REPO/bin/shadow-hybrid" status | grep -q '"session": "\(hybrid\|sakura-wm\)"'; then
     pgrep -u "$UID" -f "shadow-hybrid daemon" >/dev/null && ok "hybrid session, layer running" || bad "hybrid session but the layer isn't running (start: shadow-hybrid daemon &)"
   else note "plain niri session — log in to shdntw//sakura hybrid for the 端窓 layer"; fi
   pgrep -u "$UID" -x swaync >/dev/null && ok "notifications: swaync running" || { bad "no notification daemon"; FIXES+=("niri msg action spawn -- swaync"); }

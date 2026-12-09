@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=shdntw//sakura
+Comment=sakura-wm: the shdntw//sakura compositor (niri fork) — TUI and GUI side by side. Falls back to niri.
+Exec=/usr/local/bin/sakura-wm-session
+Type=Application
+DesktopNames=niri

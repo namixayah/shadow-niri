@@ -1,0 +1,15 @@
+# sakura-wm — the shdntw//sakura compositor (niri fork) as a systemd user service, like niri.service.
+[Unit]
+Description=sakura-wm — shdntw//sakura compositor (niri fork)
+BindsTo=graphical-session.target
+Before=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+Wants=xdg-desktop-autostart.target
+Before=xdg-desktop-autostart.target
+
+[Service]
+Slice=session.slice
+Type=notify
+Environment=SAKURA_WM=1
+ExecStart=/usr/local/bin/sakura-wm --session

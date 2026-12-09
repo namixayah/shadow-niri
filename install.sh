@@ -8,6 +8,7 @@
 #   --no-boot                     leave GRUB / Plymouth / the login screen / the kernel line alone
 #   --boot=grub,plymouth,greetd,quiet   only those boot parts
 #   --tui-login                   the console login (tuigreet) instead of the one with the picture (ReGreet)
+#   --no-compositor               don't build sakura-wm (the shdntw//sakura compositor, a niri fork; ~15 min)
 #   --artcraft                    also the ArtCraft Launcher (big download: PhotoCraft, VectorCraft, …)
 #   --system [--yes]              root part only: packages, tools in /usr/local/bin, font, services, boot chain
 #   --user                        user part only: configs into ~/.config, wallpapers, prompt (no sudo)
@@ -22,7 +23,7 @@ shopt -s extglob
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-DO_SYSTEM=1; DO_USER=1; YES=0; ARTCRAFT=0; TUI_LOGIN=()
+DO_SYSTEM=1; DO_USER=1; YES=0; ARTCRAFT=0; TUI_LOGIN=(); COMPOSITOR=1
 BOOT=(--greetd --grub --plymouth --quiet)        # all in one: the boot chain is part of the install
 for a in "$@"; do
   case $a in
@@ -34,7 +35,9 @@ for a in "$@"; do
     --no-boot) BOOT=() ;;
     --tui-login) TUI_LOGIN=(--tui-login) ;;
     --artcraft) ARTCRAFT=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --no-compositor) COMPOSITOR=0 ;;
+    --compositor) COMPOSITOR=1 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -251,6 +254,7 @@ confirm_plan() {
   font      shdntw sakura (Latin + Japanese) for the theme, boot and login
   system    packages · NetworkManager (Wi-Fi fixes) · Bluetooth · power profiles · keyring
   $( ((DO_SYSTEM)) && echo "boot      $boot_txt" || echo "boot      (not with --user)")
+  wm        $( ((COMPOSITOR && DO_SYSTEM && DO_USER)) && echo "sakura-wm — the shdntw//sakura compositor, built from source (~15 min, niri stays as the fallback)" || echo "plain niri + the hybrid layer (sakura-wm: ./compositor/build.sh)")
   artcraft  $( ((ARTCRAFT)) && echo "ArtCraft Launcher" || echo "no (add --artcraft, or later: 設定 SETTINGS → 芸 ARTCRAFT)")
   Every file it replaces is backed up. Your sudo password is asked once.
 
@@ -279,6 +283,12 @@ fi
 (( DO_SYSTEM )) && system_part
 (( DO_USER )) && user_part
 (( DO_SYSTEM && ${#BOOT[@]} )) && boot_part
+# 桜 sakura-wm: the compositor, built last so a long compile can't hold up the rest. If it fails, the
+# niri and hybrid login entries work as before.
+if (( DO_SYSTEM && DO_USER && COMPOSITOR )); then
+  echo "■ sakura-wm compositor"
+  bash "$HERE/compositor/build.sh" || echo "  ▲ sakura-wm didn't build — log in to “shdntw//sakura hybrid” or “niri”; retry: ./compositor/build.sh"
+fi
 # 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads: only with --artcraft.
 if (( DO_USER && ARTCRAFT )) && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1; then
   echo "■ ArtCraft Launcher"
@@ -287,7 +297,8 @@ fi
 
 cat <<'EOF'
 ■ DONE — reboot to see all of it (boot menu, splash, login picture)
-  Log in:              pick "niri" on the login screen (or "shdntw//sakura — terminal" for the TUI only)
+  Log in:              pick "shdntw//sakura" (sakura-wm) on the login screen — "niri" is the fallback,
+                       "shdntw//sakura — terminal" the TUI only
   Campus Wi-Fi:        shadow-wifi campus ucalgary     /  shadow-wifi campus eduroam
   Boot chain again:    ./boot/install-boot.sh   (one part: --grub --plymouth --greetd --quiet)
   Something won't open: shadow-doctor   (shadow-doctor --fix repairs it)

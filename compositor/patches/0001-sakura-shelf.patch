@@ -1,0 +1,284 @@
+diff --git a/niri-config/src/binds.rs b/niri-config/src/binds.rs
+index 0be7596..83b58ca 100644
+--- a/niri-config/src/binds.rs
++++ b/niri-config/src/binds.rs
+@@ -148,6 +148,12 @@ pub enum Action {
+     CloseWindow,
+     #[knuffel(skip)]
+     CloseWindowById(u64),
++    MinimizeWindow,
++    #[knuffel(skip)]
++    MinimizeWindowById(u64),
++    RestoreWindow,
++    #[knuffel(skip)]
++    RestoreWindowById(u64),
+     FullscreenWindow,
+     #[knuffel(skip)]
+     FullscreenWindowById(u64),
+@@ -431,6 +437,10 @@ impl From<niri_ipc::Action> for Action {
+             }
+             niri_ipc::Action::CloseWindow { id: None } => Self::CloseWindow,
+             niri_ipc::Action::CloseWindow { id: Some(id) } => Self::CloseWindowById(id),
++            niri_ipc::Action::MinimizeWindow { id: None } => Self::MinimizeWindow,
++            niri_ipc::Action::MinimizeWindow { id: Some(id) } => Self::MinimizeWindowById(id),
++            niri_ipc::Action::RestoreWindow { id: None } => Self::RestoreWindow,
++            niri_ipc::Action::RestoreWindow { id: Some(id) } => Self::RestoreWindowById(id),
+             niri_ipc::Action::FullscreenWindow { id: None } => Self::FullscreenWindow,
+             niri_ipc::Action::FullscreenWindow { id: Some(id) } => Self::FullscreenWindowById(id),
+             niri_ipc::Action::ToggleWindowedFullscreen { id: None } => {
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index 0aa3cb4..560fdc5 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -294,6 +294,29 @@ pub enum Action {
+         #[cfg_attr(feature = "clap", arg(long))]
+         id: Option<u64>,
+     },
++    /// sakura-wm: put a window on the 箱 shelf (minimize it).
++    ///
++    /// The shelf is a workspace named 箱 at the end of the monitor; workspace switching skips it.
++    #[cfg_attr(feature = "clap", clap(about = "Put the focused window on the 箱 shelf (minimize)"))]
++    MinimizeWindow {
++        /// Id of the window to minimize.
++        ///
++        /// If `None`, uses the focused window.
++        #[cfg_attr(feature = "clap", arg(long))]
++        id: Option<u64>,
++    },
++    /// sakura-wm: bring a window back from the 箱 shelf to the workspace in view and focus it.
++    #[cfg_attr(
++        feature = "clap",
++        clap(about = "Bring the last minimized window back from the 箱 shelf")
++    )]
++    RestoreWindow {
++        /// Id of the window to restore.
++        ///
++        /// If `None`, restores the window minimized last.
++        #[cfg_attr(feature = "clap", arg(long))]
++        id: Option<u64>,
++    },
+     /// Toggle fullscreen on a window.
+     #[cfg_attr(
+         feature = "clap",
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index f1ad493..5b31a8f 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -809,6 +809,62 @@ impl State {
+                     mapped.toplevel().send_close();
+                 }
+             }
++            Action::MinimizeWindow => {
++                let focus = self.niri.layout.focus().map(|m| (m.window.clone(), m.id().get()));
++                if let Some((window, id)) = focus {
++                    if self.niri.layout.shelve_window(&window) {
++                        self.niri.shelf_order.retain(|w| *w != id);
++                        self.niri.shelf_order.push(id);
++                        self.maybe_warp_cursor_to_focus();
++                    }
++                    // FIXME: granular
++                    self.niri.queue_redraw_all();
++                }
++            }
++            Action::MinimizeWindowById(id) => {
++                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
++                let window = window.map(|(_, m)| m.window.clone());
++                if let Some(window) = window {
++                    if self.niri.layout.shelve_window(&window) {
++                        self.niri.shelf_order.retain(|w| *w != id);
++                        self.niri.shelf_order.push(id);
++                    }
++                    // FIXME: granular
++                    self.niri.queue_redraw_all();
++                }
++            }
++            Action::RestoreWindow | Action::RestoreWindowById(_) => {
++                // the one asked for, else the one minimized last that is still on the shelf
++                let wanted = match action {
++                    Action::RestoreWindowById(id) => Some(id),
++                    _ => None,
++                };
++                let shelved: Vec<_> = self
++                    .niri
++                    .layout
++                    .windows()
++                    .filter(|(_, m)| self.niri.layout.is_shelved(&m.window))
++                    .map(|(_, m)| (m.id().get(), m.window.clone()))
++                    .collect();
++                let pick = match wanted {
++                    Some(id) => shelved.iter().find(|(wid, _)| *wid == id).cloned(),
++                    None => self
++                        .niri
++                        .shelf_order
++                        .iter()
++                        .rev()
++                        .find_map(|id| shelved.iter().find(|(wid, _)| wid == id).cloned())
++                        .or_else(|| shelved.last().cloned()),
++                };
++                if let Some((id, window)) = pick {
++                    if self.niri.layout.unshelve_window(&window) {
++                        self.niri.shelf_order.retain(|w| *w != id);
++                        self.maybe_warp_cursor_to_focus();
++                    }
++                    // FIXME: granular
++                    self.niri.queue_redraw_all();
++                }
++            }
+             Action::FullscreenWindow => {
+                 let focus = self.niri.layout.focus().map(|m| m.window.clone());
+                 if let Some(window) = focus {
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 5c4dd63..51e3807 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -53,6 +53,14 @@ use tile::{Tile, TileRenderElement};
+ use workspace::{WorkspaceAddWindowTarget, WorkspaceId};
+ 
+ pub use self::monitor::MonitorRenderElement;
++
++/// sakura-wm: the workspace where minimized windows wait (the 箱 shelf).
++pub const SHELF_NAME: &str = "箱";
++
++/// sakura-wm: is this the 箱 shelf workspace?
++pub fn is_shelf_workspace<W: LayoutElement>(ws: &Workspace<W>) -> bool {
++    ws.name.as_deref() == Some(SHELF_NAME)
++}
+ use self::monitor::{Monitor, WorkspaceSwitch};
+ use self::workspace::{OutputId, Workspace};
+ use crate::animation::{Animation, Clock};
+@@ -1336,6 +1344,80 @@ impl<W: LayoutElement> Layout<W> {
+         }
+     }
+ 
++    /// sakura-wm: put a window on the 箱 shelf workspace without following it. The shelf is the
++    /// empty workspace at the end of the window's monitor, named 箱 (a fresh empty workspace goes
++    /// after it, so workspaces 1…N keep their numbers). Returns false if there was nothing to do.
++    pub fn shelve_window(&mut self, window: &W::Id) -> bool {
++        let MonitorSet::Normal { monitors, .. } = &mut self.monitor_set else {
++            return false;
++        };
++        let Some(win_mon) = monitors.iter().position(|mon| mon.has_window(window)) else {
++            return false;
++        };
++        let existing = monitors.iter().enumerate().find_map(|(mi, mon)| {
++            mon.workspaces
++                .iter()
++                .position(is_shelf_workspace)
++                .map(|wi| (mi, wi))
++        });
++        let (mi, wi) = match existing {
++            Some((mi, wi)) => {
++                if monitors[mi].workspaces[wi].has_window(window) {
++                    return false;
++                }
++                (mi, wi)
++            }
++            None => {
++                let mon = &mut monitors[win_mon];
++                if mon.workspaces.last().is_none_or(|ws| ws.has_windows()) {
++                    mon.add_workspace_bottom();
++                }
++                let last = mon.workspaces.len() - 1;
++                mon.workspaces[last].name = Some(SHELF_NAME.to_owned());
++                mon.add_workspace_bottom();
++                (win_mon, last)
++            }
++        };
++        let output = monitors[mi].output().clone();
++        self.move_to_output(Some(window), &output, Some(wi), ActivateWindow::No);
++        true
++    }
++
++    /// sakura-wm: bring a window from the 箱 shelf to the workspace in view on the active monitor
++    /// and focus it. An empty shelf loses its name, so niri cleans it up like any empty workspace.
++    pub fn unshelve_window(&mut self, window: &W::Id) -> bool {
++        let Some(shelf) = self
++            .workspaces()
++            .map(|(_, _, ws)| ws)
++            .find(|ws| is_shelf_workspace(ws) && ws.has_window(window))
++            .map(|ws| ws.id())
++        else {
++            return false;
++        };
++        let Some(output) = self.active_output().cloned() else {
++            return false;
++        };
++        let target = self.active_monitor_ref().map(|mon| mon.active_workspace_idx);
++        self.move_to_output(Some(window), &output, target, ActivateWindow::Yes);
++        self.activate_window(window);
++        let empty = self
++            .workspaces()
++            .map(|(_, _, ws)| ws)
++            .find(|ws| ws.id() == shelf)
++            .is_some_and(|ws| !ws.has_windows());
++        if empty {
++            self.unname_workspace_by_id(shelf);
++        }
++        true
++    }
++
++    /// sakura-wm: the windows on the 箱 shelf.
++    pub fn is_shelved(&self, window: &W::Id) -> bool {
++        self.workspaces()
++            .map(|(_, _, ws)| ws)
++            .any(|ws| is_shelf_workspace(ws) && ws.has_window(window))
++    }
++
+     pub fn unname_workspace_by_id(&mut self, id: WorkspaceId) {
+         match &mut self.monitor_set {
+             MonitorSet::Normal { monitors, .. } => {
+diff --git a/src/layout/monitor.rs b/src/layout/monitor.rs
+index 53c0606..95d638f 100644
+--- a/src/layout/monitor.rs
++++ b/src/layout/monitor.rs
+@@ -985,6 +985,14 @@ impl<W: LayoutElement> Monitor<W> {
+             }
+             _ => self.active_workspace_idx.saturating_sub(1),
+         };
++        // sakura-wm: the 箱 shelf is skipped (Mod+number or the overview still reach it)
++        let new_idx = if new_idx != self.active_workspace_idx
++            && self.workspaces.get(new_idx).is_some_and(super::is_shelf_workspace)
++        {
++            new_idx.saturating_sub(1)
++        } else {
++            new_idx
++        };
+ 
+         self.activate_workspace(new_idx);
+     }
+@@ -999,6 +1007,14 @@ impl<W: LayoutElement> Monitor<W> {
+             }
+             _ => min(self.active_workspace_idx + 1, self.workspaces.len() - 1),
+         };
++        // sakura-wm: the 箱 shelf is skipped
++        let new_idx = if new_idx != self.active_workspace_idx
++            && self.workspaces.get(new_idx).is_some_and(super::is_shelf_workspace)
++        {
++            min(new_idx + 1, self.workspaces.len() - 1)
++        } else {
++            new_idx
++        };
+ 
+         self.activate_workspace(new_idx);
+     }
+diff --git a/src/niri.rs b/src/niri.rs
+index ec40e01..ba53ec0 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -330,6 +330,8 @@ pub struct Niri {
+     pub bind_repeat_timer: Option<RegistrationToken>,
+     pub keyboard_focus: KeyboardFocus,
+     pub layer_shell_on_demand_focus: Option<LayerSurface>,
++    /// sakura-wm: ids of windows on the 箱 shelf, oldest first.
++    pub shelf_order: Vec<u64>,
+     pub idle_inhibiting_surfaces: HashSet<WlSurface>,
+     pub is_fdo_idle_inhibited: Arc<AtomicBool>,
+     pub keyboard_shortcuts_inhibiting_surfaces: HashMap<WlSurface, KeyboardShortcutsInhibitor>,
+@@ -2565,6 +2567,7 @@ impl Niri {
+             seat,
+             keyboard_focus: KeyboardFocus::Layout { surface: None },
+             layer_shell_on_demand_focus: None,
++            shelf_order: Vec::new(),
+             idle_inhibiting_surfaces: HashSet::new(),
+             is_fdo_idle_inhibited: Arc::new(AtomicBool::new(false)),
+             keyboard_shortcuts_inhibiting_surfaces: HashMap::new(),

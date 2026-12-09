@@ -163,10 +163,16 @@ class NiriError(Exception):
     pass
 
 
+def sakura_wm():
+    """Running under sakura-wm (the niri fork): it has the 箱 shelf built in."""
+    return os.environ.get("SAKURA_WM") == "1" and bool(shutil.which("sakura-wm"))
+
+
 def nmsg(*args, js=True, timeout=5):
-    if not shutil.which("niri"):
+    exe = "sakura-wm" if sakura_wm() else "niri"
+    if not shutil.which(exe):
         raise NiriError("niri isn't installed")
-    cmd = ["niri", "msg"] + (["--json"] if js else []) + [str(a) for a in args]
+    cmd = [exe, "msg"] + (["--json"] if js else []) + [str(a) for a in args]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -259,6 +265,8 @@ def peek_state():
 
 
 def hybrid_session():
+    if os.environ.get("SAKURA_WM") == "1":
+        return True
     try:
         with open(ACTIVE) as f:
             return f.read().strip() == os.environ.get("NIRI_SOCKET", "")
@@ -442,13 +450,16 @@ def ensure_box():
 
 def park(w, twin_of=None):
     """Move a window to the shelf without following it."""
-    ensure_box()
     wid = str(w["id"])
-    try:
-        act("move-window-to-workspace", "--window-id", wid, "--focus", "false", BOX)
-    except NiriError:          # niri older than the --focus flag
-        act("move-window-to-workspace", "--window-id", wid, BOX)
-        act("focus-workspace-previous")
+    if sakura_wm():                       # native: sakura-wm keeps the shelf itself
+        act("minimize-window", "--id", wid)
+    else:
+        ensure_box()
+        try:
+            act("move-window-to-workspace", "--window-id", wid, "--focus", "false", BOX)
+        except NiriError:          # niri older than the --focus flag
+            act("move-window-to-workspace", "--window-id", wid, BOX)
+            act("focus-workspace-previous")
     with State() as st:
         st["cubes"][wid] = {"ws": w.get("workspace_id"), "floating": w.get("is_floating", False),
                             "at": time.time(), "app": w.get("app_id") or "", "title": w.get("title") or "",
@@ -489,6 +500,14 @@ def cubes():
 
 def bring_here(w, home_ws=None, floating=False, focus=True):
     """Move a window from the shelf to its old workspace (or the one in view) and focus it."""
+    if sakura_wm() and home_ws is None:   # native restore: to the workspace in view, focused
+        act("restore-window", "--id", str(w["id"]))
+        if floating:
+            try:
+                act("move-window-to-floating", "--id", str(w["id"]))
+            except NiriError:
+                pass
+        return
     ws = workspaces()
     fo = next((x for x in ws if x.get("is_focused")), None)
     target = None
@@ -533,7 +552,7 @@ def cmd_restore(args):
         pick = next((c for c in cs if str(c["id"]) == args[0]), None)
         if not pick:
             return notify("箱 SHELF", f"no cube {args[0]}")
-    bring_here(pick, pick.get("home_ws"), pick.get("was_floating"))
+    bring_here(pick, None if sakura_wm() else pick.get("home_ws"), pick.get("was_floating"))
     with State() as st:
         st["cubes"].pop(str(pick["id"]), None)
     tidy_box()
@@ -742,7 +761,7 @@ def cmd_status(args):
     if "--waybar" in args:
         print(json.dumps({"text": text, "class": m, "tooltip": tip}, ensure_ascii=False))
     else:
-        print(json.dumps({"session": "hybrid" if hy else "niri", "mode": m, "cubes": n}))
+        print(json.dumps({"session": ("sakura-wm" if sakura_wm() else "hybrid") if hy else "niri", "mode": m, "cubes": n}))
 
 
 def cmd_stop(_args):
@@ -823,6 +842,11 @@ def claim_session():
     sock = os.environ.get("NIRI_SOCKET", "")
     if os.path.exists(MARK):
         os.replace(MARK, ACTIVE)
+        with open(ACTIVE, "w") as f:
+            f.write(sock)
+        os.chmod(ACTIVE, 0o600)
+        return True
+    if os.environ.get("SAKURA_WM") == "1":   # the sakura-wm login entry is always the hybrid session
         with open(ACTIVE, "w") as f:
             f.write(sock)
         os.chmod(ACTIVE, 0o600)
