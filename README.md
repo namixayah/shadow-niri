@@ -23,7 +23,7 @@ It's the same one-liner as a fresh install: run on an existing clone, it switche
 That installs git, clones the repo to `~/shadow-niri` and runs `./install.sh`: packages, tools, configs, wallpapers, the rendered niri config and the services. Then log out and start niri (`niri-session` from a TTY). Options go after `bash -s --`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --boot   # + GRUB / Plymouth / greetd theme
+curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --boot   # + GRUB / Plymouth / login picture / silent boot
 curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash -s -- --yes    # no questions
 ```
 
@@ -94,8 +94,9 @@ Cyrillic. The Japanese glyphs get the same chunky, cut-corner treatment as the L
 
 ![specimen](fonts/shdntw-sakura/specimen.png)
 
-The installer puts it in `/usr/local/share/fonts` (and `~/.local/share/fonts`). It shows in the wallpaper,
-GRUB and splash wordmarks, the brand in the top bar and the titles of the drawer, settings and fix center.
+The installer puts it in `/usr/local/share/fonts` (and `~/.local/share/fonts`). It is the face of the boot menu,
+the splash, the login picture, the lock-screen clock, the wallpapers, the brand and clock in the top bar,
+notification titles and the titles of the drawer, settings and fix center.
 Use it anywhere as **`shdntw sakura`** (CSS `font-family: "shdntw sakura"`, Inkscape, LibreOffice, kitty...).
 It is OFL-1.1 (`fonts/shdntw-sakura/OFL.txt`): the Japanese glyphs are derived from DotGothic16.
 Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts/build.py`.
@@ -113,7 +114,7 @@ Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
 | `fuzzel/fuzzel.ini` | 起動 LAUNCH quick launcher (`Mod+D`) with Papirus icons |
 | `kitty/kitty.conf` | terminal with the `◢ SHADOW TUI` HUD strip on top |
-| `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper, Caps Lock warning, AUTHORIZED ACCESS ONLY |
+| `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper: clock and wordmark in the shdntw sakura face, a faint 桜, prism ticks, Caps Lock warning |
 | `starship.toml` | `▌SHADOW ~/ ❯` prompt |
 | `bin/shadow-wifi` | `campus ucalgary` (UC-Secure + AirUC-Secure fallback) / `campus eduroam`, PEAP/MSCHAPv2 against the system CAs + `ucalgary.ca`; `repair` ladder (CA → SECLEVEL=1 → PEAP version → MAC permanent → ARP/renew → SECLEVEL=0), stops after a rejected password; live EAP/TLS `log` |
 | `bin/shadow-net` | 網 NETWORK panel (`Mod+N`): ↵ connect · c UC-Secure · e eduroam · R repair · F fix device · L log |
@@ -121,7 +122,7 @@ Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts
 | `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
 | `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
-| `art/wallpapers/*.svg` | contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers` |
+| `art/wallpapers/*.svg` | prism (default), 桜 kanji, stencil rows, type specimen, contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers`. `art/make-art.py` draws the kanji / stencil / specimen ones and the login picture |
 | `boot/` | prism GRUB theme (wordmark, glass panels, ember selection), Plymouth splash (prism panels + ember ring, LUKS prompt), greetd + tuigreet login with the 端 terminal session — `boot/install-boot.sh` |
 
 ## Install from a clone
@@ -223,13 +224,15 @@ On an existing install, the same split works by hand: `sudo ./install.sh --syste
 
 ```sh
 ./boot/install-boot.sh --dry-run      # print every command, change nothing
-./boot/install-boot.sh                # asks before GRUB, Plymouth and greetd, one at a time
-./boot/install-boot.sh --plymouth     # only one part
+./boot/install-boot.sh                # asks before GRUB, Plymouth, the login and silent boot, one at a time
+./boot/install-boot.sh --plymouth     # only one part (--grub --plymouth --greetd --quiet)
+./boot/install-boot.sh --greetd --tui-login   # the console login instead of the picture one
 ```
 
-- **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`, fonts made with `grub-mkfont` from JetBrains Mono, `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
-- **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box) and the `kms` hook (the splash can't draw before the GPU driver is up; NVIDIA gets its modules in the initramfs plus `nvidia_drm.modeset=1`). Adds `quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0` to the kernel line wherever it lives — GRUB, systemd-boot entries or `/etc/kernel/cmdline` — then rebuilds the initramfs.
-- **greetd:** tuigreet styled to match; F2 command line, F3 session (niri, or 端 *terminal*: shadow-tui on the console without niri), F12 power. Waits for the splash to finish instead of cutting it off.
+- **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`: the prism background, the menu and countdown in the **shdntw sakura** face, an ember bar on the selected entry (fonts made with `grub-mkfont`; JetBrains Mono for the C / E console). `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
+- **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box) and the `kms` hook (the splash can't draw before the GPU driver is up; NVIDIA gets its modules in the initramfs plus `nvidia_drm.modeset=1`). Adds `quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0` to the kernel line wherever it lives — GRUB, systemd-boot entries or `/etc/kernel/cmdline` — then rebuilds the initramfs. The splash's status lines, percentage and the DECRYPT heading are pictures in the shdntw sakura face (the initramfs has no fonts to speak of); shutdown, reboot and offline updates get their own line.
+- **Login (greetd):** **ReGreet** — a graphical login with the shdntw//sakura picture (`art/login/login.svg`), a dark glass box with an ember edge, the clock in the display face; pick *niri* or *shdntw//sakura — terminal* in the session list. It runs in `cage`. Want the console login instead (tuigreet, F2 / F3 / F12 keys, no picture — a text console can't show one): `./boot/install-boot.sh --greetd --tui-login`. Either way it waits for the splash to finish instead of cutting it off.
+- **Silent boot and shutdown** (`--quiet`): only errors on screen from the boot menu to the login and back. Kernel line `quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 systemd.show_status=auto rd.systemd.show_status=auto vt.global_cursor_default=0`; `kernel.printk = 3 3 3 3` for later kernel messages; fsck output to the journal; GRUB's *Loading Linux… / Loading initial ramdisk…* lines taken out (a pacman hook keeps them out after grub updates); 15 s instead of 90 s for a service that won't stop (*A stop job is running for… 1min 30s*); the Plymouth shutdown / reboot splash switched on. A single verbose boot when you need to see everything: press **E** in GRUB, delete `quiet splash`, **F10**.
 - A hidden GRUB menu (or a 0 s timeout) is switched to a 3 s menu so the theme is actually seen.
 
 `./install.sh` offers the splash + GRUB theme at the end when they aren't installed yet. No splash at
@@ -290,7 +293,7 @@ fonts/      shdntw sakura (TTF, OFL) + build.py that draws it
 bin/        shadow-apps · shadow-settings · shadow-tui · shadow-open · shadow-wallpaper · shadow-idle · shadow-doctor
             shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
 applications/  .desktop entries for 設定 SETTINGS and 始 START
-art/        wallpapers/*.svg (rendered to PNG at install)
+art/        wallpapers/*.svg, login/login.svg (rendered to PNG at install) · make-art.py
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
 docs/       mockups/
 get.sh      one-line installer (curl … | bash)

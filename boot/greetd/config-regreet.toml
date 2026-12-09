@@ -1,0 +1,11 @@
+# shdntw//sakura — login screen with a picture (greetd + ReGreet in cage), /etc/greetd/config.toml
+# ReGreet: /etc/greetd/regreet.toml + regreet.css; the picture: /usr/share/shdntw-sakura/login.png.
+# Sessions: niri, and 端 shdntw//sakura — terminal (shadow-tui without niri). F-keys aren't used here:
+# pick the session in the drop-down, power off / reboot with the buttons.
+# The console login (tuigreet) is still there: ./boot/install-boot.sh --greetd --tui-login
+[terminal]
+vt = 1
+
+[default_session]
+user = "greeter"
+command = "cage -s -m last -- regreet"

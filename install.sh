@@ -22,7 +22,7 @@ for a in "$@"; do
     --system) DO_USER=0 ;;
     --user)   DO_SYSTEM=0 ;;
     --yes|--noconfirm) YES=1 ;;
-    --boot)   BOOT=(--grub --plymouth --greetd) ;;
+    --boot)   BOOT=(--grub --plymouth --greetd --quiet) ;;
     --boot=*) IFS=, read -ra _parts <<<"${a#*=}"; for p in "${_parts[@]}"; do BOOT+=("--$p"); done ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
@@ -237,7 +237,7 @@ if (( ! ${#BOOT[@]} && DO_SYSTEM && ! YES )) && [[ ! -d /usr/share/plymouth/them
    && { exec 3</dev/tty; } 2>/dev/null; then
   read -rp "■ Also install the boot splash + GRUB theme (shows shdntw//sakura while booting)? [Y/n] " r <&3 || r=n
   exec 3<&-
-  if [[ ! $r =~ ^[Nn] ]]; then BOOT=(--grub --plymouth); BOOT_YES=1; fi
+  if [[ ! $r =~ ^[Nn] ]]; then BOOT=(--grub --plymouth --quiet); BOOT_YES=1; fi
 fi
 (( ${#BOOT[@]} )) && boot_part
 # 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads, so asked, never assumed.

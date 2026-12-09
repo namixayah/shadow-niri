@@ -2,15 +2,18 @@
 # shdntw//sakura — boot chain installer (GRUB theme, Plymouth splash, greetd login).
 # Opt-in and separate from ./install.sh because it changes boot files.
 # Asks before each step, backs up every file it edits (*.shadow-bak-DATE), changes nothing on --dry-run.
-#   ./boot/install-boot.sh [--dry-run] [--yes] [--grub] [--plymouth] [--greetd]   (no part named = all three)
+#   ./boot/install-boot.sh [--dry-run] [--yes] [--grub] [--plymouth] [--greetd] [--tui-login]   (no part named = all three)
+#   --quiet       only the silent boot / shutdown part (also runs as part of the default set)
+#   --tui-login   the console login (tuigreet) instead of the graphical one with the picture (ReGreet)
 #   --yes answers every question with yes (for archinstall / unattended setups); runs as root or via sudo
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP=$(date +%Y%m%d-%H%M%S)
 
-DRY=0; YES=0; WANT=()
-for a in "$@"; do case $a in --yes) YES=1 ;; --dry-run) DRY=1 ;; --grub|--plymouth|--greetd) WANT+=("${a#--}") ;; esac; done
-(( ${#WANT[@]} )) || WANT=(grub plymouth greetd)
+DRY=0; YES=0; TUI_LOGIN=0; WANT=()
+for a in "$@"; do case $a in --yes) YES=1 ;; --dry-run) DRY=1 ;; --tui-login) TUI_LOGIN=1 ;;
+  --grub|--plymouth|--greetd|--quiet) WANT+=("${a#--}") ;; esac; done
+(( ${#WANT[@]} )) || WANT=(grub plymouth greetd quiet)
 
 run() { echo "  \$ $*"; (( DRY )) || "$@"; }
 ask() { if (( YES )); then echo "■ $1 [yes]"; return 0; fi; read -rp "■ $1 [y/N] " r; [[ $r == y || $r == Y ]]; }
@@ -20,6 +23,15 @@ backup() { if [[ -f $1 ]]; then run $SUDO cp -p "$1" "$1.shadow-bak-$STAMP"; fi;
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
 run $SUDO pacman -S "${PACFLAGS[@]}" librsvg ttf-jetbrains-mono
+
+# the shdntw sakura face: the GRUB background and menu, the splash pictures and the login screen are
+# drawn with it, so it has to be installed system-wide before anything is rendered
+FACE="$HERE/../fonts/shdntw-sakura/ShdntwSakura-Regular.ttf"
+if [[ -f $FACE ]] && ! fc-list 2>/dev/null | grep -qi "shdntw sakura"; then
+  run $SUDO install -Dm644 "$FACE" /usr/local/share/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf
+  run $SUDO install -Dm644 "$HERE/../fonts/shdntw-sakura/OFL.txt" /usr/local/share/fonts/shdntw-sakura/OFL.txt
+  (( DRY )) || $SUDO fc-cache -f /usr/local/share/fonts >/dev/null 2>&1 || true
+fi
 
 # ---------------------------------------------------------------- GRUB
 grub() {
@@ -34,6 +46,13 @@ grub() {
   bash "$HERE/grub/pieces.sh" "$TMP/grub"
   font=$(fc-match -f '%{file}' 'JetBrains Mono:style=Regular')
   for s in 12 16 18; do grub-mkfont -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
+  # the shdntw sakura face for the menu (Latin + arrows/shapes only: GRUB loads the whole font into memory)
+  local face="$HERE/../fonts/shdntw-sakura/ShdntwSakura-Regular.ttf"
+  for s in 12 16; do
+    grub-mkfont -n Shdntw -s "$s" -r 0x20-0x7E,0xA0-0x17F,0x2010-0x2027,0x2190-0x21FF,0x25A0-0x25FF \
+      -o "$TMP/grub/shdntw-$s.pf2" "$face" 2>/dev/null \
+      || grub-mkfont -n Shdntw -s "$s" -o "$TMP/grub/shdntw-$s.pf2" "$font"    # same name, JetBrains Mono
+  done
   run $SUDO mkdir -p "$dest"
   run $SUDO cp -r "$TMP/grub/." "$dest/"
   backup /etc/default/grub
@@ -52,7 +71,8 @@ grub() {
 # ---------------------------------------------------------------- kernel command line
 # Adds each parameter that isn't there yet, wherever this machine keeps the kernel line:
 # GRUB, systemd-boot entries, or /etc/kernel/cmdline (unified kernel images).
-KPARAMS=(quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 rd.systemd.show_status=auto)
+KPARAMS=(quiet splash loglevel=3 rd.udev.log_level=3 udev.log_level=3 vt.global_cursor_default=0
+         rd.systemd.show_status=auto systemd.show_status=auto)
 kernel_params() {
   local p f add done_any=0
   if [[ -f /etc/default/grub ]]; then
@@ -124,16 +144,80 @@ plymouth() {
 
 # ---------------------------------------------------------------- greetd
 greetd() {
-  ask "Use greetd + tuigreet as the login screen (disables your current display manager)?" || return 0
-  run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-tuigreet
+  ask "Use greetd as the login screen (disables your current display manager)?" || return 0
   backup /etc/greetd/config.toml
-  run $SUDO install -Dm644 "$HERE/greetd/config.toml" /etc/greetd/config.toml
-  # 端 the terminal session (shadow-tui on the console, no niri): F3 on the login screen
-  run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/local/share/shdntw-sessions/shdntw-tui.desktop
+  if (( ! TUI_LOGIN )); then
+    # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
+    if run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-regreet cage papirus-icon-theme; then
+      mkdir -p "$TMP/login"
+      rsvg-convert -w 1920 -h 1080 -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"
+      run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
+      backup /etc/greetd/regreet.toml; backup /etc/greetd/regreet.css
+      run $SUDO install -Dm644 "$HERE/greetd/regreet.toml" /etc/greetd/regreet.toml
+      run $SUDO install -Dm644 "$HERE/greetd/regreet.css" /etc/greetd/regreet.css
+      run $SUDO install -Dm644 "$HERE/greetd/config-regreet.toml" /etc/greetd/config.toml
+      # wlroots + the proprietary NVIDIA driver: an invisible cursor without this
+      if lspci 2>/dev/null | grep -qiE 'VGA.*NVIDIA|3D.*NVIDIA'; then
+        run $SUDO sed -i 's|^command = "cage |command = "env WLR_NO_HARDWARE_CURSORS=1 cage |' /etc/greetd/config.toml
+      fi
+      # ReGreet keeps the last user / session in /var/lib/regreet (the package's tmpfiles.d entry)
+      (( DRY )) || $SUDO systemd-tmpfiles --create >/dev/null 2>&1 || true
+      echo "  login: ReGreet with the shdntw//sakura picture"
+    else
+      echo "  ▲ ReGreet couldn't be installed — using the console login (tuigreet) instead"
+      TUI_LOGIN=1
+    fi
+  fi
+  if (( TUI_LOGIN )); then
+    run $SUDO pacman -S "${PACFLAGS[@]}" greetd greetd-tuigreet
+    run $SUDO install -Dm644 "$HERE/greetd/config.toml" /etc/greetd/config.toml
+    echo "  login: tuigreet on the console (no picture: a text console can't show one)"
+  fi
+  # 端 the terminal session (shadow-tui on the console, no niri), listed by both greeters
+  run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
+  [[ -e /usr/local/share/shdntw-sessions ]] && run $SUDO rm -rf /usr/local/share/shdntw-sessions
   local dm; dm=$(systemctl show -p Id --value display-manager.service 2>/dev/null || true)
   if [[ -n $dm && $dm != greetd.service ]]; then run $SUDO systemctl disable "$dm"; fi
   run $SUDO systemctl enable greetd.service
   echo "  takes effect at the next boot"
+}
+
+# ---------------------------------------------------------------- silent boot and shutdown
+# Everything Arch prints between the boot menu and the login, and between "power off" and black:
+quiet() {
+  ask "Silent boot and shutdown (no kernel / fsck / 'Loading Linux' text, 15 s stop timeout instead of 90 s)?" || return 0
+  local Q="$HERE/quiet"
+  # kernel + systemd + udev: errors only (also for systemd-boot / UKI), the splash stays clean
+  local kp=(quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 vt.global_cursor_default=0
+            rd.systemd.show_status=auto systemd.show_status=auto)
+  kernel_params "${kp[@]}"
+  # kernel messages printed later (USB, firmware, the shutdown itself): errors only
+  run $SUDO install -Dm644 "$Q/20-shdntw-quiet-printk.conf" /etc/sysctl.d/20-shdntw-quiet-printk.conf
+  # "fsck from util-linux … clean" → journal
+  for u in systemd-fsck-root.service systemd-fsck@.service; do
+    run $SUDO install -Dm644 "$Q/fsck.conf" "/etc/systemd/system/$u.d/shdntw-quiet.conf"
+  done
+  # shutdown: status only on trouble, and no 90 s "A stop job is running for …" waits
+  run $SUDO install -Dm644 "$Q/system.conf" /etc/systemd/system.conf.d/shdntw-quiet.conf
+  run $SUDO install -Dm644 "$Q/user.conf" /etc/systemd/user.conf.d/shdntw-quiet.conf
+  # GRUB: no "Loading Linux … / Loading initial ramdisk …" over the theme, kept after grub updates
+  if [[ -f /etc/grub.d/10_linux ]]; then
+    backup /etc/grub.d/10_linux
+    run $SUDO install -Dm755 "$Q/quiet-grub.sh" /usr/local/lib/shdntw-sakura/quiet-grub.sh
+    run $SUDO install -Dm644 "$Q/95-shdntw-quiet-grub.hook" /etc/pacman.d/hooks/95-shdntw-quiet-grub.hook
+    run $SUDO /usr/local/lib/shdntw-sakura/quiet-grub.sh
+  fi
+  # the shutdown / reboot splash: plymouth ships these units; make sure they are wanted
+  if command -v plymouth >/dev/null; then
+    for t in halt poweroff reboot kexec; do
+      if [[ -f /usr/lib/systemd/system/plymouth-$t.service && ! -e /usr/lib/systemd/system/$t.target.wants/plymouth-$t.service
+            && ! -e /etc/systemd/system/$t.target.wants/plymouth-$t.service ]]; then
+        run $SUDO install -d "/etc/systemd/system/$t.target.wants"
+        run $SUDO ln -sfn "/usr/lib/systemd/system/plymouth-$t.service" "/etc/systemd/system/$t.target.wants/plymouth-$t.service"
+      fi
+    done
+  fi
+  echo "  quiet from the boot menu to the login and back. One verbose boot: press E in GRUB, delete 'quiet splash', F10."
 }
 
 for w in "${WANT[@]}"; do "$w"; done

@@ -2,10 +2,10 @@
 # shdntw//sakura — archinstall hook. Runs as root inside the new system's chroot, at the end of
 # archinstall (its "custom commands"), after your user account exists.
 #
-#   bash setup.sh [--user NAME] [--boot | --boot=grub,plymouth,greetd] [--repo URL] [--branch B]
+#   bash setup.sh [--user NAME] [--boot | --boot=grub,plymouth,greetd,quiet] [--repo URL] [--branch B]
 #
 #   --user   who gets the desktop (default: the first normal account, UID >= 1000)
-#   --boot   also install the boot chain unattended: GRUB theme, Plymouth splash, greetd login
+#   --boot   also install the boot chain unattended: GRUB theme, Plymouth splash, greetd login, silent boot
 #            (or name the parts: --boot=plymouth,greetd)
 #   --repo   where to clone from (default: the GitHub repo; a local path or file:// works too)
 #
@@ -23,7 +23,7 @@ for a in "$@"; do
     --user=*)   USERNAME=${a#*=} ;;
     --repo=*)   REPO=${a#*=} ;;
     --branch=*) BRANCH=${a#*=} ;;
-    --boot)     BOOT=(--grub --plymouth --greetd) ;;
+    --boot)     BOOT=(--grub --plymouth --greetd --quiet) ;;
     --boot=*)   IFS=, read -ra parts <<<"${a#*=}"; for p in "${parts[@]}"; do BOOT+=("--$p"); done ;;
     -h|--help)  sed -n '2,12p' "$0"; exit 0 ;;
   esac

@@ -1,0 +1,25 @@
+# shdntw//sakura — graphical login (ReGreet in cage), /etc/greetd/regreet.toml
+# The picture is art/login/login.svg, rendered by boot/install-boot.sh. Look: /etc/greetd/regreet.css.
+
+[background]
+path = "/usr/share/shdntw-sakura/login.png"
+fit = "Cover"
+
+[GTK]
+application_prefer_dark_theme = true
+cursor_theme_name = "Adwaita"
+font_name = "JetBrains Mono 12"
+icon_theme_name = "Papirus-Dark"
+theme_name = "Adwaita"
+
+[commands]
+reboot = ["systemctl", "reboot"]
+poweroff = ["systemctl", "poweroff"]
+
+[appearance]
+greeting_msg = "SHDNTW//SAKURA — AUTHORIZED ACCESS ONLY"
+
+[widget.clock]
+format = "%H:%M  ·  %Y-%m-%d"
+resolution = "1s"
+label_width = 220

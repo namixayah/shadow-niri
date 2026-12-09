@@ -12,7 +12,7 @@
 }
 .notification.critical { border-color: @alert; }
 .notification.critical .summary { color: @alert; }
-.summary { color: @fg; font-weight: 700; letter-spacing: 1px; }
+.summary { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; color: @fg; letter-spacing: 1px; }
 .body, .time { color: @dim; }
 .notification-action, .close-button {
   background: transparent; color: @dim; border: 1px solid @edge;
@@ -24,7 +24,7 @@
   background: alpha(@void, 0.96); border: 1px solid @fg;
   box-shadow: 0 0 28px alpha(@fg, 0.12);
 }
-.widget-title { color: @fg; font-weight: 700; letter-spacing: 3px; margin: 14px; }
+.widget-title { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: @fg; letter-spacing: 3px; margin: 14px; }
 .widget-title > button { background: transparent; color: @dim; border: 1px solid @edge; }
 
 .widget-buttons-grid { padding: 8px 12px; }

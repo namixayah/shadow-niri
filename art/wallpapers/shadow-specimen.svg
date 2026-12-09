@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1600" viewBox="0 0 2560 1600">
+<defs><radialGradient id="vig" cx="50%" cy="48%" r="75%"><stop offset="0" stop-color="#1c1c1c"/><stop offset="1" stop-color="#0d0d0d"/></radialGradient><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"/></filter><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter></defs>
+<rect width="2560" height="1600" fill="url(#vig)"/>
+<g stroke="#ECECE8" stroke-opacity="0.035" fill="none">
+<path d="M1460 1012 Q1501 1088 1513 1135"/>
+<path d="M477 1043 Q560 998 641 956"/>
+<path d="M2416 1017 Q2446 1049 2509 1074"/>
+<path d="M1884 682 Q1948 656 2000 657"/>
+<path d="M143 1568 Q227 1598 293 1655"/>
+<path d="M823 388 Q866 412 923 444"/>
+<path d="M475 176 Q505 93 530 37"/>
+<path d="M381 191 Q402 200 444 231"/>
+<path d="M1674 732 Q1726 765 1758 812"/>
+<path d="M180 770 Q210 736 214 737"/>
+<path d="M1388 710 Q1423 656 1482 603"/>
+<path d="M1567 54 Q1598 -15 1631 -79"/>
+<path d="M1298 417 Q1333 404 1403 398"/>
+<path d="M2056 520 Q2129 534 2193 564"/>
+<path d="M1596 1217 Q1657 1229 1696 1210"/>
+<path d="M2225 1201 Q2301 1167 2368 1118"/>
+<path d="M583 147 Q610 88 659 52"/>
+<path d="M2432 114 Q2511 114 2553 100"/>
+<path d="M17 1503 Q64 1432 137 1395"/>
+<path d="M53 1249 Q59 1282 74 1293"/>
+<path d="M1896 1387 Q1961 1364 2060 1376"/>
+<path d="M2208 990 Q2237 1012 2278 1035"/>
+<path d="M1152 324 Q1161 328 1200 338"/>
+<path d="M333 1280 Q368 1312 422 1378"/>
+<path d="M201 539 Q246 545 266 585"/>
+<path d="M1150 613 Q1154 575 1191 562"/>
+<path d="M2505 553 Q2552 488 2566 435"/>
+<path d="M2074 66 Q2117 17 2140 -25"/>
+<path d="M2243 124 Q2276 147 2280 174"/>
+<path d="M2080 454 Q2132 438 2202 409"/>
+<path d="M2434 1282 Q2461 1285 2469 1312"/>
+<path d="M559 53 Q597 70 658 93"/>
+<path d="M1941 155 Q1998 81 2025 2"/>
+<path d="M235 1398 Q288 1399 349 1394"/>
+<path d="M2024 1591 Q2057 1569 2088 1544"/>
+<path d="M725 733 Q728 780 745 801"/>
+<path d="M776 1323 Q844 1312 934 1305"/>
+<path d="M2107 393 Q2180 336 2264 306"/>
+<path d="M79 507 Q139 571 187 627"/>
+<path d="M2117 525 Q2125 567 2160 588"/>
+<path d="M2305 50 Q2323 106 2354 134"/>
+<path d="M1108 817 Q1121 820 1165 857"/>
+<path d="M1408 1181 Q1445 1258 1512 1339"/>
+<path d="M854 287 Q868 296 905 283"/>
+<path d="M954 482 Q1000 518 1060 546"/>
+<path d="M162 856 Q231 927 269 987"/>
+<path d="M1054 265 Q1072 277 1087 311"/>
+<path d="M1637 1216 Q1641 1195 1658 1159"/>
+<path d="M2471 502 Q2501 588 2555 662"/>
+<path d="M212 896 Q286 867 356 845"/>
+<path d="M1613 1037 Q1694 1006 1744 966"/>
+<path d="M2243 1185 Q2286 1167 2306 1123"/>
+<path d="M2296 1456 Q2321 1503 2336 1521"/>
+<path d="M918 337 Q935 313 978 317"/>
+<path d="M1413 1331 Q1413 1318 1435 1301"/>
+<path d="M1941 790 Q1965 810 1989 867"/>
+<path d="M513 562 Q550 595 552 619"/>
+<path d="M1052 1253 Q1112 1217 1163 1210"/>
+<path d="M1097 628 Q1163 654 1249 709"/>
+<path d="M857 271 Q861 217 900 161"/>
+<path d="M446 773 Q503 769 539 764"/>
+<path d="M206 641 Q294 618 346 604"/>
+<path d="M1798 1309 Q1877 1295 1967 1289"/>
+<path d="M1584 192 Q1599 214 1637 225"/>
+<path d="M793 92 Q831 68 856 74"/>
+<path d="M565 263 Q643 236 710 192"/>
+<path d="M2239 933 Q2326 975 2389 1007"/>
+<path d="M2437 1294 Q2491 1339 2514 1355"/>
+<path d="M16 12 Q94 -58 147 -97"/>
+<path d="M527 1238 Q579 1298 666 1359"/>
+<path d="M2259 1121 Q2295 1165 2296 1235"/>
+<path d="M1101 1586 Q1131 1539 1178 1457"/>
+<path d="M1998 211 Q2035 219 2105 207"/>
+<path d="M1497 1191 Q1582 1201 1650 1235"/>
+<path d="M844 727 Q896 675 984 614"/>
+<path d="M352 1383 Q440 1322 497 1285"/>
+<path d="M164 1237 Q201 1214 243 1174"/>
+<path d="M943 794 Q957 783 973 766"/>
+<path d="M1754 1443 Q1800 1395 1855 1343"/>
+<path d="M927 1044 Q926 989 959 963"/>
+<path d="M868 421 Q893 497 934 585"/>
+<path d="M2435 1374 Q2448 1388 2446 1413"/>
+<path d="M268 148 Q343 173 383 222"/>
+<path d="M2032 951 Q2106 943 2206 918"/>
+<path d="M1981 609 Q2015 558 2030 488"/>
+<path d="M1882 69 Q1936 81 1968 61"/>
+<path d="M1105 537 Q1154 530 1189 491"/>
+<path d="M957 1456 Q994 1377 1037 1314"/>
+<path d="M711 583 Q742 594 766 625"/>
+<path d="M673 744 Q691 776 690 801"/>
+<path d="M308 1557 Q339 1524 346 1500"/>
+<path d="M1610 1273 Q1633 1307 1651 1340"/>
+<path d="M1828 110 Q1893 140 1982 151"/>
+<path d="M1169 1527 Q1204 1513 1210 1507"/>
+<path d="M108 1373 Q116 1359 128 1347"/>
+<path d="M1151 1323 Q1185 1293 1186 1280"/>
+<path d="M1736 1489 Q1773 1464 1777 1472"/>
+<path d="M1731 1319 Q1809 1289 1852 1280"/>
+<path d="M2330 1290 Q2363 1323 2421 1330"/>
+<path d="M2190 1201 Q2231 1134 2257 1036"/>
+<path d="M2458 1125 Q2488 1184 2531 1260"/>
+<path d="M844 494 Q870 486 916 511"/>
+<path d="M1884 1321 Q1924 1261 1998 1196"/>
+<path d="M1509 276 Q1568 279 1624 259"/>
+<path d="M146 1402 Q172 1414 195 1454"/>
+<path d="M2116 654 Q2180 633 2271 630"/>
+<path d="M1613 1506 Q1659 1574 1708 1635"/>
+<path d="M1165 1522 Q1202 1563 1245 1628"/>
+<path d="M1270 425 Q1266 475 1298 539"/>
+<path d="M1668 800 Q1717 788 1784 746"/>
+<path d="M1666 45 Q1690 104 1702 134"/>
+<path d="M438 474 Q488 462 523 414"/>
+<path d="M169 646 Q251 612 345 596"/>
+<path d="M1707 1325 Q1739 1309 1756 1311"/>
+<path d="M65 3 Q112 37 162 69"/>
+<path d="M1621 293 Q1701 273 1775 250"/>
+<path d="M2142 1055 Q2153 1043 2180 1007"/>
+<path d="M1163 244 Q1174 236 1196 239"/>
+<path d="M716 1155 Q794 1191 866 1229"/>
+<path d="M2267 1092 Q2275 1127 2295 1165"/>
+<path d="M1478 318 Q1524 278 1606 240"/>
+<path d="M1614 87 Q1675 89 1734 82"/>
+<path d="M1012 923 Q1033 964 1086 998"/>
+<path d="M607 425 Q635 381 658 336"/>
+<path d="M1504 577 Q1535 506 1592 461"/>
+<path d="M901 1271 Q943 1302 985 1324"/>
+<path d="M817 640 Q850 626 882 637"/>
+<path d="M2509 416 Q2513 442 2527 480"/>
+<path d="M881 629 Q938 660 982 711"/>
+<path d="M345 56 Q396 13 414 -54"/>
+<path d="M407 413 Q424 436 438 427"/>
+<path d="M2503 39 Q2563 76 2651 117"/>
+<path d="M2236 1251 Q2260 1206 2310 1134"/>
+<path d="M1735 587 Q1796 638 1880 683"/>
+<path d="M1787 966 Q1805 1035 1844 1090"/>
+<path d="M1930 745 Q1935 729 1961 734"/>
+<path d="M1770 1328 Q1785 1315 1805 1278"/>
+<path d="M724 1372 Q810 1378 884 1411"/>
+<path d="M1254 844 Q1276 835 1267 813"/>
+<path d="M1682 593 Q1748 634 1844 677"/>
+<path d="M1549 1555 Q1613 1544 1681 1502"/>
+<path d="M103 1197 Q120 1211 140 1204"/>
+<path d="M2037 995 Q2072 1026 2120 1055"/>
+<path d="M1654 147 Q1659 211 1700 311"/>
+<path d="M2459 526 Q2479 525 2491 497"/>
+<path d="M1237 38 Q1260 16 1268 -15"/>
+<path d="M1982 1032 Q2033 977 2104 952"/>
+<path d="M1505 919 Q1560 994 1609 1075"/>
+<path d="M435 294 Q476 250 494 219"/>
+<path d="M2152 1553 Q2186 1533 2222 1521"/>
+<path d="M1027 1556 Q1068 1499 1126 1447"/>
+<path d="M1100 735 Q1158 724 1209 725"/>
+<path d="M333 622 Q355 627 367 613"/>
+<path d="M1616 1529 Q1639 1566 1696 1578"/>
+<path d="M1138 1059 Q1185 1046 1211 1007"/>
+<path d="M2539 906 Q2605 831 2683 792"/>
+<path d="M1290 1375 Q1356 1392 1413 1421"/>
+<path d="M1936 1320 Q1957 1307 1984 1301"/>
+<path d="M741 680 Q778 682 801 673"/>
+<path d="M641 550 Q706 568 781 600"/>
+<path d="M626 1559 Q655 1585 685 1590"/>
+<path d="M2225 928 Q2239 987 2263 1063"/>
+<path d="M1015 330 Q1066 371 1100 446"/>
+<path d="M970 1043 Q994 1023 999 1029"/>
+<path d="M46 1202 Q62 1225 86 1237"/>
+<path d="M85 829 Q111 801 161 767"/>
+<path d="M232 153 Q264 134 317 140"/>
+<path d="M1062 673 Q1073 710 1085 762"/>
+<path d="M1285 625 Q1340 661 1425 689"/>
+<path d="M2373 941 Q2424 877 2487 849"/>
+<path d="M2341 717 Q2377 739 2396 752"/>
+<path d="M399 1213 Q421 1267 454 1329"/>
+<path d="M737 857 Q766 816 760 809"/>
+<path d="M1049 436 Q1063 516 1086 623"/>
+<path d="M969 104 Q980 120 1016 149"/>
+<path d="M2541 858 Q2590 818 2629 813"/>
+<path d="M1347 1335 Q1430 1380 1492 1437"/>
+<path d="M297 611 Q360 680 418 726"/>
+<path d="M1344 1501 Q1405 1482 1440 1453"/>
+<path d="M1420 267 Q1509 240 1605 235"/>
+<path d="M137 532 Q177 599 240 635"/>
+<path d="M391 292 Q438 207 471 140"/>
+<path d="M2144 1116 Q2181 1057 2235 995"/>
+<path d="M23 175 Q48 144 66 82"/>
+<path d="M734 223 Q742 175 784 159"/>
+<path d="M974 1421 Q1016 1389 1025 1350"/>
+<path d="M609 523 Q661 544 679 598"/>
+<path d="M918 1193 Q958 1200 1008 1179"/>
+<path d="M1471 1531 Q1523 1457 1540 1402"/>
+<path d="M1537 1361 Q1577 1396 1641 1454"/>
+<path d="M2545 747 Q2562 755 2598 743"/>
+<path d="M450 163 Q501 82 526 8"/>
+<path d="M609 853 Q712 867 781 892"/>
+<path d="M576 979 Q639 979 690 963"/>
+<path d="M755 530 Q812 578 892 659"/>
+<path d="M1415 1559 Q1454 1642 1463 1743"/>
+<path d="M624 317 Q649 299 675 279"/>
+<path d="M395 1042 Q411 1055 453 1062"/>
+<path d="M2069 838 Q2150 859 2228 895"/>
+<path d="M990 232 Q1028 286 1089 351"/>
+</g>
+<g font-family="JetBrains Mono, monospace" font-size="20" letter-spacing="5" fill="#8E8E8A"><rect x="160" y="91" width="24" height="24" fill="#E8491D"/><text x="200" y="110" fill="#ECECE8">shdntw//sakura</text><text x="1280.0" y="110" text-anchor="middle">書体 TYPEFACE // SPECIMEN</text><text x="2400" y="110" text-anchor="end">OFL-1.1</text></g>
+<rect x="160" y="141" width="2240" height="1" fill="#2C2C2C"/>
+<text x="150" y="760" font-size="560" fill="#ECECE8" font-family="shdntw sakura, JetBrains Mono, monospace">Aa</text>
+<text x="150" y="760" font-size="560" fill="none" stroke="#E8491D" stroke-width="3" transform="translate(26 26)" font-family="shdntw sakura, JetBrains Mono, monospace">Aa</text>
+<g font-family="shdntw sakura, JetBrains Mono, monospace" font-size="72" letter-spacing="4"><text x="1380" y="330" fill="#ECECE8">ABCDEFGHIJKLM</text><text x="1380" y="430" fill="#ECECE8">NOPQRSTUVWXYZ</text><text x="1380" y="530" fill="#E8491D">0123456789</text><text x="1380" y="640" fill="#ECECE8">あいうえお</text><text x="1380" y="750" fill="#ECECE8">アイウエオ</text><text x="1380" y="860" fill="#E8491D">桜影夜修理</text></g>
+<g font-family="JetBrains Mono, monospace" font-size="22" letter-spacing="6" fill="#8E8E8A"><text x="160" y="900">SHDNTW SAKURA — DISPLAY</text><text x="160" y="940">LATIN · KANA · 6,700 KANJI · CHAMFERED STENCIL</text></g>
+<rect x="160" y="1040" width="280" height="190" fill="#FF2E88" fill-opacity=".14"/><rect x="160" y="1040" width="5" height="190" fill="#FF2E88"/><text x="190" y="1150" font-size="64" fill="#FF2E88" font-family="shdntw sakura, JetBrains Mono, monospace">影</text><text x="270" y="1150" font-size="22" letter-spacing="4" fill="#8E8E8A" font-family="JetBrains Mono, monospace">#FF2E88</text>
+<rect x="460" y="1040" width="280" height="190" fill="#2EE86B" fill-opacity=".14"/><rect x="460" y="1040" width="5" height="190" fill="#2EE86B"/><text x="490" y="1150" font-size="64" fill="#2EE86B" font-family="shdntw sakura, JetBrains Mono, monospace">桜</text><text x="570" y="1150" font-size="22" letter-spacing="4" fill="#8E8E8A" font-family="JetBrains Mono, monospace">#2EE86B</text>
+<rect x="760" y="1040" width="280" height="190" fill="#22E5F0" fill-opacity=".14"/><rect x="760" y="1040" width="5" height="190" fill="#22E5F0"/><text x="790" y="1150" font-size="64" fill="#22E5F0" font-family="shdntw sakura, JetBrains Mono, monospace">夜</text><text x="870" y="1150" font-size="22" letter-spacing="4" fill="#8E8E8A" font-family="JetBrains Mono, monospace">#22E5F0</text>
+<rect x="1060" y="1040" width="280" height="190" fill="#FFB31A" fill-opacity=".14"/><rect x="1060" y="1040" width="5" height="190" fill="#FFB31A"/><text x="1090" y="1150" font-size="64" fill="#FFB31A" font-family="shdntw sakura, JetBrains Mono, monospace">光</text><text x="1170" y="1150" font-size="22" letter-spacing="4" fill="#8E8E8A" font-family="JetBrains Mono, monospace">#FFB31A</text>
+<rect x="160" y="1490" width="2240" height="1" fill="#2C2C2C"/>
+<g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3">
+<rect x="160" y="1500" width="3" height="40" fill="#FF2E88"/>
+<text x="174" y="1526" fill="#FF2E88">01</text>
+<rect x="533" y="1500" width="3" height="40" fill="#2EE86B"/>
+<text x="547" y="1526" fill="#2EE86B">02</text>
+<rect x="906" y="1500" width="3" height="40" fill="#22E5F0"/>
+<text x="920" y="1526" fill="#22E5F0">03</text>
+<rect x="1279" y="1500" width="3" height="40" fill="#FFB31A"/>
+<text x="1293" y="1526" fill="#FFB31A">04</text>
+<rect x="1652" y="1500" width="3" height="40" fill="#E8491D"/>
+<text x="1666" y="1526" fill="#E8491D">05</text>
+<rect x="2025" y="1500" width="3" height="40" fill="#2EE86B"/>
+<text x="2039" y="1526" fill="#2EE86B">06</text>
+</g>
+</svg>

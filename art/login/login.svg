@@ -1,0 +1,292 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><radialGradient id="vig" cx="50%" cy="48%" r="75%"><stop offset="0" stop-color="#1c1c1c"/><stop offset="1" stop-color="#0d0d0d"/></radialGradient><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"/></filter><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter></defs>
+<rect width="1920" height="1080" fill="url(#vig)"/>
+<!-- shdntw//sakura login picture. The ReGreet box sits in the centre: keep it calm there. -->
+<g stroke="#ECECE8" stroke-opacity="0.035" fill="none">
+<path d="M317 745 Q346 782 354 797"/>
+<path d="M984 545 Q1027 550 1064 586"/>
+<path d="M1524 251 Q1617 307 1694 336"/>
+<path d="M1183 37 Q1219 45 1223 63"/>
+<path d="M297 883 Q323 832 346 793"/>
+<path d="M931 202 Q953 160 956 139"/>
+<path d="M1860 965 Q1927 932 1977 927"/>
+<path d="M915 893 Q959 817 1009 750"/>
+<path d="M867 417 Q855 441 873 450"/>
+<path d="M1906 536 Q1956 495 2026 446"/>
+<path d="M1068 672 Q1123 684 1147 706"/>
+<path d="M1147 331 Q1233 351 1299 380"/>
+<path d="M1312 730 Q1377 739 1406 716"/>
+<path d="M1134 954 Q1172 966 1184 1002"/>
+<path d="M133 870 Q153 935 205 1017"/>
+<path d="M557 453 Q610 487 634 485"/>
+<path d="M1432 517 Q1475 455 1501 426"/>
+<path d="M407 905 Q465 891 529 871"/>
+<path d="M1631 333 Q1665 396 1734 445"/>
+<path d="M1832 25 Q1907 -24 1976 -57"/>
+<path d="M779 1035 Q771 1040 792 1079"/>
+<path d="M858 152 Q884 141 907 143"/>
+<path d="M948 237 Q998 256 1032 271"/>
+<path d="M89 768 Q148 752 243 740"/>
+<path d="M122 825 Q147 788 159 765"/>
+<path d="M80 420 Q106 393 131 362"/>
+<path d="M1821 106 Q1902 64 1950 35"/>
+<path d="M1343 568 Q1413 623 1448 689"/>
+<path d="M611 1073 Q642 1088 650 1086"/>
+<path d="M860 671 Q879 620 896 577"/>
+<path d="M771 244 Q812 263 838 260"/>
+<path d="M1390 492 Q1442 534 1486 541"/>
+<path d="M164 518 Q243 471 303 415"/>
+<path d="M1456 721 Q1515 723 1593 694"/>
+<path d="M741 664 Q815 635 924 619"/>
+<path d="M599 423 Q602 420 620 385"/>
+<path d="M1425 499 Q1447 430 1490 372"/>
+<path d="M1232 736 Q1248 716 1282 672"/>
+<path d="M295 736 Q311 720 335 674"/>
+<path d="M897 472 Q910 487 931 518"/>
+<path d="M362 1038 Q403 937 429 871"/>
+<path d="M962 42 Q975 28 1022 10"/>
+<path d="M181 334 Q203 316 251 277"/>
+<path d="M1579 572 Q1627 573 1671 595"/>
+<path d="M1541 911 Q1560 894 1573 907"/>
+<path d="M1727 807 Q1748 828 1745 842"/>
+<path d="M1191 509 Q1201 535 1221 575"/>
+<path d="M1204 961 Q1264 965 1312 991"/>
+<path d="M518 63 Q591 67 653 95"/>
+<path d="M200 1005 Q255 1058 295 1109"/>
+<path d="M150 893 Q191 917 228 930"/>
+<path d="M334 766 Q404 839 453 883"/>
+<path d="M1305 235 Q1374 235 1415 201"/>
+<path d="M749 1017 Q760 1020 781 1014"/>
+<path d="M1166 816 Q1218 903 1268 963"/>
+<path d="M397 1078 Q474 1033 523 999"/>
+<path d="M159 438 Q196 357 244 302"/>
+<path d="M52 457 Q85 495 139 562"/>
+<path d="M1781 565 Q1796 558 1830 557"/>
+<path d="M1230 833 Q1261 817 1297 810"/>
+<path d="M940 287 Q964 303 964 313"/>
+<path d="M1541 795 Q1580 762 1626 764"/>
+<path d="M1276 628 Q1292 621 1328 597"/>
+<path d="M1560 521 Q1638 540 1717 562"/>
+<path d="M748 679 Q830 633 895 597"/>
+<path d="M481 844 Q523 850 540 828"/>
+<path d="M148 333 Q187 405 244 465"/>
+<path d="M568 236 Q623 273 699 296"/>
+<path d="M643 701 Q649 724 686 732"/>
+<path d="M794 133 Q819 134 827 127"/>
+<path d="M852 541 Q872 600 882 669"/>
+<path d="M665 815 Q688 871 730 907"/>
+<path d="M38 695 Q87 721 130 777"/>
+<path d="M941 178 Q948 200 975 253"/>
+<path d="M358 164 Q373 150 416 134"/>
+<path d="M222 438 Q256 486 287 564"/>
+<path d="M466 647 Q536 666 582 684"/>
+<path d="M1274 10 Q1344 66 1424 102"/>
+<path d="M66 538 Q115 544 187 519"/>
+<path d="M153 1042 Q196 1019 263 1008"/>
+<path d="M1275 708 Q1281 680 1303 682"/>
+<path d="M624 856 Q628 897 660 927"/>
+<path d="M850 250 Q891 220 919 181"/>
+<path d="M909 601 Q947 627 998 664"/>
+<path d="M358 986 Q361 1011 385 1009"/>
+<path d="M647 720 Q685 680 706 637"/>
+<path d="M721 303 Q781 262 843 233"/>
+<path d="M1712 914 Q1756 864 1787 780"/>
+<path d="M1688 266 Q1713 298 1705 355"/>
+<path d="M759 676 Q832 723 896 753"/>
+<path d="M1517 942 Q1609 935 1701 913"/>
+<path d="M987 1047 Q1018 1090 1063 1159"/>
+<path d="M742 148 Q802 141 843 167"/>
+<path d="M1222 120 Q1265 153 1293 193"/>
+<path d="M752 787 Q832 827 887 832"/>
+<path d="M494 675 Q535 607 602 551"/>
+<path d="M1798 381 Q1841 346 1864 347"/>
+<path d="M654 180 Q679 178 682 199"/>
+<path d="M1101 599 Q1152 594 1227 572"/>
+<path d="M187 1003 Q211 1030 242 1037"/>
+<path d="M1641 806 Q1654 839 1681 877"/>
+<path d="M1679 1076 Q1716 1003 1755 916"/>
+<path d="M1506 202 Q1596 147 1657 122"/>
+<path d="M1372 525 Q1376 593 1406 638"/>
+<path d="M1387 34 Q1448 53 1499 103"/>
+<path d="M1826 1042 Q1863 1010 1893 986"/>
+<path d="M846 810 Q906 824 986 870"/>
+<path d="M1750 172 Q1773 196 1806 217"/>
+<path d="M223 576 Q244 578 283 591"/>
+<path d="M559 904 Q609 961 645 1031"/>
+<path d="M1183 805 Q1253 760 1292 732"/>
+<path d="M1289 1055 Q1316 1034 1327 1030"/>
+<path d="M1441 457 Q1478 489 1489 510"/>
+<path d="M1207 125 Q1229 108 1247 77"/>
+<path d="M980 599 Q1012 594 1048 594"/>
+<path d="M1313 729 Q1326 682 1373 651"/>
+<path d="M724 213 Q810 189 887 139"/>
+<path d="M944 634 Q953 670 971 717"/>
+<path d="M821 62 Q841 42 883 35"/>
+<path d="M1529 245 Q1565 307 1585 357"/>
+<path d="M162 1033 Q196 1099 222 1189"/>
+<path d="M762 886 Q772 909 804 925"/>
+<path d="M1236 484 Q1274 444 1299 426"/>
+<path d="M987 194 Q1006 207 1033 209"/>
+<path d="M1054 859 Q1104 919 1161 960"/>
+<path d="M1873 566 Q1915 577 1970 617"/>
+<path d="M765 709 Q859 684 931 666"/>
+<path d="M1237 58 Q1271 40 1307 39"/>
+<path d="M1527 461 Q1596 433 1675 416"/>
+<path d="M1816 977 Q1897 1000 1959 1040"/>
+<path d="M857 1039 Q937 1074 987 1078"/>
+<path d="M901 854 Q900 896 916 918"/>
+<path d="M268 590 Q286 670 303 716"/>
+<path d="M986 530 Q1023 523 1039 522"/>
+<path d="M1860 1040 Q1876 1053 1907 1087"/>
+<path d="M323 789 Q356 733 372 673"/>
+<path d="M1780 304 Q1814 286 1812 238"/>
+<path d="M1320 900 Q1355 917 1401 942"/>
+<path d="M917 706 Q943 685 936 659"/>
+<path d="M1131 340 Q1216 299 1294 275"/>
+<path d="M1207 54 Q1228 122 1275 182"/>
+<path d="M325 39 Q354 13 381 -33"/>
+<path d="M1878 280 Q1945 249 2023 219"/>
+<path d="M1505 271 Q1562 227 1638 171"/>
+<path d="M417 169 Q486 117 522 89"/>
+<path d="M1018 518 Q1026 481 1050 476"/>
+<path d="M1236 710 Q1263 672 1311 603"/>
+<path d="M1638 339 Q1650 396 1668 419"/>
+<path d="M574 417 Q603 386 607 367"/>
+<path d="M1056 947 Q1099 891 1137 843"/>
+<path d="M1240 340 Q1302 374 1358 386"/>
+<path d="M301 727 Q365 673 427 624"/>
+<path d="M1240 160 Q1257 172 1276 153"/>
+<path d="M1879 460 Q1885 422 1926 401"/>
+<path d="M904 727 Q969 735 1045 766"/>
+<path d="M1365 471 Q1408 557 1449 608"/>
+<path d="M1561 779 Q1582 766 1634 725"/>
+<path d="M1550 828 Q1642 827 1736 791"/>
+<path d="M155 409 Q214 375 252 350"/>
+<path d="M1300 860 Q1324 906 1383 967"/>
+<path d="M220 825 Q220 814 242 789"/>
+<path d="M1775 77 Q1799 111 1853 181"/>
+<path d="M151 962 Q178 961 192 932"/>
+<path d="M380 843 Q444 825 498 818"/>
+<path d="M1499 335 Q1593 277 1666 248"/>
+<path d="M340 386 Q368 360 392 337"/>
+<path d="M586 694 Q620 682 625 661"/>
+<path d="M881 84 Q928 66 959 47"/>
+<path d="M173 928 Q251 981 302 1009"/>
+<path d="M706 915 Q744 880 755 829"/>
+<path d="M1265 876 Q1279 878 1304 902"/>
+<path d="M1404 140 Q1441 131 1505 127"/>
+<path d="M1082 156 Q1085 200 1104 253"/>
+<path d="M531 922 Q591 933 652 956"/>
+<path d="M929 68 Q992 105 1059 148"/>
+<path d="M1256 299 Q1300 353 1341 395"/>
+<path d="M1680 859 Q1696 943 1716 1038"/>
+<path d="M874 995 Q899 981 952 988"/>
+<path d="M1291 758 Q1376 767 1473 808"/>
+<path d="M894 106 Q971 76 1018 74"/>
+<path d="M413 850 Q444 900 466 919"/>
+<path d="M1821 991 Q1837 999 1829 1025"/>
+<path d="M1002 506 Q997 545 1013 556"/>
+<path d="M1566 151 Q1585 235 1600 293"/>
+<path d="M940 32 Q992 5 1021 -19"/>
+<path d="M689 388 Q746 323 795 238"/>
+<path d="M344 399 Q368 398 364 423"/>
+<path d="M1265 1059 Q1302 1097 1337 1101"/>
+<path d="M278 265 Q307 312 319 395"/>
+<path d="M53 820 Q90 814 156 807"/>
+<path d="M211 350 Q223 292 250 253"/>
+<path d="M127 30 Q143 13 144 -1"/>
+<path d="M1128 329 Q1173 342 1223 324"/>
+<path d="M300 944 Q354 902 402 890"/>
+<path d="M478 382 Q540 422 608 445"/>
+<path d="M753 1017 Q792 964 811 938"/>
+<path d="M1048 490 Q1100 523 1118 584"/>
+<path d="M1866 1044 Q1923 1062 1948 1117"/>
+<path d="M1445 842 Q1443 819 1470 795"/>
+<path d="M572 712 Q615 787 693 841"/>
+<path d="M541 971 Q574 1010 581 1022"/>
+<path d="M1845 637 Q1907 632 1980 621"/>
+<path d="M659 879 Q741 822 805 786"/>
+<path d="M643 92 Q686 100 708 135"/>
+<path d="M1762 995 Q1777 1034 1796 1064"/>
+<path d="M1778 22 Q1799 -4 1792 -8"/>
+<path d="M1874 509 Q1942 468 2016 431"/>
+<path d="M1514 277 Q1582 206 1625 147"/>
+<path d="M658 113 Q652 139 681 168"/>
+<path d="M1912 76 Q1969 98 2037 143"/>
+<path d="M1328 972 Q1388 974 1416 1008"/>
+<path d="M265 697 Q275 699 282 730"/>
+<path d="M142 61 Q167 102 169 164"/>
+<path d="M749 857 Q804 913 824 945"/>
+<path d="M1848 25 Q1871 3 1861 -4"/>
+<path d="M1055 948 Q1074 938 1097 912"/>
+<path d="M899 200 Q923 294 960 365"/>
+<path d="M238 729 Q303 742 334 721"/>
+<path d="M1579 240 Q1574 219 1601 194"/>
+<path d="M1813 292 Q1886 258 1989 249"/>
+<path d="M1834 1042 Q1886 1056 1967 1097"/>
+<path d="M307 625 Q341 616 346 586"/>
+<path d="M719 653 Q766 729 816 804"/>
+<path d="M1636 23 Q1691 66 1766 94"/>
+<path d="M1378 1075 Q1448 1094 1522 1136"/>
+<path d="M1296 858 Q1311 887 1334 892"/>
+<path d="M681 1030 Q759 1087 807 1119"/>
+<path d="M811 488 Q838 410 888 346"/>
+<path d="M126 490 Q196 438 235 407"/>
+<path d="M841 758 Q851 689 895 640"/>
+<path d="M1505 175 Q1546 209 1559 250"/>
+<path d="M1689 886 Q1732 909 1744 949"/>
+<path d="M1133 217 Q1218 173 1295 158"/>
+<path d="M1528 622 Q1567 621 1610 614"/>
+<path d="M1341 683 Q1385 685 1403 671"/>
+<path d="M304 498 Q341 501 352 487"/>
+<path d="M379 750 Q469 715 557 715"/>
+<path d="M1266 897 Q1367 884 1445 873"/>
+<path d="M116 181 Q162 118 178 34"/>
+<path d="M871 609 Q900 612 962 629"/>
+</g>
+<text x="960.0" y="800.0" text-anchor="middle" font-size="720" fill="#E8491D" fill-opacity=".05" font-family="shdntw sakura, JetBrains Mono, monospace">桜</text>
+<g font-family="JetBrains Mono, monospace" font-size="15" letter-spacing="5" fill="#8E8E8A"><rect x="120" y="70" width="24" height="24" fill="#E8491D"/><text x="160" y="89" fill="#ECECE8">shdntw//sakura</text><text x="960.0" y="89" text-anchor="middle">ログイン LOGIN // AUTHORIZED ACCESS ONLY</text><text x="1800" y="89" text-anchor="end">EDITION 2026</text></g>
+<rect x="120" y="120" width="1680" height="1" fill="#2C2C2C"/>
+<g font-family="shdntw sakura, JetBrains Mono, monospace" font-size="64" letter-spacing="2"><text x="120" y="290" fill="#ECECE8">SHDNTW</text><text x="120" y="370" fill="#E8491D">SAKURA</text><text x="120" y="450" fill="none" stroke="#ECECE8" stroke-opacity=".45" stroke-width="1.5">SAKURA</text></g>
+<g font-family="JetBrains Mono, monospace" font-size="13" letter-spacing="3" fill="#8E8E8A"><text x="120" y="520">HOST   ARCH LINUX</text><text x="120" y="544">SEAT   SEAT0 // VT1</text><text x="120" y="568">SESSION NIRI · OR 端 TERMINAL</text></g>
+<ellipse cx="1610" cy="900" rx="220" ry="46" fill="#FF2E88" opacity=".2" filter="url(#soft)"/>
+<ellipse cx="1705" cy="900" rx="220" ry="46" fill="#2EE86B" opacity=".2" filter="url(#soft)"/>
+<ellipse cx="1800" cy="900" rx="220" ry="46" fill="#22E5F0" opacity=".2" filter="url(#soft)"/>
+<ellipse cx="1895" cy="900" rx="220" ry="46" fill="#FFB31A" opacity=".2" filter="url(#soft)"/>
+<polygon points="1420,250 1650,196 1720,872 1490,880" fill="#FF2E88" fill-opacity="0.2"/><polygon points="1420,250 1650,196 1720,872 1490,880" fill="#141414" fill-opacity=".4"/>
+<line x1="1420" y1="250" x2="1490" y2="880" stroke="#FF2E88" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1420" y1="250" x2="1490" y2="880" stroke="#FF2E88" stroke-width="5"/>
+<line x1="1420" y1="250" x2="1650" y2="196" stroke="#FF2E88" stroke-opacity=".7" stroke-width="2"/>
+<polygon points="1515,244 1745,190 1815,872 1585,880" fill="#2EE86B" fill-opacity="0.2"/><polygon points="1515,244 1745,190 1815,872 1585,880" fill="#141414" fill-opacity=".4"/>
+<line x1="1515" y1="244" x2="1585" y2="880" stroke="#2EE86B" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1515" y1="244" x2="1585" y2="880" stroke="#2EE86B" stroke-width="5"/>
+<line x1="1515" y1="244" x2="1745" y2="190" stroke="#2EE86B" stroke-opacity=".7" stroke-width="2"/>
+<polygon points="1610,238 1840,184 1910,872 1680,880" fill="#22E5F0" fill-opacity="0.2"/><polygon points="1610,238 1840,184 1910,872 1680,880" fill="#141414" fill-opacity=".4"/>
+<line x1="1610" y1="238" x2="1680" y2="880" stroke="#22E5F0" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1610" y1="238" x2="1680" y2="880" stroke="#22E5F0" stroke-width="5"/>
+<line x1="1610" y1="238" x2="1840" y2="184" stroke="#22E5F0" stroke-opacity=".7" stroke-width="2"/>
+<polygon points="1705,232 1935,178 2005,872 1775,880" fill="#FFB31A" fill-opacity="0.2"/><polygon points="1705,232 1935,178 2005,872 1775,880" fill="#141414" fill-opacity=".4"/>
+<line x1="1705" y1="232" x2="1775" y2="880" stroke="#FFB31A" stroke-width="16" opacity=".5" filter="url(#glow)"/>
+<line x1="1705" y1="232" x2="1775" y2="880" stroke="#FFB31A" stroke-width="5"/>
+<line x1="1705" y1="232" x2="1935" y2="178" stroke="#FFB31A" stroke-opacity=".7" stroke-width="2"/>
+<path d="M700.0 374.0 L700.0 340.0 L734.0 340.0" fill="none" stroke="#E8491D" stroke-width="3"/>
+<path d="M1220.0 374.0 L1220.0 340.0 L1186.0 340.0" fill="none" stroke="#E8491D" stroke-width="3"/>
+<path d="M700.0 726.0 L700.0 760.0 L734.0 760.0" fill="none" stroke="#E8491D" stroke-width="3"/>
+<path d="M1220.0 726.0 L1220.0 760.0 L1186.0 760.0" fill="none" stroke="#E8491D" stroke-width="3"/>
+<rect x="120" y="970" width="1680" height="1" fill="#2C2C2C"/>
+<g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3">
+<rect x="120" y="980" width="3" height="40" fill="#FF2E88"/>
+<text x="134" y="1006" fill="#FF2E88">01</text>
+<rect x="400" y="980" width="3" height="40" fill="#2EE86B"/>
+<text x="414" y="1006" fill="#2EE86B">02</text>
+<rect x="680" y="980" width="3" height="40" fill="#22E5F0"/>
+<text x="694" y="1006" fill="#22E5F0">03</text>
+<rect x="960" y="980" width="3" height="40" fill="#FFB31A"/>
+<text x="974" y="1006" fill="#FFB31A">04</text>
+<rect x="1240" y="980" width="3" height="40" fill="#E8491D"/>
+<text x="1254" y="1006" fill="#E8491D">05</text>
+<rect x="1520" y="980" width="3" height="40" fill="#2EE86B"/>
+<text x="1534" y="1006" fill="#2EE86B">06</text>
+</g>
+<text x="960.0" y="1046" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" letter-spacing="3" fill="#8E8E8A">F12 POWER · TAB NEXT FIELD · ↵ SIGN IN</text>
+</svg>

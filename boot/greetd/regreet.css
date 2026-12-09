@@ -1,0 +1,53 @@
+/* shdntw//sakura — login look (ReGreet reads /etc/greetd/regreet.css). Prism palette, square corners,
+   the shdntw sakura face for the greeting and the clock. */
+* { border-radius: 0; font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; }
+window { background-color: #141414; color: #ECECE8; }
+
+/* the login box: dark glass with an ember edge */
+frame, frame > border {
+  background-color: rgba(20, 20, 20, 0.86);
+  border: 1px solid #3D3D3D;
+  border-left: 4px solid #E8491D;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
+}
+frame { padding: 18px 22px; }
+
+label { color: #ECECE8; letter-spacing: 2px; }
+label.title, label.title-1, label.title-2, label.title-3, label.title-4,
+frame label:first-child {
+  font-family: "shdntw sakura", "JetBrains Mono", monospace;
+  letter-spacing: 3px; color: #ECECE8;
+}
+.dim-label { color: #8E8E8A; }
+
+/* clock at the top */
+.clock, box.clock label, label.clock {
+  font-family: "shdntw sakura", "JetBrains Mono", monospace;
+  font-size: 22px; letter-spacing: 4px; color: #ECECE8;
+}
+
+entry, dropdown > button, combobox > box > button, combobox button {
+  background-color: #1A1A1A; color: #ECECE8;
+  border: 1px solid #3D3D3D; box-shadow: none; min-height: 38px;
+}
+entry:focus-within, dropdown > button:focus, combobox button:focus { border-color: #E8491D; }
+entry selection { background-color: #E8491D; color: #141414; }
+
+button {
+  background-image: none; background-color: #1A1A1A; color: #ECECE8;
+  border: 1px solid #3D3D3D; box-shadow: none; min-height: 36px; padding: 0 16px; letter-spacing: 2px;
+}
+button:hover { background-color: #2C2C2C; }
+button.suggested-action, button.suggested-action:hover {
+  background-color: #E8491D; color: #141414; border-color: #E8491D; font-weight: 800;
+}
+button.destructive-action { color: #FF2E88; border-color: #FF2E88; }
+
+/* errors / info bar */
+infobar, .error, label.error { color: #FF2E88; }
+infobar > revealer > box { background-color: #1A1A1A; border-left: 4px solid #FF2E88; }
+
+popover > contents, popover.menu > contents {
+  background-color: #1A1A1A; border: 1px solid #3D3D3D; color: #ECECE8;
+}
+popover modelbutton:hover, popover row:hover { background-color: #E8491D; color: #141414; }

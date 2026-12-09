@@ -1,0 +1,11 @@
+# shdntw//sakura: a grub update restores the "Loading Linux …" lines; take them out again
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = grub
+
+[Action]
+Description = shdntw//sakura: keeping the GRUB boot quiet
+When = PostTransaction
+Exec = /usr/local/lib/shdntw-sakura/quiet-grub.sh

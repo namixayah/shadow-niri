@@ -46,3 +46,20 @@ echo '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="
 echo '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="46"><rect x=".5" y=".5" width="399" height="45" fill="#141414" stroke="#E8491D"/></svg>' | png box
 echo '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#ECECE8"/></svg>' | png bullet
 echo '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#E8491D"/></svg>' | png bullet_signal
+
+# status lines and percent digits in the shdntw sakura face, as images: the initramfs has no fonts
+# to speak of, so text drawn at boot time would fall back to whatever plymouth finds
+txt() {   # txt NAME COLOUR TEXT [SIZE] [WIDTH]
+  local sz=${4:-14} w=${5:-760}
+  printf '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s"><text x="0" y="%s" fill="%s" font-family="shdntw sakura, JetBrains Mono, monospace" font-size="%s" letter-spacing="2">%s</text></svg>' \
+    "$w" $((sz + 8)) $((sz + 1)) "$2" "$sz" "$3" | png "$1"
+}
+txt st_boot    '#8E8E8A' 'SYS.INIT // BOOTING'
+txt st_pass    '#8E8E8A' 'SYS.INIT // WAITING FOR PASSPHRASE'
+txt st_handoff '#8E8E8A' 'SYS.INIT // HANDING OFF TO THE DESKTOP'
+txt st_halt    '#8E8E8A' 'SYS.HALT // FOLDING THE PRISM'
+txt st_reboot  '#8E8E8A' 'SYS.REBOOT // FOLDING THE PRISM'
+txt st_update  '#FFB31A' 'SYS.UPDATE // INSTALLING — DO NOT POWER OFF'
+txt decrypt    '#ECECE8' 'DECRYPT // PASSPHRASE' 16
+for d in 0 1 2 3 4 5 6 7 8 9; do txt "d$d" '#8E8E8A' "$d" 14 16; done
+txt dpct '#8E8E8A' '%' 14 16
