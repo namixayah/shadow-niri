@@ -163,13 +163,18 @@ class NiriError(Exception):
     pass
 
 
+def native_sakura():
+    """Running under sakura, the from-scratch compositor: niri's socket protocol, the 箱 shelf built in."""
+    return os.environ.get("SAKURA_NATIVE") == "1"
+
+
 def sakura_wm():
-    """Running under sakura-wm (the niri fork): it has the 箱 shelf built in."""
-    return os.environ.get("SAKURA_WM") == "1" and bool(shutil.which("sakura-wm"))
+    """Running under sakura-wm (the niri fork) or sakura: the 箱 shelf is built in."""
+    return native_sakura() or (os.environ.get("SAKURA_WM") == "1" and bool(shutil.which("sakura-wm")))
 
 
 def nmsg(*args, js=True, timeout=5):
-    exe = "sakura-wm" if sakura_wm() else "niri"
+    exe = "sakura-wm" if sakura_wm() and shutil.which("sakura-wm") else "niri"
     if not shutil.which(exe):
         raise NiriError("niri isn't installed")
     cmd = [exe, "msg"] + (["--json"] if js else []) + [str(a) for a in args]
@@ -265,7 +270,7 @@ def peek_state():
 
 
 def hybrid_session():
-    if os.environ.get("SAKURA_WM") == "1":
+    if os.environ.get("SAKURA_WM") == "1" or native_sakura():
         return True
     try:
         with open(ACTIVE) as f:
@@ -761,7 +766,7 @@ def cmd_status(args):
     if "--waybar" in args:
         print(json.dumps({"text": text, "class": m, "tooltip": tip}, ensure_ascii=False))
     else:
-        print(json.dumps({"session": ("sakura-wm" if sakura_wm() else "hybrid") if hy else "niri", "mode": m, "cubes": n}))
+        print(json.dumps({"session": (("sakura" if native_sakura() else "sakura-wm") if sakura_wm() else "hybrid") if hy else "niri", "mode": m, "cubes": n}))
 
 
 def cmd_stop(_args):
@@ -846,7 +851,7 @@ def claim_session():
             f.write(sock)
         os.chmod(ACTIVE, 0o600)
         return True
-    if os.environ.get("SAKURA_WM") == "1":   # the sakura-wm login entry is always the hybrid session
+    if os.environ.get("SAKURA_WM") == "1" or native_sakura():   # the sakura / sakura-wm login entry is always the hybrid session
         with open(ACTIVE, "w") as f:
             f.write(sock)
         os.chmod(ACTIVE, 0o600)

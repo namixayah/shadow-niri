@@ -1,0 +1,15 @@
+# sakura — the shdntw//sakura compositor (from scratch, on smithay) as a systemd user service.
+[Unit]
+Description=sakura — shdntw//sakura compositor
+BindsTo=graphical-session.target
+Before=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+Wants=xdg-desktop-autostart.target
+Before=xdg-desktop-autostart.target
+
+[Service]
+Slice=session.slice
+Type=simple
+Environment=SAKURA_NATIVE=1
+ExecStart=/usr/local/bin/sakura --tty

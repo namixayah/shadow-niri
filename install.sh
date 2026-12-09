@@ -254,7 +254,7 @@ confirm_plan() {
   font      shdntw sakura (Latin + Japanese) for the theme, boot and login
   system    packages · NetworkManager (Wi-Fi fixes) · Bluetooth · power profiles · keyring
   $( ((DO_SYSTEM)) && echo "boot      $boot_txt" || echo "boot      (not with --user)")
-  wm        $( ((COMPOSITOR && DO_SYSTEM && DO_USER)) && echo "sakura-wm — the shdntw//sakura compositor, built from source (~15 min, niri stays as the fallback)" || echo "plain niri + the hybrid layer (sakura-wm: ./compositor/build.sh)")
+  wm        $( ((COMPOSITOR && DO_SYSTEM && DO_USER)) && echo "sakura-wm (niri fork) + sakura (from scratch, built-in lock + password prompts), built from source (~25 min, niri stays as the fallback)" || echo "plain niri + the hybrid layer (sakura-wm: ./compositor/build.sh)")
   artcraft  $( ((ARTCRAFT)) && echo "ArtCraft Launcher" || echo "no (add --artcraft, or later: 設定 SETTINGS → 芸 ARTCRAFT)")
   Every file it replaces is backed up. Your sudo password is asked once.
 
@@ -288,6 +288,9 @@ fi
 if (( DO_SYSTEM && DO_USER && COMPOSITOR )); then
   echo "■ sakura-wm compositor"
   bash "$HERE/compositor/build.sh" || echo "  ▲ sakura-wm didn't build — log in to “shdntw//sakura hybrid” or “niri”; retry: ./compositor/build.sh"
+  # 桜 sakura: the compositor written from scratch (smithay), with its own lock screen and password prompts
+  echo "■ sakura compositor (native)"
+  bash "$HERE/sakura/build.sh" || echo "  ▲ sakura didn't build — the other login entries work as before; retry: ./sakura/build.sh"
 fi
 # 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads: only with --artcraft.
 if (( DO_USER && ARTCRAFT )) && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1; then

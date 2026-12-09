@@ -1,0 +1,207 @@
+//! niri-compatible IPC: the same socket protocol and JSON as niri (NIRI_SOCKET), so `niri msg`, waybar's
+//! niri modules and every shadow-* tool talk to sakura unchanged. Plus sakura's own actions
+//! (MinimizeWindow / RestoreWindow / Lock), the ones the sakura-wm fork added too.
+
+use std::{
+    io::{BufRead, BufReader, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    time::Duration,
+};
+
+use niri_ipc::{Event, KeyboardLayouts, Response, Timestamp, Window, WindowLayout, Workspace};
+use serde_json::Value;
+use smithay::reexports::calloop::{generic::Generic, Interest, Mode, PostAction};
+
+use crate::state::State;
+
+#[derive(Default)]
+pub struct Ipc {
+    pub path: Option<PathBuf>,
+    subs: Vec<UnixStream>,
+    pub dirty: bool,
+    last: String,
+}
+
+pub fn start(state: &mut State) -> anyhow::Result<PathBuf> {
+    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    let path = PathBuf::from(dir).join(format!("niri.sakura.{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let l = UnixListener::bind(&path)?;
+    l.set_nonblocking(true)?;
+    state.lh.insert_source(Generic::new(l, Interest::READ, Mode::Level), |_, l, state| {
+        while let Ok((s, _)) = l.accept() {
+            handle_client(state, s);
+        }
+        Ok(PostAction::Continue)
+    }).map_err(|e| anyhow::anyhow!("{}", e.error))?;
+    state.ipc.path = Some(path.clone());
+    Ok(path)
+}
+
+fn reply(s: &mut UnixStream, r: Result<Response, String>) {
+    if let Ok(mut j) = serde_json::to_string(&r) {
+        j.push('\n');
+        let _ = s.write_all(j.as_bytes());
+    }
+}
+
+fn handle_client(state: &mut State, mut s: UnixStream) {
+    let _ = s.set_nonblocking(false);
+    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    let mut line = String::new();
+    {
+        let mut r = BufReader::new(&s);
+        if r.read_line(&mut line).is_err() {
+            return;
+        }
+    }
+    let Ok(req) = serde_json::from_str::<Value>(line.trim()) else {
+        reply(&mut s, Err("sakura: can't parse the request".into()));
+        return;
+    };
+    let r = match &req {
+        Value::String(k) => match k.as_str() {
+            "Version" => Ok(Response::Version(format!("sakura {}", env!("CARGO_PKG_VERSION")))),
+            "Windows" => Ok(Response::Windows(windows(state))),
+            "Workspaces" => Ok(Response::Workspaces(workspaces(state))),
+            "FocusedWindow" => Ok(Response::FocusedWindow(windows(state).into_iter().find(|w| w.is_focused))),
+            "FocusedOutput" => Ok(Response::FocusedOutput(None)),
+            "Outputs" => Ok(Response::Outputs(Default::default())),
+            "Layers" => Ok(Response::Layers(vec![])),
+            "KeyboardLayouts" => Ok(Response::KeyboardLayouts(kb(state))),
+            "EventStream" => {
+                reply(&mut s, Ok(Response::Handled));
+                let _ = s.set_nonblocking(true);
+                let mut ok = true;
+                for e in initial_events(state) {
+                    ok &= send(&mut s, &e);
+                }
+                if ok {
+                    state.ipc.subs.push(s);
+                }
+                return;
+            }
+            "ReturnError" => Err("sakura: as requested".into()),
+            other => Err(format!("sakura doesn't support {other} yet")),
+        },
+        Value::Object(o) if o.contains_key("Action") => {
+            let a = &o["Action"];
+            let (name, fields) = match a {
+                Value::String(n) => (n.clone(), Value::Null),
+                Value::Object(m) => m.iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap_or_default(),
+                _ => (String::new(), Value::Null),
+            };
+            crate::actions::from_ipc(state, &name, &fields).map(|_| Response::Handled)
+        }
+        _ => Err("sakura doesn't support that request yet".into()),
+    };
+    reply(&mut s, r);
+}
+
+fn send(s: &mut UnixStream, e: &Event) -> bool {
+    let Ok(mut j) = serde_json::to_string(e) else { return true };
+    j.push('\n');
+    s.write_all(j.as_bytes()).is_ok()
+}
+
+fn kb(state: &State) -> KeyboardLayouts {
+    let names: Vec<String> = state.cfg.keyboard.layout.split(',').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect();
+    KeyboardLayouts { names: if names.is_empty() { vec!["us".into()] } else { names }, current_idx: 0 }
+}
+
+pub fn windows(state: &State) -> Vec<Window> {
+    let focused = state.layout.focused();
+    let ws_id = |w: u64| state.layout.ws_of(w).map(|i| state.layout.ws[i].id);
+    state
+        .win_list()
+        .into_iter()
+        .map(|(id, d)| {
+            let (app, title) = State::app_id_title(&d.window);
+            let p = state.placed.iter().find(|p| p.id == id);
+            Window {
+                id,
+                title: Some(title),
+                app_id: Some(app),
+                pid: state.pid_of(&d.window),
+                workspace_id: ws_id(id),
+                is_focused: focused == Some(id) && !state.lock.active(),
+                is_floating: state.layout.is_floating(id),
+                is_urgent: d.urgent,
+                layout: WindowLayout {
+                    pos_in_scrolling_layout: state.layout.pos_in_scrolling(id),
+                    tile_size: p.map(|p| (p.tile.w, p.tile.h)).unwrap_or((0.0, 0.0)),
+                    window_size: d.size.map(|s| (s.w, s.h)).unwrap_or((0, 0)),
+                    tile_pos_in_workspace_view: p.map(|p| (p.tile.x, p.tile.y)),
+                    window_offset_in_tile: (0.0, state.cfg.layout.bar_h),
+                },
+                focus_timestamp: d.focus_ts.map(Timestamp::from),
+            }
+        })
+        .collect()
+}
+
+pub fn workspaces(state: &State) -> Vec<Workspace> {
+    let out = state.output.as_ref().map(|o| o.name());
+    let focused = state.layout.focused();
+    state
+        .layout
+        .ws
+        .iter()
+        .enumerate()
+        .map(|(i, w)| Workspace {
+            id: w.id,
+            idx: (i + 1).min(255) as u8,
+            name: w.name.clone(),
+            output: out.clone(),
+            is_urgent: w.windows().iter().any(|x| state.wins.get(x).map(|d| d.urgent).unwrap_or(false)),
+            is_active: i == state.layout.active,
+            is_focused: i == state.layout.active,
+            active_window_id: if i == state.layout.active { focused } else { w.active_window() },
+        })
+        .collect()
+}
+
+fn initial_events(state: &State) -> Vec<Event> {
+    vec![
+        Event::WorkspacesChanged { workspaces: workspaces(state) },
+        Event::WindowsChanged { windows: windows(state) },
+        Event::KeyboardLayoutsChanged { keyboard_layouts: kb(state) },
+        Event::OverviewOpenedOrClosed { is_open: false },
+        Event::ConfigLoaded { failed: false },
+    ]
+}
+
+/// After a change: send the new state to everyone listening (waybar, shadow-hybrid).
+pub fn flush(state: &mut State) {
+    if !state.ipc.dirty {
+        return;
+    }
+    state.ipc.dirty = false;
+    if state.ipc.subs.is_empty() {
+        return;
+    }
+    let ws = workspaces(state);
+    let wins = windows(state);
+    let focused = wins.iter().find(|w| w.is_focused).map(|w| w.id);
+    let snapshot = serde_json::to_string(&(&ws, &wins)).unwrap_or_default();
+    if snapshot == state.ipc.last {
+        return;
+    }
+    state.ipc.last = snapshot;
+    let active = ws.iter().find(|w| w.is_active).map(|w| w.id);
+    let mut events = vec![Event::WorkspacesChanged { workspaces: ws }, Event::WindowsChanged { windows: wins }];
+    if let Some(id) = active {
+        events.push(Event::WorkspaceActivated { id, focused: true });
+    }
+    events.push(Event::WindowFocusChanged { id: focused });
+    state.ipc.subs.retain_mut(|s| events.iter().all(|e| send(s, e)));
+}
+
+impl Drop for Ipc {
+    fn drop(&mut self) {
+        if let Some(p) = &self.path {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}

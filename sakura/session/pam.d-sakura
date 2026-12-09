@@ -1,0 +1,4 @@
+#%PAM-1.0
+# sakura's built-in lock screen checks your password with this, the same rules as the console login.
+auth       include      login
+account    include      login

@@ -1,0 +1,363 @@
+//! Reads the niri config the desktop already has (~/.config/niri/config.kdl): binds, spawn-at-startup,
+//! environment, layout gaps / widths, keyboard layout, touchpad, and the window rules sakura understands.
+//! Anything else in the file is ignored, so the same file keeps working for niri (the fallback).
+
+use kdl::{KdlDocument, KdlNode, KdlValue};
+use regex::Regex;
+
+use crate::layout;
+
+#[derive(Debug, Clone)]
+pub struct Bind {
+    pub mods: Mods,
+    pub key: String,
+    pub action: Action,
+    pub allow_locked: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub logo: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Action {
+    pub name: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Rule {
+    pub app_id: Option<Regex>,
+    pub title: Option<Regex>,
+    pub floating: Option<bool>,
+    pub fullscreen: Option<bool>,
+    pub width: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Keyboard {
+    pub layout: String,
+    pub variant: String,
+    pub options: String,
+    pub model: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Touchpad {
+    pub tap: bool,
+    pub natural_scroll: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub binds: Vec<Bind>,
+    pub startup: Vec<Vec<String>>,
+    pub env: Vec<(String, Option<String>)>,
+    pub layout: layout::Config,
+    pub keyboard: Keyboard,
+    pub touchpad: Touchpad,
+    pub rules: Vec<Rule>,
+    pub outputs: Vec<(String, f64)>,
+    pub warp_mouse: bool,
+    pub path: Option<std::path::PathBuf>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            binds: default_binds(),
+            startup: vec![],
+            env: vec![],
+            layout: layout::Config::default(),
+            keyboard: Keyboard::default(),
+            touchpad: Touchpad { tap: true, natural_scroll: true },
+            rules: vec![],
+            outputs: vec![],
+            warp_mouse: false,
+            path: None,
+        }
+    }
+}
+
+fn s(v: &KdlValue) -> Option<String> {
+    match v {
+        KdlValue::String(s) => Some(s.clone()),
+        KdlValue::Integer(i) => Some(i.to_string()),
+        KdlValue::Float(f) => Some(f.to_string()),
+        KdlValue::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+fn args(n: &KdlNode) -> Vec<String> {
+    n.entries().iter().filter(|e| e.name().is_none()).filter_map(|e| s(e.value())).collect()
+}
+
+fn prop(n: &KdlNode, key: &str) -> Option<KdlValue> {
+    n.entries().iter().find(|e| e.name().map(|x| x.value()) == Some(key)).map(|e| e.value().clone())
+}
+
+fn first_f(n: &KdlNode) -> Option<f64> {
+    n.entries().iter().find(|e| e.name().is_none()).and_then(|e| match e.value() {
+        KdlValue::Integer(i) => Some(*i as f64),
+        KdlValue::Float(f) => Some(*f),
+        _ => None,
+    })
+}
+
+fn children(n: &KdlNode) -> &[KdlNode] {
+    n.children().map(|d| d.nodes()).unwrap_or(&[])
+}
+
+/// "true"/"false" child flag, or a bare node meaning true
+fn flag(n: &KdlNode) -> bool {
+    match n.entries().first().map(|e| e.value()) {
+        Some(KdlValue::Bool(b)) => *b,
+        _ => true,
+    }
+}
+
+fn width_of(n: &KdlNode) -> Option<f64> {
+    children(n).iter().find(|c| c.name().value() == "proportion").and_then(first_f)
+}
+
+pub fn parse_key(k: &str) -> Option<(Mods, String)> {
+    let mut m = Mods::default();
+    let parts: Vec<&str> = k.split('+').collect();
+    let (key, mods) = parts.split_last()?;
+    for p in mods {
+        match p.to_ascii_lowercase().as_str() {
+            "mod" | "super" | "win" | "logo" | "mod4" => m.logo = true,
+            "ctrl" | "control" => m.ctrl = true,
+            "alt" | "mod1" => m.alt = true,
+            "shift" => m.shift = true,
+            "iso_level3_shift" | "mod5" => {}
+            _ => return None,
+        }
+    }
+    Some((m, key.to_string()))
+}
+
+impl Config {
+    pub fn path() -> std::path::PathBuf {
+        if let Ok(p) = std::env::var("SAKURA_CONFIG") {
+            return p.into();
+        }
+        let base = std::env::var("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"));
+        base.join("niri/config.kdl")
+    }
+
+    pub fn load() -> Self {
+        let path = Self::path();
+        let mut c = match std::fs::read_to_string(&path) {
+            Ok(txt) => Self::parse(&txt).unwrap_or_else(|e| {
+                tracing::warn!("config {path:?}: {e} — using defaults");
+                Self::default()
+            }),
+            Err(_) => {
+                tracing::info!("no config at {path:?} — using defaults");
+                Self::default()
+            }
+        };
+        c.path = Some(path);
+        c
+    }
+
+    pub fn parse(txt: &str) -> anyhow::Result<Self> {
+        let doc: KdlDocument = txt.parse().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let mut c = Config { binds: vec![], ..Default::default() };
+        for n in doc.nodes() {
+            match n.name().value() {
+                "spawn-at-startup" => c.startup.push(args(n)),
+                "spawn-sh-at-startup" => {
+                    if let Some(cmd) = args(n).first() {
+                        c.startup.push(vec!["sh".into(), "-c".into(), cmd.clone()]);
+                    }
+                }
+                "environment" => {
+                    for e in children(n) {
+                        let v = e.entries().first().and_then(|x| match x.value() {
+                            KdlValue::Null => None,
+                            v => s(v),
+                        });
+                        c.env.push((e.name().value().to_string(), v));
+                    }
+                }
+                "binds" => {
+                    for b in children(n) {
+                        let Some((mods, key)) = parse_key(b.name().value()) else { continue };
+                        let Some(a) = children(b).first() else { continue };
+                        let allow_locked = matches!(prop(b, "allow-when-locked"), Some(KdlValue::Bool(true)));
+                        c.binds.push(Bind {
+                            mods,
+                            key,
+                            action: Action { name: a.name().value().to_string(), args: args(a) },
+                            allow_locked,
+                        });
+                    }
+                }
+                "layout" => {
+                    for l in children(n) {
+                        match l.name().value() {
+                            "gaps" => {
+                                if let Some(g) = first_f(l) {
+                                    c.layout.gaps = g;
+                                }
+                            }
+                            "default-column-width" => {
+                                if let Some(w) = width_of(l) {
+                                    c.layout.default_width = w;
+                                }
+                            }
+                            "preset-column-widths" => {
+                                let v: Vec<f64> = children(l)
+                                    .iter()
+                                    .filter(|x| x.name().value() == "proportion")
+                                    .filter_map(first_f)
+                                    .collect();
+                                if !v.is_empty() {
+                                    c.layout.presets = v;
+                                }
+                            }
+                            "always-center-single-column" => c.layout.center_single = flag(l),
+                            _ => {}
+                        }
+                    }
+                }
+                "input" => {
+                    for i in children(n) {
+                        match i.name().value() {
+                            "keyboard" => {
+                                for k in children(i) {
+                                    if k.name().value() == "xkb" {
+                                        for x in children(k) {
+                                            let v = args(x).first().cloned().unwrap_or_default();
+                                            match x.name().value() {
+                                                "layout" => c.keyboard.layout = v,
+                                                "variant" => c.keyboard.variant = v,
+                                                "options" => c.keyboard.options = v,
+                                                "model" => c.keyboard.model = v,
+                                                _ => {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            "touchpad" => {
+                                c.touchpad.tap = children(i).iter().any(|x| x.name().value() == "tap");
+                                c.touchpad.natural_scroll =
+                                    children(i).iter().any(|x| x.name().value() == "natural-scroll");
+                            }
+                            "warp-mouse-to-focus" => c.warp_mouse = true,
+                            _ => {}
+                        }
+                    }
+                }
+                "output" => {
+                    let name = args(n).first().cloned().unwrap_or_default();
+                    if let Some(sc) = children(n).iter().find(|x| x.name().value() == "scale").and_then(first_f) {
+                        c.outputs.push((name, sc));
+                    }
+                }
+                "window-rule" => {
+                    let mut r = Rule::default();
+                    for x in children(n) {
+                        match x.name().value() {
+                            "match" => {
+                                if let Some(KdlValue::String(a)) = prop(x, "app-id") {
+                                    r.app_id = Regex::new(&a).ok();
+                                }
+                                if let Some(KdlValue::String(t)) = prop(x, "title") {
+                                    r.title = Regex::new(&t).ok();
+                                }
+                            }
+                            "open-floating" => r.floating = Some(flag(x)),
+                            "open-fullscreen" => r.fullscreen = Some(flag(x)),
+                            "default-column-width" => r.width = width_of(x),
+                            _ => {}
+                        }
+                    }
+                    if r.app_id.is_some() || r.title.is_some() {
+                        c.rules.push(r);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if c.binds.is_empty() {
+            c.binds = default_binds();
+        }
+        Ok(c)
+    }
+
+    /// What the window rules say for a new window.
+    pub fn rules_for(&self, app_id: &str, title: &str) -> Rule {
+        let mut out = Rule::default();
+        for r in &self.rules {
+            let ok_a = r.app_id.as_ref().map(|re| re.is_match(app_id)).unwrap_or(true);
+            let ok_t = r.title.as_ref().map(|re| re.is_match(title)).unwrap_or(true);
+            if ok_a && ok_t {
+                out.floating = r.floating.or(out.floating);
+                out.fullscreen = r.fullscreen.or(out.fullscreen);
+                out.width = r.width.or(out.width);
+            }
+        }
+        out
+    }
+}
+
+fn b(k: &str, name: &str, args: &[&str]) -> Bind {
+    let (mods, key) = parse_key(k).unwrap();
+    Bind {
+        mods,
+        key,
+        action: Action { name: name.into(), args: args.iter().map(|s| s.to_string()).collect() },
+        allow_locked: false,
+    }
+}
+
+/// When there is no config: enough to get around.
+fn default_binds() -> Vec<Bind> {
+    vec![
+        b("Mod+Return", "spawn", &["kitty"]),
+        b("Mod+T", "spawn", &["kitty"]),
+        b("Mod+Space", "spawn", &["fuzzel"]),
+        b("Mod+Q", "close-window", &[]),
+        b("Mod+H", "focus-column-left", &[]),
+        b("Mod+L", "focus-column-right", &[]),
+        b("Mod+Left", "focus-column-left", &[]),
+        b("Mod+Right", "focus-column-right", &[]),
+        b("Mod+J", "focus-window-or-workspace-down", &[]),
+        b("Mod+K", "focus-window-or-workspace-up", &[]),
+        b("Mod+Down", "focus-workspace-down", &[]),
+        b("Mod+Up", "focus-workspace-up", &[]),
+        b("Mod+F", "maximize-column", &[]),
+        b("Mod+Shift+F", "fullscreen-window", &[]),
+        b("Mod+V", "toggle-window-floating", &[]),
+        b("Mod+Z", "minimize-window", &[]),
+        b("Mod+Shift+Z", "restore-window", &[]),
+        b("Mod+Alt+L", "lock", &[]),
+        b("Mod+Shift+E", "quit", &[]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_desktop_config() {
+        let txt = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../niri/config.kdl")).unwrap();
+        let c = Config::parse(&txt).unwrap();
+        assert!(c.binds.len() > 40, "binds: {}", c.binds.len());
+        assert!(c.startup.iter().any(|s| s.first().map(|x| x == "waybar").unwrap_or(false)));
+        assert!(c.binds.iter().any(|b| b.action.name == "spawn"));
+        assert!(!c.rules.is_empty());
+    }
+}

@@ -110,6 +110,34 @@ instead; *niri* and *shdntw//sakura hybrid* also stay in the login list. The con
 plain niri (the new actions are only called through `shadow-hybrid`). `./compositor/build.sh --check`
 shows what's installed, `--remove` takes it out again.
 
+## 桜 sakura — the compositor written from scratch
+
+**shdntw//sakura — native** on the login screen is **sakura** (`sakura/`), a Wayland compositor written
+from scratch on [smithay](https://github.com/Smithay/smithay), the toolkit niri itself is built on. It
+doesn't contain niri's code; it reads the same `~/.config/niri/config.kdl` and speaks niri's socket
+protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep working.
+
+- **Scrolling columns** like niri: focus/move columns and windows, consume/expel, preset widths,
+  maximize, center, floating windows (dialogs float by themselves), full screen.
+- **Title bars drawn by sakura** on every window: 端 TUI in cyan for terminals, 窓 GUI in amber for the
+  rest, the prism strip and ember edge on the focused one. Drag a floating window by its bar or with Mod held.
+- **箱 shelf**: Mod+Z puts a window on the shelf, Mod+Shift+Z brings it back; the hybrid layer's cubes use it.
+- **Lock screen built in**: Mod+Alt+L (or `lock` in a bind) — the clock in the shdntw face, the
+  password checked through PAM (`/etc/pam.d/sakura`, same rules as the console login). swaylock and
+  hyprlock work too.
+- **Password prompts built in**: when an app asks for admin rights, sakura itself draws the
+  認証 AUTHENTICATION box; polkit's own helper checks the password. If that can't start, polkit-gnome runs.
+- Waybar, notifications and launchers (layer-shell), clipboard, drag and drop, X11 apps through
+  xwayland-satellite, VT switching (Ctrl+Alt+F*).
+
+Not in sakura yet: more than one screen (it uses the first connected one), screen sharing and
+screenshots (no screencopy / screencast portal yet), the overview, tabbed columns, animations. For those,
+use *shdntw//sakura* (sakura-wm) or *niri*.
+
+Build: `install.sh` builds it after sakura-wm; on its own `./sakura/build.sh` (`--check`, `--remove`).
+**Fallback:** if sakura isn't built or stops within 10 s, the session starts sakura-wm, or plain niri.
+Try it without logging out: `sakura --winit` opens it in a window.
+
 ## 端窓 Hybrid — TUI and GUI side by side
 
 Pick **shdntw//sakura hybrid** on the login screen. It is niri with a layer on top (`shadow-hybrid`), not a

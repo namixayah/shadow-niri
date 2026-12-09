@@ -134,6 +134,16 @@ if [[ -x /usr/local/bin/sakura-wm ]]; then
   [[ -f /usr/share/wayland-sessions/sakura-wm.desktop ]] || { bad "sakura-wm login entry missing"; FIXES+=("bash '$REPO/compositor/build.sh'"); }
   [[ ${SAKURA_WM:-} == 1 ]] && ok "this session runs on sakura-wm (native 箱 shelf)"
 else note "sakura-wm (the shdntw//sakura compositor) isn't built — ./compositor/build.sh; niri + hybrid work without it"; fi
+if [[ -x /usr/local/bin/sakura ]]; then
+  ok "compositor: $(/usr/local/bin/sakura --version 2>/dev/null) — login entry “shdntw//sakura — native”"
+  for f in /usr/share/wayland-sessions/sakura.desktop /etc/pam.d/sakura /usr/lib/systemd/user/sakura.service; do
+    [[ -e $f ]] || { bad "sakura: $f missing"; FIXES+=("bash '$REPO/sakura/build.sh'"); break; }
+  done
+  [[ ${SAKURA_NATIVE:-} == 1 ]] && ok "this session runs on sakura (built-in lock screen and password prompts)"
+  if journalctl --user -u sakura -n 40 --no-pager 2>/dev/null | grep -q "can't start"; then
+    note "sakura couldn't start last time (journalctl --user -u sakura) — the login fell back to sakura-wm / niri"
+  fi
+else note "sakura (from scratch) isn't built — ./sakura/build.sh; sakura-wm and niri work without it"; fi
 if [[ -n ${NIRI_SOCKET:-} ]]; then
   if "$REPO/bin/shadow-hybrid" status | grep -q '"session": "\(hybrid\|sakura-wm\)"'; then
     pgrep -u "$UID" -f "shadow-hybrid daemon" >/dev/null && ok "hybrid session, layer running" || bad "hybrid session but the layer isn't running (start: shadow-hybrid daemon &)"

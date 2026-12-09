@@ -70,7 +70,7 @@ def notify(title, body):
 
 
 def niri(*args):
-    exe = "sakura-wm" if os.environ.get("SAKURA_WM") == "1" and shutil.which("sakura-wm") else "niri"
+    exe = "sakura-wm" if os.environ.get("SAKURA_WM") == "1" and shutil.which("sakura-wm") else ("niri" if shutil.which("niri") else "sakura-wm")
     if not os.environ.get("NIRI_SOCKET") or not shutil.which(exe):
         return None
     try:

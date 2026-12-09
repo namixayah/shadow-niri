@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=shdntw//sakura — native
+Comment=sakura: the shdntw//sakura compositor written from scratch — built-in lock screen and password prompts. Falls back to sakura-wm, then niri.
+Exec=/usr/local/bin/sakura-session
+Type=Application
+DesktopNames=sakura
