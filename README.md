@@ -114,7 +114,7 @@ Shadow tools) are closed. Mod+F stays niri's maximize, Mod+Shift+F full screen (
 hide under a full-screen window by themselves).
 
 **Apps with known trouble on niri / Hyprland are never moved, floated, parked or flipped**: games and
-Steam (`steam_app_*`, gamescope, Lutris, Heroic), Wine / Proton (`*.exe`), OBS, Zoom, JetBrains pop-ups,
+Steam (`steam_app_*`, gamescope, Lutris, Heroic), Wine / Proton (`*.exe`), Discord / Vesktop / WebCord, OBS, Zoom, JetBrains pop-ups,
 portal file pickers and screen-share dialogs, polkit / keyring password prompts, picture-in-picture.
 Add your own: `"hybrid_never": ["regex"]` in `~/.config/shadow-niri/settings.json`. Your own face
 pairs: `~/.config/shadow-niri/faces.json` (same shape as `FACES` in `bin/shadow-hybrid`).
