@@ -73,6 +73,7 @@ session), also when the ArtCraft Launcher starts them: left alone, WordCraft and
 XWayland whenever it's there, which is blurry on scaled screens with an odd cursor and focus. The cost is
 dragging files from a file manager into them (winit has no file drop on Wayland yet); `set NAME mode x11`
 brings that back for one app. Each app's output goes to `~/.local/state/shadow-niri/artcraft/NAME.log`.
+The full explanation is in [docs/artcraft-quirks.txt](docs/artcraft-quirks.txt).
 
 ## 端 Terminal UI — shadow-tui
 

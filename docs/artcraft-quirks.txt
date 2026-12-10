@@ -1,0 +1,121 @@
+ArtCraft / Craft apps on niri and sakura: what went wrong and how it was fixed
+==============================================================================
+
+The Craft apps (WordCraft, PhotoCraft, VectorCraft, FilmCraft, GridCraft and the rest) are Rust
+programs. They draw their window with egui/eframe, open it with the winit window library, render
+with wgpu, and use rfd for file dialogs. The quirks seen on niri had three separate causes: one in
+the shdntw//sakura launcher, one in how the apps choose a window system, and one in the app drawer.
+None of them is a bug in Rust itself.
+
+
+1. The launcher crashed apps that logged anything ("broken pipe")
+------------------------------------------------------------------
+
+How it happened
+  shadow-artcraft starts every app inside a memory-capped systemd scope (systemd-run --scope).
+  It connected the app's error output (stderr) to a pipe, so it could read systemd-run's own error
+  message if the scope failed to start. Then the launcher exited, after about a second, without
+  ever reading that pipe again.
+
+  - While the launcher ran, nobody emptied the pipe. Once its 64 KB buffer filled, the app froze
+    the next time it tried to write a log line.
+  - Once the launcher exited, the pipe had no reader. The next write failed with "broken pipe".
+    Rust ignores the SIGPIPE signal, so the write returns an error instead. A Rust program that
+    prints with eprintln! panics on that error ("failed printing to stderr"), so the app crashed.
+
+  It only happened when the memory cap worked, which is the normal case on a real desktop with a
+  systemd user session. Without one, the launcher fell back to a plain start with output thrown
+  away, and the bug didn't show. So the apps crashed or froze at seemingly random moments,
+  whenever they first logged something after start-up.
+
+Fix
+  The app's output (stdout and stderr) now goes to a log file:
+      ~/.local/state/shadow-niri/artcraft/NAME.log
+  The launcher reads that file instead of a pipe to detect a failed scope. RUST_BACKTRACE=1 is
+  set, so a crash leaves its backtrace in the same log. The log is rotated past 2 MB.
+
+  Tested with a stand-in app that writes 20 000 log lines after the launcher has exited, with a
+  working systemd-run: the old launcher crashed it with BrokenPipeError, the new one doesn't.
+
+
+2. The apps opened through XWayland instead of native Wayland
+-------------------------------------------------------------
+
+How it happened
+  winit 0.30 can't receive files dragged in from a file manager on Wayland. To keep drag-and-drop
+  working, some Craft apps open their window through X11 (XWayland) whenever an X server is
+  available:
+  - WordCraft: its display-server setting "Automatic" means X11 whenever DISPLAY is set.
+  - Apps built on craft's shared AppSpec with prefer_x11_for_drops (FilmCraft and others): X11
+    whenever DISPLAY is set, unless CRAFT_WAYLAND is set.
+  - PhotoCraft: X11 only when its own preference says so.
+  - VectorCraft: X11 when a pen tablet is plugged in, because the pen only reaches it there.
+  - GridCraft: winit's default, which is native Wayland.
+
+  niri sets DISPLAY and runs xwayland-satellite, so those apps ran as X11 windows inside niri.
+  That causes the usual XWayland problems on a tiling Wayland desktop:
+  - blurry text and canvas on fractionally scaled screens (1.25, 1.5…), because X11 apps are
+    drawn at scale 1 and stretched
+  - a cursor of the wrong size
+  - odd focus, and clipboard that only syncs one way or late
+  - pop-ups and menus placed oddly
+
+Fix
+  The session now sets CRAFT_WAYLAND=1 and WORDCRAFT_WAYLAND=1:
+  - in the niri config's environment block, which sakura also reads
+  - imported into systemd and D-Bus at login, so apps started by the ArtCraft Launcher, the app
+    drawer or D-Bus get it too
+  - in shadow-artcraft's NATIVE mode
+
+  The apps then open as native Wayland windows: sharp at any scale, with the right cursor and
+  normal focus.
+
+  The cost: you can't drag files from a file manager into those apps (open them with the app's
+  own file dialog instead). To get drag-and-drop back for one app:
+      shadow-artcraft set WordCraft mode x11
+  X11 mode sets WORDCRAFT_WAYLAND=0, removes CRAFT_WAYLAND and hides Wayland from that app.
+  The session setting overrides WordCraft's own display-server option, so use mode x11 rather
+  than the in-app setting. VectorCraft still moves to X11 by itself when a pen is plugged in.
+
+
+3. Two tiles for the same app in the drawer
+-------------------------------------------
+
+How it happened
+  The Arch package installs /usr/share/applications/ai.storyteller.<app>.desktop, which runs
+  /usr/bin/<app>. The ArtCraft Launcher, when it installs an AppImage, writes a menu entry with
+  the same name in ~/.local/share/applications. The user's copy hides the system one. The drawer
+  matched ArtCraft apps by program name, and the AppImage's program name is different, so it
+  showed two tiles: one starting the AppImage without the memory cap, and one starting the
+  package through shadow-artcraft. The two could be different versions.
+
+Fix
+  The drawer also matches by the entry's id (ai.storyteller.<app>), so there is one tile again,
+  launched through shadow-artcraft.
+
+
+4. Launcher AppImages that never open
+-------------------------------------
+
+How it happened
+  When the ArtCraft Launcher can't install a pacman package, it installs an AppImage. An AppImage
+  mounts itself with FUSE 2 (libfuse.so.2), which Arch doesn't install by default. Without it, the
+  AppImage exits at once and nothing appears.
+
+Fix
+  修理 FIX CENTER has a new entry, "ArtCraft Launcher apps (AppImages) never open: FUSE 2
+  missing", which installs fuse2.
+
+
+Where to look when something still goes wrong
+---------------------------------------------
+  ~/.local/state/shadow-niri/artcraft/NAME.log   the app's own output and crash backtrace
+  shadow-fix list | grep -i craft                 the two ArtCraft checks
+  systemctl --user show-environment | grep CRAFT  CRAFT_WAYLAND / WORDCRAFT_WAYLAND in the session
+  shadow-artcraft list                            each app's mode (NATIVE / X11) and memory cap
+
+  An app killed by its memory cap (8G by default) also simply disappears. Raise the cap with:
+      shadow-artcraft set NAME mem 12G
+
+  Untested: the real Craft apps, which couldn't be downloaded in the environment the fixes were
+  written in. The fixes follow the apps' source code and were tested with stand-in programs.
