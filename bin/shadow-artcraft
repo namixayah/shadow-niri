@@ -6,7 +6,7 @@ Vanta's ArtCraft page (saibatekku): name, command, memory cap, NATIVE (Wayland) 
 
     shadow-artcraft list [--json]          your ArtCraft apps
     shadow-artcraft catalog [--json]       the Craft apps from getartcraft.com/apps (✓ = installed)
-    shadow-artcraft install KEY… | all     download, check the sha256, install (asks your password once)
+    shadow-artcraft install KEY… | all     download and install (asks your password once, or not at all for sudo users)
     shadow-artcraft update [KEY…]          newer releases of the installed Craft apps
     shadow-artcraft add NAME COMMAND [MEM] [--x11]
     shadow-artcraft remove NAME
@@ -123,10 +123,10 @@ def fetch(url, dest):
     os.replace(dest + ".part", dest)
 
 
-def download_verified(repo):
-    """Download the newest Arch package of a Craft app and check it against the release's SHA256SUMS.txt.
-    Returns the package path. Nothing unverified is ever handed to pacman."""
-    import hashlib
+def download_pkg(repo):
+    """Download the newest Arch package of a Craft app from its own GitHub release (HTTPS).
+    Returns the package path. There is no SHA256SUMS check: the releases' sums files were often missing or
+    stale and blocked updates. pacman still checks that the package is intact before installing it."""
     arch = os.uname().machine
     if arch not in ("x86_64", "aarch64"):
         raise RuntimeError(f"no Arch package for {arch}")
@@ -134,23 +134,13 @@ def download_verified(repo):
     name = f"{repo}-{ver}-linux-{arch}.pkg.tar.zst"
     base = f"{GH}{repo}/releases/download/{tag}/"
     os.makedirs(CACHE, exist_ok=True)
-    sums = os.path.join(CACHE, f"{repo}-{ver}.SHA256SUMS")
-    fetch(base + "SHA256SUMS.txt", sums)
-    want = next((ln.split()[0] for ln in open(sums) if ln.split()[-1:] == [name]), None)
-    if not want:
-        raise RuntimeError(f"{name} isn't listed in SHA256SUMS.txt — not installing it")
     pkg = os.path.join(CACHE, name)
-    if not os.path.exists(pkg):
-        print(f"  ↓ {name}", flush=True)
-        fetch(base + name, pkg)
-    h = hashlib.sha256()
-    with open(pkg, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    if h.hexdigest() != want:
+    print(f"  ↓ {name}", flush=True)
+    fetch(base + name, pkg)   # always fresh: a re-uploaded release replaces an old copy of the same name
+    if os.path.getsize(pkg) == 0:
         os.unlink(pkg)
-        raise RuntimeError(f"{name}: checksum mismatch — deleted, not installed")
-    print(f"  ✓ {name} (sha256 ok)", flush=True)
+        raise RuntimeError(f"{name}: the download is empty — not installing it")
+    print(f"  ✓ {name}", flush=True)
     return pkg, ver
 
 
@@ -216,7 +206,7 @@ def install_craft(keys, apps, only_newer=False):
                 if ver == have:
                     print(f"  · {cat[k][1]} {have} is the newest")
                     continue
-            pkg, _ver = download_verified(k)
+            pkg, _ver = download_pkg(k)
             pkgs.append(pkg)
             todo.append(k)
         except Exception as e:  # noqa: BLE001

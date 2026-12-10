@@ -1631,7 +1631,7 @@ class Settings(Gtk.ApplicationWindow):
                     button("UPDATE INSTALLED", lambda: (self.notify("■ checking for newer releases…"),
                                                         self.art_run(["update"]))))
         return vbox(label("The Crafting Apps from getartcraft.com/apps: open-source, native, built in Rust. "
-                          "Installed from their GitHub releases after a sha256 check, launched in their own "
+                          "Installed from their GitHub releases (no checksum step), launched in their own "
                           "memory-capped scope so one huge canvas can't freeze the machine. NATIVE = Wayland, "
                           "X11 = through xwayland-satellite. They show in 始 START under 芸 ART.", "dim", wrap=True),
                     section("CRAFT APPS"), bulk, self.art_catalog,

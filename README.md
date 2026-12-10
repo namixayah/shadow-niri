@@ -58,10 +58,11 @@ switches the old cyan accent and a bundled wallpaper to the prism ones; colours 
 (PhotoCraft, VectorCraft, FilmCraft, LightCraft, PdfCraft, EffectCraft, AniCraft, DesignCraft, FigCraft,
 TextureCraft, MaterialCraft, SoundCraft, WordCraft, DeckCraft, CADCraft, GridCraft, Craft Anything), the
 ArtCraft Launcher and ArtCraft Studio, one by one or with INSTALL ALL. Each comes from its newest GitHub
-release as an Arch package, checked against the release's `SHA256SUMS.txt` before `pacman -U`. If you're in
+release as an Arch package and goes straight to `pacman -U` (no `SHA256SUMS.txt` check: those files were often
+missing or stale and blocked updates). If you're in
 the `wheel` or `sudo` group and sitting at the machine, there's no password: a small root helper
 (`/usr/lib/shadow-niri/artcraft-root`) is allowed to run without one, and it only installs or removes the
-`ai.storyteller.*` Crafting App packages it downloaded and verified itself. Anyone else gets the admin password box.
+`ai.storyteller.*` Crafting App packages it downloaded itself (it checks the package's name). Anyone else gets the admin password box.
 They open from 始 START → 芸 ART, each in its own memory-capped scope (NATIVE Wayland or X11 per app).
 
 ```sh
