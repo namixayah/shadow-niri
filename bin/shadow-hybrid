@@ -55,7 +55,7 @@ SHELLS = {"bash", "zsh", "fish", "sh", "dash", "nu", "elvish"}
 # Add your own with "hybrid_never": ["regex", …] in ~/.config/shadow-niri/settings.json.
 NEVER_IDS = (r"^(steam|steamwebhelper|steam_app_\d+|steam_proton|gamescope|lutris|heroic|net\.lutris\..*|"
              r"com\.heroicgameslauncher\..*|.*\.exe|wine.*|explorer\.exe|org\.prismlauncher\..*|Minecraft.*|"
-             r"xdg-desktop-portal.*|polkit-gnome-authentication-agent-1|org\.kde\.polkit-kde-authentication-agent-1|"
+             r"xdg-desktop-portal.*|polkit-gnome-authentication-agent-1|org\.shdntw\.sakura\.Polkit|org\.shdntw\.sakura\.Lock|org\.kde\.polkit-kde-authentication-agent-1|"
              r"gcr-prompter|pinentry.*|org\.gnome\.Shell\.Extensions|zenity|kdialog|"
              r"jetbrains-.*|com\.obsproject\.Studio|obs|zoom|Zoom|"
              r"discord|Discord|discord-ptb|discord-canary|vesktop|Vesktop|dev\.vencord\.Vesktop|WebCord|webcord|"
@@ -82,8 +82,8 @@ def never(w):
 # whose value is unknown is left out. close_*: the face you leave is closed (nothing to lose) instead of
 # being parked on the shelf, where it waits until you flip back.
 FACES = [
-    dict(name="files", gui_ids=r"^(org\.gnome\.Nautilus|nautilus|thunar|Thunar|pcmanfm(-qt)?|org\.kde\.dolphin|nemo)$",
-         gui=[["nautilus", "--new-window", "{dir}"], ["thunar", "{dir}"], ["dolphin", "{dir}"], ["nemo", "{dir}"],
+    dict(name="files", gui_ids=r"^(org\.shdntw\.sakura\.Files|org\.gnome\.Nautilus|nautilus|thunar|Thunar|pcmanfm(-qt)?|org\.kde\.dolphin|nemo)$",
+         gui=[["shadow-files", "{dir}"], ["nautilus", "--new-window", "{dir}"], ["thunar", "{dir}"], ["dolphin", "{dir}"], ["nemo", "{dir}"],
               ["pcmanfm", "{dir}"]],
          tui_bins=["yazi", "ranger", "lf", "nnn", "mc"], tui=[["yazi", "{dir}"], ["ranger", "{dir}"], ["lf", "{dir}"],
                                                             ["nnn", "{dir}"], ["mc", "{dir}"]],
@@ -118,7 +118,7 @@ FACES = [
          tui_bins=["shadow-tui"], tui_arg="fix", tui=[["shadow-tui", "--page", "fix"]],
          close_gui=True, close_tui=True),
     # a plain shell flips to the file manager in the same folder (one way: a folder has no "shell" face)
-    dict(name="shell", gui_ids=r"^$", gui=[["nautilus", "--new-window", "{dir}"], ["thunar", "{dir}"], ["dolphin", "{dir}"]],
+    dict(name="shell", gui_ids=r"^$", gui=[["shadow-files", "{dir}"], ["nautilus", "--new-window", "{dir}"], ["thunar", "{dir}"], ["dolphin", "{dir}"]],
          tui_bins=sorted(SHELLS), tui=[], close_gui=True, close_tui=False),
 ]
 
@@ -862,12 +862,12 @@ def claim_session():
 def heal_services():
     """Notifications, password prompts and portals: start what niri's startup didn't (or what crashed)."""
     fixes = [("swaync", ["swaync"], "notifications"),
-             ("polkit-gnome-au", ["/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"], "password prompts")]
+             ("shadow-polkit|polkit-gnome-authentication-agent-1", [os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-polkit")], "password prompts")]
     healed = []
     for proc, argv, what in fixes:
         if not os.path.exists(argv[0]) and not shutil.which(argv[0]):
             continue
-        if subprocess.run(["pgrep", "-u", str(os.getuid()), "-f" if "/" in proc else "-x", proc],
+        if subprocess.run(["pgrep", "-u", str(os.getuid()), "-f" if ("/" in proc or "|" in proc) else "-x", proc],
                           stdout=subprocess.DEVNULL).returncode != 0:
             try:
                 spawn(argv)

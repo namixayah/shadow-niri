@@ -13,7 +13,8 @@ lock=$(get .idle.lock 600)          # seconds, 0 = never
 off=$(get .idle.screen_off 900)
 sleep_after=$(get .idle.suspend 0)
 
-LOCK='pidof hyprlock >/dev/null || hyprlock &'
+# shadow-lock: the shdntw//sakura lock screen (it runs hyprlock itself where it can't lock)
+LOCK='pgrep -u "$UID" -f "shadow-lock" >/dev/null || pidof hyprlock >/dev/null || shadow-lock &'
 args=(-w)
 (( lock > 0 ))        && args+=(timeout "$lock" "$LOCK")
 (( off > 0 ))         && args+=(timeout "$off" 'niri msg action power-off-monitors')

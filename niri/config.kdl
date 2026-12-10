@@ -121,7 +121,8 @@ spawn-at-startup "swaync"
 // X11 apps (Steam, games, some Electron builds): niri 25.08+ starts xwayland-satellite on demand and
 // sets DISPLAY itself. 設定 SETTINGS adds the spawn + DISPLAY here only for an older niri.
 // @xwayland
-spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+// 認証 the admin-password box, drawn like sakura's (it starts polkit-gnome itself if it can't run)
+spawn-at-startup "shadow-polkit"
 // wallpaper and idle times come from 設定 SETTINGS (~/.config/shadow-niri/settings.json)
 spawn-at-startup "shadow-wallpaper" "restore"
 spawn-at-startup "shadow-idle"
@@ -171,6 +172,7 @@ window-rule {
 // password prompts (polkit, keyring unlock): small, floating, centred, always on top of the column
 window-rule {
     match app-id="^polkit-gnome-authentication-agent-1$"
+    match app-id="^org.shdntw.sakura.Polkit$"
     match app-id="^(gcr-prompter|org.gnome.keyring.SystemPrompter)$"
     match app-id="^(lxqt-policykit-agent|polkit-mate-authentication-agent-1)$"
     open-floating true
@@ -283,8 +285,8 @@ binds {
     Mod+P      hotkey-overlay-title="◆ PALETTE"              { spawn "shadow-hybrid" "palette"; }
     Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
-    Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "hyprlock"; }
-    Mod+Escape { spawn "hyprlock"; }
+    Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "shadow-lock"; }
+    Mod+Escape { spawn "shadow-lock"; }
     Mod+Shift+N { spawn "swaync-client" "-C"; }
 
     // Windows / columns (vim keys + arrows)

@@ -1,0 +1,9 @@
+// shdntw//sakura: sudo users (wheel / sudo group) install and remove ArtCraft apps without a password.
+// Only this one action: /usr/lib/shadow-niri/artcraft-root, which installs nothing but the Craft apps'
+// own checksum-verified packages from their GitHub releases. Only at the machine itself (local, active).
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.shdntw.sakura.artcraft" && subject.local && subject.active &&
+        (subject.isInGroup("wheel") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+});

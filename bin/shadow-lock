@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""shadow-lock — 施錠 the lock screen on niri, drawn like the one built into sakura.
+
+It locks with the Wayland session-lock protocol (ext-session-lock, through gtk4-layer-shell 1.1+): the
+compositor itself keeps everything hidden until the password is right, and if this program ever crashes the
+screen stays locked instead of opening up. The password is checked by PAM, the same rules as the console login
+(/etc/pam.d/shadow-lock, installed by ./install.sh).
+
+    shadow-lock              lock now (Mod+Alt+L, Mod+Escape, and shadow-idle after the idle time)
+    shadow-lock --preview    the lock screen in a normal window, to look at it (Enter checks your password)
+
+Without session-lock support it runs hyprlock (or swaylock) instead.
+"""
+import os
+import sys
+import threading
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+PREVIEW = "--preview" in sys.argv
+
+if any(a in ("-h", "--help") for a in sys.argv[1:]):
+    print(__doc__.strip())
+    sys.exit(0)
+
+
+def fallback(why):
+    import shutil
+    print(f"shadow-lock: {why}", file=sys.stderr)
+    if not PREVIEW:
+        for prog in ("hyprlock", "swaylock"):
+            if shutil.which(prog):
+                os.execvp(prog, [prog])
+    sys.exit(1)
+
+
+LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
+                               "/usr/lib64/libgtk4-layer-shell.so") if os.path.exists(p)), "")
+if not PREVIEW and LAYER_LIB and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
+    env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
+    os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
+os.environ.pop("LD_PRELOAD", None)
+
+try:
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+    import shadow_authui as ui
+except (ImportError, ValueError) as e:
+    fallback(f"no GTK 4 ({e})")
+
+SessionLock = None
+if not PREVIEW:
+    try:
+        gi.require_version("Gtk4SessionLock", "1.0")
+        from gi.repository import Gtk4SessionLock as SessionLock
+        if not SessionLock.is_supported():
+            fallback("this compositor has no session lock")
+    except (ImportError, ValueError, AttributeError):
+        fallback("gtk4-layer-shell 1.1+ (session lock) isn't installed")
+
+
+class Locker(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.shdntw.sakura.Lock")   # unique: a second shadow-lock just exits
+        self.user = ui.user_name()
+        self.input = ""
+        self.status = ui.IDLE
+        self.tries = 0
+        self.areas = []
+        self.lock = None
+        self.service = ui.pam_service()
+
+    def notice(self):
+        if self.tries >= 3:
+            return "LOCKED OUT AFTER TOO MANY TRIES? WAIT, OR RUN  shadow-fix login  FROM A CONSOLE"
+        return ""
+
+    def caps(self):
+        try:
+            return Gdk.Display.get_default().get_default_seat().get_keyboard().get_caps_lock_state()
+        except AttributeError:
+            return False
+
+    def draw(self, _area, cr, W, H):
+        ui.draw_lock(cr, W, H, len(self.input), self.status, self.user, self.caps(), self.notice())
+
+    def redraw(self):
+        for a in self.areas:
+            a.queue_draw()
+
+    def surface(self, monitor=None):
+        w = Gtk.Window(application=self, title="施錠 LOCK", decorated=False)
+        area = Gtk.DrawingArea(focusable=True, hexpand=True, vexpand=True)
+        area.set_draw_func(self.draw)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.key)
+        w.add_controller(keys)
+        w.set_child(area)
+        self.areas.append(area)
+        if self.lock and monitor is not None:
+            self.lock.assign_window_to_monitor(w, monitor)
+        if PREVIEW:
+            w.set_default_size(1280, 800)
+        w.present()
+        area.grab_focus()
+        return w
+
+    def key(self, _ctl, keyval, _code, state):
+        if self.status == ui.CHECKING:
+            return True
+        uc = Gdk.keyval_to_unicode(keyval)
+        self.input, what = ui.edit(self.input, keyval, chr(uc) if uc else None, bool(state & Gdk.ModifierType.CONTROL_MASK))
+        if what == "submit" and self.input:
+            self.status = ui.CHECKING
+            pw, self.input = self.input, ""
+            threading.Thread(target=self.check, args=(pw,), daemon=True).start()
+        elif what == "cancel":
+            self.input, self.status = "", ui.IDLE
+        elif what == "edited":
+            self.status = ui.IDLE
+        self.redraw()
+        return True
+
+    def check(self, pw):
+        try:
+            ok = ui.pam_check(self.user, pw, self.service)
+        except OSError:
+            ok = False
+        GLib.idle_add(self.checked, ok)
+
+    def checked(self, ok):
+        if ok:
+            if PREVIEW:
+                print("shadow-lock: password accepted")
+                self.quit()
+            else:
+                self.lock.unlock()          # the compositor shows the desktop again; "unlocked" ends the program
+        else:
+            self.tries += 1
+            self.status = ui.WRONG
+            self.redraw()
+        return False
+
+    def tick(self):
+        self.redraw()                       # the clock
+        return True
+
+    def do_activate(self):
+        self.hold()
+        GLib.timeout_add_seconds(10, self.tick)
+        if PREVIEW:
+            self.surface()
+            return
+        self.lock = SessionLock.Instance.new()
+        self.lock.connect("failed", lambda *_: (print("shadow-lock: the compositor refused the lock "
+                                                       "(another locker running?)", file=sys.stderr), self.quit()))
+        self.lock.connect("unlocked", lambda *_: self.quit())
+        if not self.lock.lock():
+            return                          # "failed" has already ended it
+        # one lock surface per screen, right after lock() (gtk4-layer-shell's rule)
+        for mon in Gdk.Display.get_default().get_monitors():
+            self.surface(mon)
+
+
+if __name__ == "__main__":
+    sys.exit(Locker().run([sys.argv[0]]))

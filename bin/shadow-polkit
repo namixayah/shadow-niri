@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""shadow-polkit — 認証 the admin-password box on niri, drawn like the one built into sakura.
+
+When an app needs admin rights (pkexec, Settings, the fix center, installs, mounting a disk) polkit asks this
+agent, which shows the shdntw//sakura password box over the screen. polkit's own helper checks the password;
+this program never decides by itself whether a password is right. niri starts it at login (spawn-at-startup).
+
+    shadow-polkit              run the agent for this session
+    shadow-polkit --preview    show the box once with sample text (checks nothing), for a look
+
+Under sakura (SAKURA_NATIVE=1) sakura's built-in agent does this, so it exits. If polkit or GTK is missing it
+starts polkit-gnome instead, so password prompts never stop working.
+"""
+import os
+import sys
+import threading
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+PREVIEW = "--preview" in sys.argv
+GNOME = next((p for p in ("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
+                          "/usr/libexec/polkit-gnome-authentication-agent-1") if os.path.exists(p)), None)
+
+if any(a in ("-h", "--help") for a in sys.argv[1:]):
+    print(__doc__.strip())
+    sys.exit(0)
+if os.environ.get("SAKURA_NATIVE") == "1" and not PREVIEW:
+    sys.exit(0)                                     # sakura draws this box itself
+
+
+def fallback(why):
+    print(f"shadow-polkit: {why}", file=sys.stderr)
+    if GNOME and not PREVIEW:
+        os.execv(GNOME, [GNOME])
+    sys.exit(1)
+
+
+LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
+                               "/usr/lib64/libgtk4-layer-shell.so") if os.path.exists(p)), "")
+# gtk4-layer-shell must load before libwayland-client: re-exec once with it preloaded
+if LAYER_LIB and os.environ.get("WAYLAND_DISPLAY") and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
+    env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
+    os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
+if "LD_PRELOAD" in os.environ:                      # nothing started from here inherits the preload
+    kept = " ".join(p for p in os.environ["LD_PRELOAD"].split() if "gtk4-layer-shell" not in p)
+    if kept:
+        os.environ["LD_PRELOAD"] = kept
+    else:
+        del os.environ["LD_PRELOAD"]
+
+try:
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk
+    import shadow_authui as ui
+except (ImportError, ValueError) as e:
+    fallback(f"no GTK 4 ({e})")
+LayerShell = None
+try:
+    gi.require_version("Gtk4LayerShell", "1.0")
+    from gi.repository import Gtk4LayerShell as LayerShell
+    if not LayerShell.is_supported():
+        LayerShell = None
+except (ImportError, ValueError, AttributeError):
+    LayerShell = None
+
+PATH = "/org/shdntw/sakura/PolkitAgent"
+IFACE = """<node><interface name="org.freedesktop.PolicyKit1.AuthenticationAgent">
+  <method name="BeginAuthentication">
+    <arg type="s" name="action_id" direction="in"/><arg type="s" name="message" direction="in"/>
+    <arg type="s" name="icon_name" direction="in"/><arg type="a{ss}" name="details" direction="in"/>
+    <arg type="s" name="cookie" direction="in"/><arg type="a(sa{sv})" name="identities" direction="in"/>
+  </method>
+  <method name="CancelAuthentication"><arg type="s" name="cookie" direction="in"/></method>
+</interface></node>"""
+
+
+class Prompt:
+    def __init__(self, action, message, users, cookie, invocation):
+        self.action, self.message, self.users, self.cookie, self.invocation = action, message, users, cookie, invocation
+        self.user = users[0]
+        self.input = ""
+        self.status = ui.IDLE
+        self.tries = 0
+
+
+class Agent(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.shdntw.sakura.Polkit", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.prompt = None
+        self.win = None
+        self.area = None
+        self.reg_id = None
+        self.bus = None
+
+    # ---- window ------------------------------------------------------------------------------------------
+    def window(self):
+        if self.win:
+            return self.win
+        w = Gtk.Window(application=self, title="認証 AUTHENTICATION", decorated=False)
+        w.add_css_class("shadow-polkit")
+        prov = Gtk.CssProvider()
+        prov.load_from_data(b"window.shadow-polkit { background: transparent; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, 800)
+        if LayerShell:
+            LayerShell.init_for_window(w)
+            LayerShell.set_namespace(w, "shadow-polkit")
+            LayerShell.set_layer(w, LayerShell.Layer.OVERLAY)
+            LayerShell.set_keyboard_mode(w, LayerShell.KeyboardMode.EXCLUSIVE)
+            for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+                LayerShell.set_anchor(w, edge, True)
+            LayerShell.set_exclusive_zone(w, -1)
+        else:
+            w.set_default_size(ui.PROMPT_W, ui.PROMPT_H)  # a plain window: niri floats and centres it
+        area = Gtk.DrawingArea()
+        area.set_draw_func(self.draw)
+        area.set_focusable(True)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.key)
+        w.add_controller(keys)
+        w.set_child(area)
+        w.connect("close-request", lambda *_: (self.cancel(), True)[1])
+        self.win, self.area = w, area
+        return w
+
+    def caps(self):
+        try:
+            return Gdk.Display.get_default().get_default_seat().get_keyboard().get_caps_lock_state()
+        except AttributeError:
+            return False
+
+    def draw(self, _area, cr, W, H):
+        p = self.prompt
+        if not p:
+            return
+        hint = "ENTER CONFIRM · ESC CANCEL" + (" · TAB NEXT USER" if len(p.users) > 1 else "")
+        if LayerShell:
+            ui.draw_prompt(cr, (W - ui.PROMPT_W) / 2, (H - ui.PROMPT_H) / 2, p.message, p.action, p.user,
+                           len(p.input), p.status, self.caps(), hint, (W, H))
+        else:
+            ui.draw_prompt(cr, 0, 0, p.message, p.action, p.user, len(p.input), p.status, self.caps(), hint)
+
+    def show(self):
+        w = self.window()
+        w.present()
+        self.area.grab_focus()
+        self.area.queue_draw()
+
+    def hide(self):
+        if self.win:
+            self.win.set_visible(False)
+
+    # ---- keys --------------------------------------------------------------------------------------------
+    def key(self, _ctl, keyval, _code, state):
+        p = self.prompt
+        if not p:
+            return True
+        if p.status == ui.CHECKING:
+            if keyval == Gdk.KEY_Escape:            # give up while polkit is still checking
+                self.cancel()
+            return True
+        if keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and len(p.users) > 1:
+            p.user = p.users[(p.users.index(p.user) + 1) % len(p.users)]
+            p.input, p.status = "", ui.IDLE
+            self.area.queue_draw()
+            return True
+        uc = Gdk.keyval_to_unicode(keyval)
+        ch = chr(uc) if uc else None
+        p.input, what = ui.edit(p.input, keyval, ch, bool(state & Gdk.ModifierType.CONTROL_MASK))
+        if what == "submit" and p.input:
+            if PREVIEW:
+                p.status = ui.WRONG
+                p.input = ""
+            else:
+                p.status = ui.CHECKING
+                pw, p.input = p.input, ""
+                threading.Thread(target=self.check, args=(p, pw), daemon=True).start()
+        elif what == "cancel":
+            self.cancel()
+            return True
+        elif what == "edited":
+            p.status = ui.IDLE
+        self.area.queue_draw()
+        return True
+
+    def check(self, p, pw):
+        ok = ui.polkit_check(p.user, p.cookie, pw)
+        GLib.idle_add(self.checked, p, ok)
+
+    def checked(self, p, ok):
+        if p is not self.prompt:
+            return False
+        if ok:
+            self.prompt = None
+            self.hide()
+            p.invocation.return_value(None)
+        else:
+            p.tries += 1
+            p.status = ui.WRONG
+            self.area.queue_draw()
+        return False
+
+    def cancel(self):
+        p, self.prompt = self.prompt, None
+        self.hide()
+        if p:
+            if PREVIEW:
+                self.quit()
+            else:
+                p.invocation.return_dbus_error("org.freedesktop.PolicyKit1.Error.Cancelled", "Authentication dismissed")
+
+    # ---- D-Bus -------------------------------------------------------------------------------------------
+    def on_call(self, _conn, _sender, _path, _iface, method, params, invocation):
+        if method == "BeginAuthentication":
+            action, message, _icon, _details, cookie, identities = params.unpack()
+            me = os.getuid()
+            uids = [int(d["uid"]) for kind, d in identities if kind == "unix-user" and "uid" in d]
+            # yourself if you're allowed, otherwise the admins polkit offers (usually root or the wheel group)
+            order = [me] if (me in uids or not uids) else []
+            order += [u for u in uids if u not in order]
+            users = [ui.user_name(u) for u in order] or [ui.user_name()]
+            if self.prompt:                         # one box at a time: a newer request replaces the old one
+                self.prompt.invocation.return_dbus_error("org.freedesktop.PolicyKit1.Error.Cancelled", "Replaced")
+            self.prompt = Prompt(action, message, users, cookie, invocation)
+            self.show()
+        elif method == "CancelAuthentication":
+            (cookie,) = params.unpack()
+            if self.prompt and self.prompt.cookie == cookie:
+                p, self.prompt = self.prompt, None
+                self.hide()
+                p.invocation.return_dbus_error("org.freedesktop.PolicyKit1.Error.Cancelled", "Cancelled")
+            invocation.return_value(None)
+
+    def register(self):
+        test = os.environ.get("SHADOW_POLKIT_TEST_BUS") == "session"   # for tests: no polkit, the session bus
+        try:
+            # kept on self: GIO closes the shared connection once nothing holds it, and polkit then drops the agent
+            bus = self.bus = Gio.bus_get_sync(Gio.BusType.SESSION if test else Gio.BusType.SYSTEM, None)
+            node = Gio.DBusNodeInfo.new_for_xml(IFACE)
+            self.reg_id = bus.register_object(PATH, node.interfaces[0], self.on_call, None, None)
+        except GLib.Error as e:
+            fallback(f"no system bus ({e.message})")
+        if test:
+            print(f"shadow-polkit: test agent at {bus.get_unique_name()} {PATH}", file=sys.stderr)
+            return
+        sid = os.environ.get("XDG_SESSION_ID")
+        if sid:
+            subject = ("unix-session", {"session-id": GLib.Variant("s", sid)})
+        else:
+            with open(f"/proc/{os.getpid()}/stat") as f:
+                start = int(f.read().rsplit(")", 1)[1].split()[19])
+            subject = ("unix-process", {"pid": GLib.Variant("u", os.getpid()), "start-time": GLib.Variant("t", start)})
+        locale = os.environ.get("LANG") or "en_US.UTF-8"
+        try:
+            bus.call_sync("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+                          "org.freedesktop.PolicyKit1.Authority", "RegisterAuthenticationAgent",
+                          GLib.Variant("((sa{sv})ss)", (subject, locale, PATH)), None,
+                          Gio.DBusCallFlags.NONE, -1, None)
+        except GLib.Error as e:
+            if "already" in e.message.lower():      # another agent already serves this session: leave it be
+                print("shadow-polkit: another password agent is already running", file=sys.stderr)
+                sys.exit(0)
+            fallback(f"polkit refused the agent ({e.message})")
+        print("shadow-polkit: password agent registered", file=sys.stderr)
+
+    def do_activate(self):
+        self.hold()
+        if PREVIEW:
+            self.prompt = Prompt("org.freedesktop.packagekit.package-install",
+                                 "Authentication is required to install software", [ui.user_name(), "root"],
+                                 "preview", None)
+            self.show()
+        else:
+            self.register()
+
+
+if __name__ == "__main__":
+    sys.exit(Agent().run([sys.argv[0]]))

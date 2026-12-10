@@ -58,7 +58,10 @@ switches the old cyan accent and a bundled wallpaper to the prism ones; colours 
 (PhotoCraft, VectorCraft, FilmCraft, LightCraft, PdfCraft, EffectCraft, AniCraft, DesignCraft, FigCraft,
 TextureCraft, MaterialCraft, SoundCraft, WordCraft, DeckCraft, CADCraft, GridCraft, Craft Anything), the
 ArtCraft Launcher and ArtCraft Studio, one by one or with INSTALL ALL. Each comes from its newest GitHub
-release as an Arch package, checked against the release's `SHA256SUMS.txt` before `pacman -U` (one password).
+release as an Arch package, checked against the release's `SHA256SUMS.txt` before `pacman -U`. If you're in
+the `wheel` or `sudo` group and sitting at the machine, there's no password: a small root helper
+(`/usr/lib/shadow-niri/artcraft-root`) is allowed to run without one, and it only installs or removes the
+`ai.storyteller.*` Crafting App packages it downloaded and verified itself. Anyone else gets the admin password box.
 They open from 始 START → 芸 ART, each in its own memory-capped scope (NATIVE Wayland or X11 per app).
 
 ```sh
@@ -75,6 +78,29 @@ dragging files from a file manager into them (winit has no file drop on Wayland 
 brings that back for one app. Each app's output goes to `~/.local/state/shadow-niri/artcraft/NAME.log`.
 The full explanation is in [docs/artcraft-quirks.txt](docs/artcraft-quirks.txt); the permanent fix for every
 ArtCraft app, on any Wayland desktop, is in [docs/artcraft-apps.txt](docs/artcraft-apps.txt).
+
+## 認証 施錠 ファイル — password box, lock screen, file manager
+
+- **認証 password box** (`shadow-polkit`): the box that asks for your password when an app needs admin rights
+  (installs, Settings, the fix center, mounting disks). It's drawn like sakura's built-in one, over a dimmed
+  screen, and checks the password through polkit's own helper. Tab picks another admin when there are several,
+  Esc cancels. If it can't start, polkit-gnome takes over so prompts never stop working.
+- **施錠 lock screen** (`shadow-lock`): Mod+Alt+L, Mod+Escape and the idle timer lock with the same screen as
+  sakura's (clock in the shdntw face, faint 桜, prism ticks) on every monitor, using the Wayland session-lock
+  protocol, so nothing shows through if it crashes. The password is checked with PAM (`/etc/pam.d/shadow-lock`).
+  hyprlock stays as the fallback.
+- **ファイル FILES** (`shadow-files`): the default file manager. Grid or list view with thumbnails, drives
+  and phones (mount and eject), trash with restore, bookmarks, copy/cut/paste and drag-and-drop with other apps,
+  rename, properties, "Open with" and "Always open with". **Open in terminal**: the 端 button, Ctrl+T, or
+  right-click (on the background, a file or a folder). It opens the folder in `$TERMINAL`, kitty, foot,
+  alacritty, wezterm, ghostty or konsole. "Show in folder" from Firefox, Discord and downloads opens it too.
+
+```sh
+shadow-files ~/Downloads     # open a folder
+shadow-files --check         # trash / drives / which app opens folders
+shadow-lock --preview        # see the lock screen in a window, without locking
+shadow-polkit --preview      # see the password box
+```
 
 ## 端 Terminal UI — shadow-tui
 
@@ -161,7 +187,7 @@ turns the layer off in a running session. If the layer ever fails, niri keeps ru
 
 | Key | What it does |
 |---|---|
-| **Mod+X** | ⇄ flip the focused window to its other face: Firefox ⇄ w3m, Nautilus ⇄ yazi, Resources ⇄ btop, Amberol ⇄ cmus, Thunderbird ⇄ aerc, VS Code ⇄ nvim, Settings ⇄ shadow-tui. The folder, file or page carries over where it can be read |
+| **Mod+X** | ⇄ flip the focused window to its other face: Firefox ⇄ w3m, ファイル FILES ⇄ yazi, Resources ⇄ btop, Amberol ⇄ cmus, Thunderbird ⇄ aerc, VS Code ⇄ nvim, Settings ⇄ shadow-tui. The folder, file or page carries over where it can be read |
 | **Mod+Alt+X / Mod+Ctrl+X** | flip the whole column / workspace |
 | **Mod+Z** | 箱 put the window on the shelf (cubes at the bottom of the screen) |
 | **Mod+Shift+Z** | bring the newest cube back (or click it; right-click closes it) |
@@ -396,7 +422,9 @@ niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into 
 fonts/      shdntw sakura (TTF, OFL) + build.py that draws it
 bin/        shadow-apps · shadow-settings · shadow-tui · shadow-open · shadow-wallpaper · shadow-idle · shadow-doctor
             shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
-applications/  .desktop entries for 設定 SETTINGS and 始 START
+            shadow-polkit (認証 password box) · shadow-lock (施錠 lock screen) · shadow-files (ファイル FILES)
+applications/  .desktop entries for 設定 SETTINGS, 始 START and ファイル FILES
+system/     /etc/pam.d/shadow-lock · artcraft/ (root helper, polkit action + rule for password-free installs)
 art/        wallpapers/*.svg, login/login.svg (rendered to PNG at install) · make-art.py
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
 docs/       mockups/

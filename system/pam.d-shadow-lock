@@ -1,0 +1,4 @@
+#%PAM-1.0
+# shadow-lock (the shdntw//sakura lock screen on niri) checks your password with this: the console login's rules.
+auth       include      login
+account    include      login

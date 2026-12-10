@@ -164,6 +164,40 @@ def rootrun(argv):
     return subprocess.run(["sudo", *argv]).returncode
 
 
+ROOT_HELPER = "/usr/lib/shadow-niri/artcraft-root"
+
+
+def install_via_helper(keys, apps, only_newer):
+    """The root helper downloads and verifies the packages itself; polkit lets sudo (wheel) users run it
+    without a password (system/artcraft/49-shdntw-artcraft.rules)."""
+    cat = {c[0]: c for c in CRAFT}
+    todo = []
+    for k in keys:
+        have = installed_version(k)
+        if only_newer and have:
+            try:
+                if latest_release(k)[1] == have:
+                    print(f"  · {cat[k][1]} {have} is the newest")
+                    continue
+            except Exception as e:  # noqa: BLE001
+                print(f"  ✗ {cat[k][1]}: {e}", file=sys.stderr)
+                continue
+        todo.append(k)
+    if not todo:
+        return []
+    print("■ installing" + ("" if os.geteuid() == 0 else " (no password for sudo users)"), flush=True)
+    argv = [ROOT_HELPER, "install", *todo]
+    if os.geteuid() != 0:
+        argv = ["pkexec", *argv]
+    if subprocess.run(argv).returncode != 0:
+        sys.exit("the install didn't finish — see above")
+    done = [k for k in todo if installed_version(k)]
+    for k in done:
+        if k != "craft-launcher":
+            add_entry(apps, cat[k][1], binary_of(k), DEFAULT_MEM, False, pkgname(k))
+    return done
+
+
 def install_craft(keys, apps, only_newer=False):
     cat = {c[0]: c for c in CRAFT}
     unknown = [k for k in keys if k not in cat]
@@ -171,6 +205,8 @@ def install_craft(keys, apps, only_newer=False):
         sys.exit("not in the catalog: " + " ".join(unknown) + "  (shadow-artcraft catalog)")
     if not shutil.which("pacman"):
         sys.exit("these are Arch packages; pacman isn't here")
+    if os.access(ROOT_HELPER, os.X_OK) and (os.geteuid() == 0 or shutil.which("pkexec")):
+        return install_via_helper(keys, apps, only_newer)
     pkgs, todo = [], []
     for k in keys:
         try:

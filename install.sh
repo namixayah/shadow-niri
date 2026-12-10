@@ -62,6 +62,8 @@ PKGS=(
   power-profiles-daemon brightnessctl bluez bluez-utils
   # helpers the Shadow tools use
   pacman-contrib jq librsvg git pciutils
+  # ファイル FILES: trash, drives, phones and network shares (gvfs), mounting without root (udisks2)
+  gvfs udisks2
   # fonts: mono + Japanese labels, plus Latin + emoji so Discord / Firefox never show boxes
   ttf-jetbrains-mono ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
 )
@@ -84,7 +86,18 @@ system_part() {
   echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
   # on PATH for everything niri spawns, unlike ~/.local/bin
-  for t in "$HERE"/bin/*; do $SUDO ln -sfn "$t" "/usr/local/bin/$(basename "$t")"; done
+  for t in "$HERE"/bin/*; do
+    [[ -f $t && $t != *.py ]] || continue        # shadow_authui.py etc. are libraries, not commands
+    $SUDO ln -sfn "$t" "/usr/local/bin/$(basename "$t")"
+  done
+
+  # 施錠 the lock screen's password rules, and passwordless ArtCraft installs for sudo (wheel) users: only the
+  # root helper that installs the Craft apps' own checksum-verified packages (system/artcraft/)
+  echo "■ lock screen (PAM) · ArtCraft installs without a password for sudo users"
+  $SUDO install -Dm644 "$HERE/system/pam.d-shadow-lock" /etc/pam.d/shadow-lock
+  $SUDO install -Dm755 -o root -g root "$HERE/system/artcraft/artcraft-root" /usr/lib/shadow-niri/artcraft-root
+  $SUDO install -Dm644 "$HERE/system/artcraft/org.shdntw.sakura.artcraft.policy" /usr/share/polkit-1/actions/org.shdntw.sakura.artcraft.policy
+  $SUDO install -Dm644 "$HERE/system/artcraft/49-shdntw-artcraft.rules" /etc/polkit-1/rules.d/49-shdntw-artcraft.rules
 
   # the shdntw//sakura display face (Latin + Japanese) for everyone, the login and boot renders too
   echo "■ font: shdntw sakura → /usr/local/share/fonts"
@@ -154,6 +167,18 @@ user_part() {
   for d in "$HERE"/applications/*.desktop; do
     link "applications/$(basename "$d")" "$HOME/.local/share/applications/$(basename "$d")"
   done
+
+  echo "■ ファイル FILES → default file manager (folders, \"show in folder\" from browsers, Discord, downloads)"
+  # D-Bus starts shadow-files when an app asks org.freedesktop.FileManager1 to show a file
+  mkdir -p "$HOME/.local/share/dbus-1/services"
+  cat > "$HOME/.local/share/dbus-1/services/org.freedesktop.FileManager1.service" <<EOF
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+Exec=$HERE/bin/shadow-files --gapplication-service
+EOF
+  update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
+  xdg-mime default org.shdntw.sakura.Files.desktop inode/directory application/x-gnome-saved-search 2>/dev/null \
+    || echo "  ▲ couldn't set the default file manager (xdg-utils missing?) — 修理 FIX CENTER → Folders"
 
   # anything the desktop needs and the system part didn't get (or --user alone): install it now
   "$HERE/bin/shadow-need" --core </dev/null || echo "  ▲ some packages are still missing — shadow-need --core"

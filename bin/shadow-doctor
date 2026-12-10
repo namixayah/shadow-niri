@@ -149,11 +149,19 @@ if [[ -n ${NIRI_SOCKET:-} ]]; then
     pgrep -u "$UID" -f "shadow-hybrid daemon" >/dev/null && ok "hybrid session, layer running" || bad "hybrid session but the layer isn't running (start: shadow-hybrid daemon &)"
   else note "plain niri session — log in to shdntw//sakura hybrid for the 端窓 layer"; fi
   pgrep -u "$UID" -x swaync >/dev/null && ok "notifications: swaync running" || { bad "no notification daemon"; FIXES+=("niri msg action spawn -- swaync"); }
-  if [[ -x /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 ]]; then
-    pgrep -u "$UID" -f polkit-gnome-authentication-agent-1 >/dev/null && ok "password prompts: polkit agent running" \
-      || { bad "no polkit agent — password prompts fail"; FIXES+=("niri msg action spawn -- /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"); }
-  fi
+  if pgrep -u "$UID" -f "shadow-polkit" >/dev/null; then ok "password prompts: 認証 shadow-polkit running"
+  elif pgrep -u "$UID" -f polkit-gnome-authentication-agent-1 >/dev/null; then note "password prompts: polkit-gnome (shadow-polkit fell back — see its output in the journal)"
+  else bad "no polkit agent — password prompts fail"; FIXES+=("niri msg action spawn -- shadow-polkit"); fi
+  if /usr/bin/python3 -c "import gi; gi.require_version('Gtk4SessionLock','1.0'); from gi.repository import Gtk4SessionLock" 2>/dev/null; then
+    ok "lock screen: 施錠 shadow-lock (session lock)"
+  else note "lock screen: hyprlock (gtk4-layer-shell has no session lock here — update it for shadow-lock)"; fi
 fi
+fm=$(xdg-mime query default inode/directory 2>/dev/null)
+if [[ $fm == org.shdntw.sakura.Files.desktop ]]; then ok "folders open in ファイル FILES"
+else bad "folders open in ${fm:-nothing} instead of ファイル FILES"
+     FIXES+=("xdg-mime default org.shdntw.sakura.Files.desktop inode/directory"); fi
+[[ -f $HOME/.local/share/dbus-1/services/org.freedesktop.FileManager1.service ]] \
+  || note "\"show in folder\" from other apps isn't routed to ファイル FILES yet — run ./install.sh --user"
 
 # ------------------------------------------------------------------ 5. live test: start each app for a moment
 if (( LIVE )) && [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then
