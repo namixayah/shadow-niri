@@ -213,7 +213,9 @@ def valid_mem(m):
 # drag-and-drop on Wayland. Under niri that is xwayland-satellite: blurry on scaled screens, wrong cursor size,
 # odd focus and clipboard. NATIVE mode tells them to stay on Wayland; VectorCraft still moves to XWayland on its
 # own when a pen tablet is plugged in, since a pen only reaches it there.
-CRAFT_WAYLAND_ENV = {"CRAFT_WAYLAND": "1", "WORDCRAFT_WAYLAND": "1"}
+# Each app's own switch, read from its source (docs/artcraft-apps.txt has the whole table).
+CRAFT_WAYLAND_ENV = {"CRAFT_WAYLAND": "1", "WORDCRAFT_WAYLAND": "1", "LIGHTCRAFT_WAYLAND": "1",
+                     "DESIGNCRAFT_WAYLAND": "1", "SOUNDCRAFT_WAYLAND": "1", "DECKCRAFT_WAYLAND": "1"}
 LOGDIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri", "artcraft")
 
 
@@ -223,11 +225,15 @@ def launch_env(x11):
     env.setdefault("RUST_BACKTRACE", "1")             # a crash leaves its backtrace in the app's log
     if not x11:
         env.update(CRAFT_WAYLAND_ENV)
+    # ArtCraft Studio is a Tauri (WebKitGTK) app: on NVIDIA its DMA-BUF renderer gives a blank or flickering window
+    if os.path.isdir("/sys/module/nvidia"):
+        env.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
     if x11:
         # X11 mode: the app talks to niri's xwayland-satellite only (DISPLAY), never to Wayland directly
         env.pop("WAYLAND_DISPLAY", None)
-        env.pop("CRAFT_WAYLAND", None)
-        env["WORDCRAFT_WAYLAND"] = "0"
+        for k in CRAFT_WAYLAND_ENV:                   # any value of the *_WAYLAND switches means Wayland
+            env.pop(k, None)
+        env.update(WORDCRAFT_WAYLAND="0", SOUNDCRAFT_WAYLAND="0", CADCRAFT_X11="1")
         env.update(GDK_BACKEND="x11", QT_QPA_PLATFORM="xcb", SDL_VIDEODRIVER="x11",
                    ELECTRON_OZONE_PLATFORM_HINT="x11", MOZ_ENABLE_WAYLAND="0")
         env.setdefault("DISPLAY", ":0")

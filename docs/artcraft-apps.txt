@@ -1,0 +1,246 @@
+ArtCraft apps on Linux Wayland desktops: permanent fixes, app by app
+====================================================================
+
+Covers every app on getartcraft.com/apps (the 17 Crafting Apps), the ArtCraft Launcher and ArtCraft
+Studio, plus community builds. Each entry comes from that app's own source code
+(github.com/storytold/<app>), read on 2026-12-10. Apps change quickly, so a newer release may
+behave differently. The fixes work on niri, sakura, Hyprland, Sway and any other Wayland
+compositor.
+
+On shdntw//sakura all of this is already set up by ./install.sh (or 修理 FIX CENTER → FIX on the
+ArtCraft entry). The rest of this document is for other desktops, and for understanding why.
+
+docs/artcraft-quirks.txt explains how the problems were found.
+
+
+THE PROBLEM IN ONE PARAGRAPH
+----------------------------
+The Craft apps are Rust programs. Their windows come from the winit library, which can't receive
+files dragged in from a file manager on Wayland. So that drag-and-drop works, several apps open
+their window through XWayland (the X11 compatibility layer) whenever an X server is available, that
+is whenever DISPLAY is set. On niri, Hyprland and Sway, X11 windows are blurry on fractionally
+scaled screens, get the wrong cursor size, and have odd focus, clipboard and pop-up placement.
+Each app has its own switch to stay on native Wayland. Setting those switches for your whole login
+session is the permanent fix.
+
+
+THE PERMANENT FIX (all apps at once)
+------------------------------------
+Pick ONE of these, depending on your desktop, then log out and back in.
+
+A) Any desktop that uses systemd (works everywhere, also for apps started by the Launcher)
+   Create ~/.config/environment.d/90-craft-wayland.conf containing:
+
+       CRAFT_WAYLAND=1
+       WORDCRAFT_WAYLAND=1
+       LIGHTCRAFT_WAYLAND=1
+       DESIGNCRAFT_WAYLAND=1
+       SOUNDCRAFT_WAYLAND=1
+       DECKCRAFT_WAYLAND=1
+
+B) niri: in ~/.config/niri/config.kdl, inside the environment { } block:
+
+       CRAFT_WAYLAND "1"
+       WORDCRAFT_WAYLAND "1"
+       LIGHTCRAFT_WAYLAND "1"
+       DESIGNCRAFT_WAYLAND "1"
+       SOUNDCRAFT_WAYLAND "1"
+       DECKCRAFT_WAYLAND "1"
+
+   (shdntw//sakura does this for you, and also passes them to systemd and D-Bus.)
+
+C) Hyprland: in ~/.config/hypr/hyprland.conf:
+
+       env = CRAFT_WAYLAND,1
+       env = WORDCRAFT_WAYLAND,1
+       env = LIGHTCRAFT_WAYLAND,1
+       env = DESIGNCRAFT_WAYLAND,1
+       env = SOUNDCRAFT_WAYLAND,1
+       env = DECKCRAFT_WAYLAND,1
+
+D) Sway: export the six variables in the shell profile that starts Sway (~/.profile or
+   ~/.bash_profile), e.g.  export CRAFT_WAYLAND=1  and so on.
+
+Check it worked, from a terminal inside the session:
+       env | grep _WAYLAND
+The Craft apps you open from then on use native Wayland. Close and reopen any that were already
+running.
+
+What you give up: dragging files from a file manager into those six apps. Open files with the
+app's own File › Open instead. To keep drag-and-drop for one app, leave its variable out (or on
+shdntw//sakura: shadow-artcraft set NAME mode x11).
+
+Don't set the pen apps' switches (VECTORCRAFT_NATIVE_WAYLAND, FIGCRAFT_NATIVE_WAYLAND,
+TEXTURECRAFT_NATIVE_WAYLAND) unless you have to: those apps already use Wayland, and only go to
+XWayland when a pen tablet is plugged in, because pen pressure only works there.
+
+
+APP BY APP
+----------
+"Default" is what the app does on a Wayland desktop when DISPLAY is also set (niri, Hyprland,
+Sway with XWayland running).
+
+ 1. PhotoCraft (image editor)
+    Default:  native Wayland. XWayland only if you choose it.
+    Setting:  Preferences › Performance › Linux display server (Auto / X11). Leave it on Auto.
+    Fix:      none needed.
+
+ 2. VectorCraft (vector illustration)
+    Default:  native Wayland, except XWayland when a pen tablet is plugged in.
+    Setting:  Preferences › Performance › Linux Display Server.
+    Switch:   VECTORCRAFT_NATIVE_WAYLAND=1 keeps Wayland even with a pen (the pen then won't work).
+    Fix:      none needed. Set the switch only if you never use a pen but have one plugged in.
+
+ 3. FilmCraft (video editor)
+    Default:  XWayland.
+    Switch:   CRAFT_WAYLAND=1 (any value) keeps Wayland.
+    Fix:      set CRAFT_WAYLAND=1.
+
+ 4. LightCraft (photo library & raw developer)
+    Default:  XWayland.
+    Switch:   LIGHTCRAFT_WAYLAND (any value) keeps Wayland.
+    Fix:      set LIGHTCRAFT_WAYLAND=1.
+
+ 5. PdfCraft (PDF workbench)
+    Default:  native Wayland.
+    Fix:      none needed.
+
+ 6. EffectCraft (motion graphics & VFX)
+    Default:  native Wayland. It shows a notice that file drops don't work there.
+    Fix:      none needed.
+
+ 7. AniCraft (2D vector animation)
+    Default:  native Wayland.
+    Fix:      none needed.
+
+ 8. DesignCraft (page layout & publishing)
+    Default:  XWayland.
+    Switch:   DESIGNCRAFT_WAYLAND (any value) keeps Wayland.
+    Fix:      set DESIGNCRAFT_WAYLAND=1.
+
+ 9. FigCraft (interface design & prototyping)
+    Default:  native Wayland, except XWayland when a pen tablet is plugged in.
+    Switch:   FIGCRAFT_NATIVE_WAYLAND=1 keeps Wayland with a pen (the pen then has no pressure).
+    Fix:      none needed.
+
+10. TextureCraft (3D texture painting)
+    Default:  native Wayland, except XWayland when a pen tablet is plugged in.
+    Switch:   TEXTURECRAFT_NATIVE_WAYLAND=1 keeps Wayland with a pen.
+    Fix:      none needed.
+
+11. MaterialCraft (procedural materials)
+    Default:  native Wayland.
+    Fix:      none needed.
+
+12. SoundCraft (digital audio workstation)
+    Default:  XWayland.
+    Switch:   SOUNDCRAFT_WAYLAND=1 (or on / true / yes) keeps Wayland; 0 forces XWayland.
+    Fix:      set SOUNDCRAFT_WAYLAND=1.
+
+13. WordCraft (word processing)
+    Default:  XWayland (its setting "Automatic" means X11 whenever DISPLAY is set).
+    Setting:  File › Options › Advanced › Linux display server.
+    Switch:   WORDCRAFT_WAYLAND=1 keeps Wayland; 0, false, no or off forces XWayland. The variable
+              wins over the in-app setting.
+    Extra:    WORDCRAFT_FILE_DIALOG=builtin uses WordCraft's own file chooser if the system one
+              never opens.
+    Fix:      set WORDCRAFT_WAYLAND=1.
+
+14. DeckCraft (presentations)
+    Default:  XWayland (when the X server named by DISPLAY is actually running).
+    Switch:   DECKCRAFT_WAYLAND (any value) keeps Wayland.
+    Fix:      set DECKCRAFT_WAYLAND=1.
+
+15. CADCraft (CAD & drafting)
+    Default:  native Wayland.
+    Switch:   CADCRAFT_X11=1 forces XWayland, as a fallback if Wayland misbehaves.
+    Fix:      none needed.
+
+16. GridCraft (spreadsheets)
+    Default:  native Wayland.
+    Fix:      none needed.
+
+17. Craft Anything (study how software works, then build your own)
+    Default:  native Wayland.
+    Fix:      none needed.
+
+18. ArtCraft Launcher (installs and updates the apps)
+    Default:  native Wayland, with its own retry if the Wayland window fails to open.
+    Fix:      none needed for its window. The apps it starts inherit your session's variables, so
+              the permanent fix above covers them; a variable typed in one terminal does not.
+    AppImages: when it can't install a distro package, it installs AppImages, which need FUSE 2.
+              On Arch: sudo pacman -S fuse2  (Debian/Ubuntu: libfuse2, Fedora: fuse-libs).
+
+19. ArtCraft Studio (AI image & video studio)
+    Different from the others: a Tauri app, so its window is a WebKitGTK web view, not winit.
+    Default:  native Wayland through GTK.
+    Known issue: a blank, white or flickering window on NVIDIA.
+    Fix (NVIDIA only): WEBKIT_DISABLE_DMABUF_RENDERER=1 (shadow-artcraft sets it on NVIDIA).
+
+Summary: six apps need a variable (FilmCraft, LightCraft, DesignCraft, SoundCraft, WordCraft,
+DeckCraft). Three move to XWayland only for a pen (VectorCraft, FigCraft, TextureCraft). The other
+ten work on Wayland out of the box.
+
+
+OTHER PROBLEMS THAT LOOK LIKE "QUIRKS"
+--------------------------------------
+File › Open / Save never opens
+  On Wayland the apps ask the desktop portal for a file chooser (xdg-desktop-portal). niri and
+  Hyprland need a backend that provides one:
+      sudo pacman -S xdg-desktop-portal-gtk xdg-desktop-portal-gnome
+  and, if Nautilus isn't installed, ~/.config/xdg-desktop-portal/niri-portals.conf (or
+  hyprland-portals.conf) with:
+      [preferred]
+      default=gnome;gtk;
+      org.freedesktop.impl.portal.FileChooser=gtk;
+  WordCraft only: WORDCRAFT_FILE_DIALOG=builtin avoids the portal altogether.
+
+App crashes or freezes at a random moment after start (launchers and scripts)
+  A Rust app crashes if whatever started it gave it an output pipe that is then closed ("failed
+  printing to stderr"). Start the apps with output going to a file or the journal, never to a pipe
+  nobody reads. In your own scripts:
+      wordcraft >>~/.local/state/wordcraft.log 2>&1 &
+  shadow-artcraft writes each app's output to ~/.local/state/shadow-niri/artcraft/NAME.log.
+
+Black window, crash at start, or "no suitable adapter" (graphics)
+  The apps draw with wgpu (Vulkan or OpenGL). They already retry with a low-power and then a
+  software adapter after a graphics crash. If that still fails:
+      sudo pacman -S vulkan-icd-loader  plus your driver's Vulkan package:
+          vulkan-radeon (AMD), vulkan-intel (Intel), nvidia-utils (NVIDIA)
+  As a last resort, force OpenGL for one start:  WGPU_BACKEND=gl wordcraft
+
+App disappears while working on a big file (shdntw//sakura)
+  shadow-artcraft gives each app a memory cap (8G by default). Raise it:
+      shadow-artcraft set NAME mem 12G
+
+Two entries for the same app in the app menu
+  The Launcher writes its own ~/.local/share/applications/ai.storyteller.<app>.desktop for
+  AppImages, which hides the distro package's entry of the same name. Install each app one way
+  only (package or Launcher). shdntw//sakura's drawer shows one tile either way.
+
+
+COMMUNITY BUILDS AND FORKS
+--------------------------
+getartcraft.com has no catalogue of community apps; its "Community" link is the ArtCraft Discord.
+Community builds are forks or self-built copies of the apps above, and they keep the same code, so
+they read the same variables as the app they come from. The permanent fix covers them too.
+
+For a fork that renamed itself, or another app built on the same Craft libraries:
+  1. Check whether it uses the shared AppSpec code. If so, CRAFT_WAYLAND=1 keeps it on Wayland.
+  2. Otherwise look in its main.rs for with_x11() and the variable next to it (usually
+     <NAME>_WAYLAND or <NAME>_NATIVE_WAYLAND), and add that variable as above.
+  3. A Tauri-based app (like ArtCraft Studio) follows GTK: WEBKIT_DISABLE_DMABUF_RENDERER=1 on
+     NVIDIA.
+  4. To see what an app chose, start it from a terminal: most log "opening the window through
+     XWayland" or similar. xlsclients (package xorg-xlsclients) also lists every X11 window that
+     is open; a Craft app in that list is running through XWayland.
+
+
+SOURCES
+-------
+Each app's apps/<app>/src/main.rs in github.com/storytold/<app>, plus:
+  craft-libs crates/host/src/target.rs (CRAFT_WAYLAND) and crates/ui-shell/src/shell/app.rs
+  designcraft crates/ui-egui/src/windowing.rs · soundcraft apps/soundcraft/src/env.rs
+  deckcraft apps/deckcraft/src/display.rs · vectorcraft, figcraft, texturecraft xwayland(_pen).rs
+  photocraft crates/engine-core/src/prefs.rs · artcraft crates/desktop/artcraft (Tauri)
+Not tested with the real apps: their releases couldn't be downloaded where this was written.

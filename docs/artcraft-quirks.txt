@@ -61,7 +61,10 @@ How it happened
   - pop-ups and menus placed oddly
 
 Fix
-  The session now sets CRAFT_WAYLAND=1 and WORDCRAFT_WAYLAND=1:
+  The session now sets CRAFT_WAYLAND=1 and each app's own switch: WORDCRAFT_WAYLAND, LIGHTCRAFT_WAYLAND,
+  DESIGNCRAFT_WAYLAND, SOUNDCRAFT_WAYLAND and DECKCRAFT_WAYLAND (=1). LightCraft, DesignCraft,
+  SoundCraft and DeckCraft also default to XWayland, each with its own variable; docs/artcraft-apps.txt
+  lists every app. The variables are set:
   - in the niri config's environment block, which sakura also reads
   - imported into systemd and D-Bus at login, so apps started by the ArtCraft Launcher, the app
     drawer or D-Bus get it too
@@ -73,7 +76,8 @@ Fix
   The cost: you can't drag files from a file manager into those apps (open them with the app's
   own file dialog instead). To get drag-and-drop back for one app:
       shadow-artcraft set WordCraft mode x11
-  X11 mode sets WORDCRAFT_WAYLAND=0, removes CRAFT_WAYLAND and hides Wayland from that app.
+  X11 mode removes the *_WAYLAND switches (WORDCRAFT_WAYLAND and SOUNDCRAFT_WAYLAND become 0,
+  CADCRAFT_X11=1) and hides Wayland from that app.
   The session setting overrides WordCraft's own display-server option, so use mode x11 rather
   than the in-app setting. VectorCraft still moves to X11 by itself when a pen is plugged in.
 
@@ -111,7 +115,7 @@ Where to look when something still goes wrong
 ---------------------------------------------
   ~/.local/state/shadow-niri/artcraft/NAME.log   the app's own output and crash backtrace
   shadow-fix list | grep -i craft                 the two ArtCraft checks
-  systemctl --user show-environment | grep CRAFT  CRAFT_WAYLAND / WORDCRAFT_WAYLAND in the session
+  systemctl --user show-environment | grep CRAFT  the *_WAYLAND switches in the session
   shadow-artcraft list                            each app's mode (NATIVE / X11) and memory cap
 
   An app killed by its memory cap (8G by default) also simply disappears. Raise the cap with:

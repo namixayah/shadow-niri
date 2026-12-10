@@ -68,12 +68,13 @@ shadow-artcraft update                          # newer releases of what you hav
 shadow-artcraft set PhotoCraft mem 12G          # memory cap · set NAME mode x11
 ```
 
-On niri and sakura the Craft apps stay on native Wayland (`CRAFT_WAYLAND=1`, `WORDCRAFT_WAYLAND=1` in the
-session), also when the ArtCraft Launcher starts them: left alone, WordCraft and FilmCraft open through
+On niri and sakura the Craft apps stay on native Wayland (`CRAFT_WAYLAND=1` and the apps' own `*_WAYLAND`
+switches in the session), also when the ArtCraft Launcher starts them: left alone, six of them (WordCraft, FilmCraft…) open through
 XWayland whenever it's there, which is blurry on scaled screens with an odd cursor and focus. The cost is
 dragging files from a file manager into them (winit has no file drop on Wayland yet); `set NAME mode x11`
 brings that back for one app. Each app's output goes to `~/.local/state/shadow-niri/artcraft/NAME.log`.
-The full explanation is in [docs/artcraft-quirks.txt](docs/artcraft-quirks.txt).
+The full explanation is in [docs/artcraft-quirks.txt](docs/artcraft-quirks.txt); the permanent fix for every
+ArtCraft app, on any Wayland desktop, is in [docs/artcraft-apps.txt](docs/artcraft-apps.txt).
 
 ## 端 Terminal UI — shadow-tui
 
