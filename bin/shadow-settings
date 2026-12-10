@@ -586,6 +586,9 @@ window.shadow, window.shadow.background { background: #141414; color: #ECECE8; }
 .dim { color: #8E8E8A; font-size: 11px; }
 .ok { color: @accent; } .warn { color: #FFB31A; } .bad { color: #FF2E88; }
 .mono-big { font-size: 13px; color: #ECECE8; }
+.primary-tag { background: @accent; color: #141414; font-weight: bold; font-size: 10px; padding: 1px 7px;
+               margin-left: 10px; border-radius: 0; }
+.primary-card { border-left: 3px solid @accent; }
 button { background: transparent; background-image: none; border: 1px solid #3D3D3D; border-radius: 0;
          color: #ECECE8; padding: 6px 12px; box-shadow: none; text-shadow: none; min-height: 0; }
 button:hover { border-color: #ECECE8; background: alpha(#ECECE8, 0.06); }
@@ -1200,7 +1203,9 @@ class Settings(Gtk.ApplicationWindow):
             for name in self.s["outputs"]:
                 self.disp_box.append(self.output_card(name, {}))
             return
-        for name, o in sorted(outs.items()):
+        # the primary screen first, then the rest by name
+        prim = lambda n: 0 if self.s["outputs"].get(n, {}).get("primary") else 1
+        for name, o in sorted(outs.items(), key=lambda kv: (prim(kv[0]), kv[0])):
             self.disp_box.append(self.output_card(name, o))
 
     def output_card(self, name, o):
@@ -1233,7 +1238,10 @@ class Settings(Gtk.ApplicationWindow):
             m = o["modes"][o["current_mode"]]
             cur = f"  ·  now {m['width']}×{m['height']} @ {m['refresh_rate'] / 1000:.2f} Hz"
         vrr_ok = o.get("vrr_supported", False)
-        rows = [label(f"{name}", "mono-big"), label(desc + cur, "dim"),
+        title = hbox(label(f"{name}", "mono-big"))
+        if saved.get("primary"):
+            title.append(label("★ PRIMARY", "primary-tag"))
+        rows = [title, label(desc + cur, "dim"),
                 setrow("MODE", dropdown(modes, cur_mode, lambda v: set_("mode", v))),
                 setrow("SCALE", spin(scale, 0.5, 4.0, 0.25, lambda v: set_("scale", round(v, 2)), digits=2),
                        "1.0 · 1.25 · 1.5 · 2.0 for HiDPI"),
@@ -1245,6 +1253,8 @@ class Settings(Gtk.ApplicationWindow):
         rows.append(setrow("FORGET", button("RESET", lambda: self.reset_output(name)), "drop the overrides for this output"))
         c = card(*rows)
         c.set_margin_top(10)
+        if saved.get("primary"):
+            c.add_css_class("primary-card")
         return c
 
     def set_primary(self, name, on):
@@ -1259,6 +1269,8 @@ class Settings(Gtk.ApplicationWindow):
         self.save(niri=True)
         if on:   # niri reads focus-at-startup only at start: go there now as well
             bg(lambda: sh(["niri", "msg", "action", "focus-monitor", name]), lambda *_: None)
+        self.notify(f"★ {name} is the primary screen" if on else f"■ {name} is no longer primary")
+        # redraw the cards from the screen list: the tag moves, the other switches turn off
         bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
 
     def reset_output(self, name):
