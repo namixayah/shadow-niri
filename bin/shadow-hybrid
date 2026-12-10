@@ -7,6 +7,7 @@ apps side by side, one window with two faces, a cube shelf, and a whole-screen T
   shadow-hybrid restore [ID]                   bring a cube back, newest first        (Mod+Shift+Z)
   shadow-hybrid shelf [--toggle]               the cube shelf (started by the daemon) (Mod+Alt+Z hides it)
   shadow-hybrid palette                        open anything, in either face          (Mod+P)
+  shadow-hybrid below [--cancel]               the next window opens below this one   (Mod+B)
   shadow-hybrid mode [gui|hybrid|tui|cycle]    print or set the mode                  (Mod+Ctrl+T cycles)
   shadow-hybrid status [--waybar]              mode + cubes (the bar's 端/窓 button)
   shadow-hybrid textbar                        the text bar of TUI mode (runs in a kitty panel)
@@ -691,6 +692,79 @@ def cmd_flip(args):
         done = sum(1 for x in same if flip_one(x, faces, quiet=True))
         return notify("⇄ FLIPPED", f"{done} of {len(same)} windows")
     flip_one(w, faces)
+
+
+# ---------------------------------------------------------------- ▤ below: stack the next window under this one
+BELOW_PID = os.path.join(SDIR, "below.pid")
+
+
+def col_of(w):
+    return ((w.get("layout") or {}).get("pos_in_scrolling_layout") or [None])[0]
+
+
+def cmd_below(args):
+    """Mod+B: the next window that opens goes into this window's column, under it (niri and sakura open a
+    new window as a column to the right; this moves it in). Mod+B again before that cancels."""
+    try:
+        with open(BELOW_PID) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, signal.SIGTERM)
+        os.unlink(BELOW_PID)
+        return notify("▤ CANCELLED", "the next window opens as its own column again")
+    except (OSError, ValueError):
+        pass
+    if "--cancel" in args:
+        return
+    try:
+        w = focused_window()
+    except NiriError as e:
+        return notify("▤ BELOW", str(e))
+    if not w or w.get("is_floating") or col_of(w) is None:
+        return notify("▤ BELOW", "focus a tiled window first: the next one opens under it")
+    before = {x["id"] for x in windows()}
+    notify("▤ NEXT WINDOW OPENS BELOW", f"{w.get('app_id') or 'this window'} · Mod+B again cancels")
+    if os.fork():                       # the key returns at once; a child waits for the window
+        return
+    os.setsid()
+    os.makedirs(SDIR, mode=0o700, exist_ok=True)
+    with open(BELOW_PID, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        end = time.time() + 60
+        new = None
+        while time.time() < end and not new:
+            time.sleep(0.15)
+            try:
+                new = next((x for x in windows() if x["id"] not in before and not x.get("is_floating")
+                            and x.get("workspace_id") == w.get("workspace_id") and not never(x)), None)
+            except NiriError:
+                pass
+        if not new:
+            notify("▤ BELOW", "no new window within a minute — cancelled")
+            return
+        time.sleep(0.2)                 # let it settle into its column
+        target = next((x for x in windows() if x["id"] == w["id"]), None)
+        new = next((x for x in windows() if x["id"] == new["id"]), None)
+        if not target or not new:
+            return
+        act("focus-window", "--id", str(new["id"]))
+        # it must be the column right after the target's (it is, unless focus moved meanwhile)
+        tc, nc = col_of(target), col_of(new)
+        if None not in (tc, nc):
+            # right of it: step left until it's next to it; left of it: step right past it
+            moves = nc - tc - 1 if nc > tc else tc - nc
+            for _ in range(max(0, moves)):
+                act("move-column-left" if nc > tc else "move-column-right")
+        act("consume-or-expel-window-left")
+        log("below:", new.get("app_id"), "under", target.get("app_id"))
+    except NiriError as e:
+        log("below:", e)
+        notify("▤ BELOW", f"couldn't stack it: {e}")
+    finally:
+        try:
+            os.unlink(BELOW_PID)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------- modes
@@ -1429,7 +1503,7 @@ def main():
         print(__doc__.strip())
         return 0
     cmds = {"flip": cmd_flip, "cube": cmd_cube, "restore": cmd_restore, "shelf": cmd_shelf,
-            "palette": cmd_palette, "mode": cmd_mode, "status": cmd_status, "textbar": cmd_textbar,
+            "palette": cmd_palette, "below": cmd_below, "mode": cmd_mode, "status": cmd_status, "textbar": cmd_textbar,
             "daemon": cmd_daemon, "stop": cmd_stop, "check": cmd_check}
     if a[0] not in cmds:
         sys.exit(f"shadow-hybrid: unknown command {a[0]} (see --help)")

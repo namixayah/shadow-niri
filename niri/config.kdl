@@ -319,9 +319,11 @@ binds {
     Mod+Tab  { focus-window-down-or-column-right; }
     Mod+Shift+Tab { focus-window-up-or-column-left; }
 
-    Mod+BracketLeft  { consume-or-expel-window-left; }
-    Mod+BracketRight { consume-or-expel-window-right; }
-    Mod+Period { expel-window-from-column; }
+    // ▤ stacking: windows share a column, one under the other
+    Mod+B hotkey-overlay-title="▤ NEXT WINDOW OPENS BELOW THIS ONE" { spawn "shadow-hybrid" "below"; }
+    Mod+BracketLeft  hotkey-overlay-title="▤ TILE UNDER THE WINDOW ON THE LEFT (or out of the column)"  { consume-or-expel-window-left; }
+    Mod+BracketRight hotkey-overlay-title="▤ TILE UNDER THE WINDOW ON THE RIGHT (or out of the column)" { consume-or-expel-window-right; }
+    Mod+Period hotkey-overlay-title="▤ TAKE THE WINDOW OUT OF THE COLUMN" { expel-window-from-column; }
     Mod+T      { toggle-column-tabbed-display; }
 
     Mod+O repeat=false { toggle-overview; }

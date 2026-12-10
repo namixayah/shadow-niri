@@ -415,6 +415,8 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+O` | overview |
 | `Mod+T` | tabbed column |
 | `Mod+R` / `Mod+F` | cycle width / maximize column |
+| `Mod+B` | ▤ the next window opens **below** this one, in its column (`Mod+B` again cancels) |
+| `Mod+[` · `Mod+]` · `Mod+.` | ▤ tile this window under the one on the left · on the right · take it out of the column |
 | `Mod+1-9` · `Mod+Ctrl+←/→` | workspace 壱–玖 · previous / next |
 | `Mod+Shift+B` | hide / show the bars |
 | `Mod+Alt+L` | 施錠 lock |
