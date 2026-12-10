@@ -88,6 +88,14 @@ impl Agent {
     }
 }
 
+/// `$XDG_RUNTIME_DIR/shdntw-polkit`: which agent serves this session ("sakura PID" / "shadow-polkit PID"), so
+/// the session checks (shadow-hybrid, shadow-doctor, the fix center) don't start a second one.
+pub fn mark(who: &str) {
+    if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
+        let _ = std::fs::write(format!("{d}/shdntw-polkit"), format!("{who}\n"));
+    }
+}
+
 /// Registers the agent for this session. Runs on its own thread for the life of the session.
 pub fn start(tx: Sender<Msg>) {
     std::thread::spawn(move || {
@@ -103,13 +111,12 @@ pub fn start(tx: Sender<Msg>) {
                 return;
             }
         };
-        let mut subject: HashMap<&str, Value> = HashMap::new();
-        let kind = match std::env::var("XDG_SESSION_ID") {
-            Ok(sid) if !sid.is_empty() => {
-                subject.insert("session-id", Value::from(sid));
-                "unix-session"
-            }
-            _ => {
+        let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
+        let register = |kind: &str| -> Result<(), String> {
+            let mut subject: HashMap<&str, Value> = HashMap::new();
+            if kind == "unix-session" {
+                subject.insert("session-id", Value::from(std::env::var("XDG_SESSION_ID").unwrap_or_default()));
+            } else {
                 let pid = std::process::id();
                 let start = std::fs::read_to_string(format!("/proc/{pid}/stat"))
                     .ok()
@@ -117,21 +124,55 @@ pub fn start(tx: Sender<Msg>) {
                     .unwrap_or(0);
                 subject.insert("pid", Value::from(pid));
                 subject.insert("start-time", Value::from(start));
-                "unix-process"
             }
+            conn.call_method(
+                Some("org.freedesktop.PolicyKit1"),
+                "/org/freedesktop/PolicyKit1/Authority",
+                Some("org.freedesktop.PolicyKit1.Authority"),
+                "RegisterAuthenticationAgent",
+                &((kind, subject), locale.as_str(), path),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         };
-        let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
-        let r = conn.call_method(
-            Some("org.freedesktop.PolicyKit1"),
-            "/org/freedesktop/PolicyKit1/Authority",
-            Some("org.freedesktop.PolicyKit1.Authority"),
-            "RegisterAuthenticationAgent",
-            &((kind, subject), locale, path),
-        );
-        match r {
-            Ok(_) => tracing::info!("polkit agent registered ({kind})"),
-            Err(e) => {
-                tracing::warn!("polkit agent: register failed: {e}");
+        // the login session first; polkit refuses it when the session id is stale or this process sits outside
+        // the session (a systemd user service), and then the process itself works (polkit maps it to the
+        // user's display session)
+        let mut kinds = vec![];
+        if std::env::var("XDG_SESSION_ID").map(|v| !v.is_empty()).unwrap_or(false) {
+            kinds.push("unix-session");
+        }
+        kinds.push("unix-process");
+        let mut last = String::new();
+        let mut ok = None;
+        'outer: for round in 0..2 {
+            for kind in &kinds {
+                match register(kind) {
+                    Ok(()) => {
+                        ok = Some(*kind);
+                        break 'outer;
+                    }
+                    Err(e) => last = e,
+                }
+            }
+            // a stray GNOME agent (started by an older reload or by hand) holds the session: ours replaces it
+            if round == 0 && last.to_lowercase().contains("already") {
+                let uid = unsafe { libc::getuid() }.to_string();
+                let _ = std::process::Command::new("pkill")
+                    .args(["-u", &uid, "-f", "polkit-gnome-authentication-agent-1|shadow-polkit"])
+                    .status();
+                std::thread::sleep(std::time::Duration::from_millis(700));
+            } else {
+                break;
+            }
+        }
+        match ok {
+            Some(kind) => {
+                tracing::info!("polkit agent registered ({kind})");
+                mark(&format!("sakura {}", std::process::id()));
+            }
+            None => {
+                tracing::warn!("polkit agent: register failed: {last}");
                 let _ = tx.send(Msg::Failed);
                 return;
             }
@@ -254,13 +295,14 @@ pub fn handle(state: &mut State, msg: Msg) {
             }
         }
         Msg::Failed => {
-            // no system bus / another agent: fall back to the GNOME agent if it's there
-            for a in ["/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1", "/usr/libexec/polkit-gnome-authentication-agent-1"] {
-                if std::path::Path::new(a).exists() {
-                    state.spawn(&[a.to_string()]);
-                    break;
-                }
-            }
+            // the built-in agent couldn't register: the standalone shdntw box takes over (it falls back to
+            // polkit-gnome itself when it can't run), so password prompts never stop working
+            mark("none");
+            let own = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("shadow-polkit")));
+            let cmd = own.filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "shadow-polkit".into());
+            state.spawn(&["env".into(), "SHADOW_POLKIT_FALLBACK=1".into(), cmd]);
+            state.spawn(&["notify-send".into(), "-a".into(), "shdntw//sakura".into(), "認証 PASSWORD BOX".into(),
+                "sakura's built-in one couldn't start · the shdntw//sakura agent took over".into()]);
         }
     }
     state.redraw = true;

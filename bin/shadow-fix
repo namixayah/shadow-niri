@@ -201,11 +201,14 @@ fix_hybrid() {
 fix_services() {
   # inside niri: notifications (swaync) and password prompts (polkit agent) must be running
   local agent=$HERE/shadow-polkit miss=()
-  [[ -n ${NIRI_SOCKET:-} && ${SAKURA_NATIVE:-} != 1 ]] || return 1
+  [[ -n ${NIRI_SOCKET:-} ]] || return 1
   command -v swaync >/dev/null && ! pgrep -u "$UID" -x swaync >/dev/null && miss+=(swaync)
-  ! pgrep -u "$UID" -f "shadow-polkit|polkit-gnome-authentication-agent-1" >/dev/null && miss+=("$agent")
+  # sakura's built-in agent counts; under sakura a missing one is started as its stand-in
+  if ! "$agent" --status >/dev/null 2>&1; then
+    [[ ${SAKURA_NATIVE:-} == 1 ]] && miss+=("env SHADOW_POLKIT_FALLBACK=1 $agent") || miss+=("$agent")
+  fi
   if [[ $1 == check ]]; then (( ${#miss[@]} )) && return 0; return 1; fi
-  local m; for m in "${miss[@]}"; do niri msg action spawn -- "$m" && echo "  started $(basename "$m")"; done
+  local m; for m in "${miss[@]}"; do niri msg action spawn -- $m && echo "  started ${m##*/}"; done   # $m unquoted: "env X=1 path"
   sleep 1; notify-send -a "shdntw//sakura" "■ notifications + password prompts running" 2>/dev/null || true
 }
 

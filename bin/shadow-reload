@@ -71,9 +71,9 @@ if in_niri; then
   # 6. wallpaper (swaybg is swapped without a black frame) and idle / lock times
   nspawn "$HERE/shadow-wallpaper" restore && say "■ wallpaper restored"
   nspawn "$HERE/shadow-idle" && say "■ idle + lock times applied"
-  # 7. polkit agent: password prompts fail silently without it
-  P=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
-  [[ -x $P ]] && ! pgrep -u "$UID" -f "$P" >/dev/null && nspawn "$P" && say "■ polkit agent started"
+  # 7. password agent: prompts fail silently without one. Only when none serves the session (sakura's built-in
+  #    one included): a second agent would race the first one and the GNOME box could win
+  "$HERE/shadow-polkit" --status >/dev/null 2>&1 || { nspawn "$HERE/shadow-polkit" && say "■ 認証 password agent started"; }
 fi
 
 if (( ${#ERR[@]} )); then

@@ -149,9 +149,18 @@ if [[ -n ${NIRI_SOCKET:-} ]]; then
     pgrep -u "$UID" -f "shadow-hybrid daemon" >/dev/null && ok "hybrid session, layer running" || bad "hybrid session but the layer isn't running (start: shadow-hybrid daemon &)"
   else note "plain niri session — log in to shdntw//sakura hybrid for the 端窓 layer"; fi
   pgrep -u "$UID" -x swaync >/dev/null && ok "notifications: swaync running" || { bad "no notification daemon"; FIXES+=("niri msg action spawn -- swaync"); }
-  if pgrep -u "$UID" -f "shadow-polkit" >/dev/null; then ok "password prompts: 認証 shadow-polkit running"
-  elif pgrep -u "$UID" -f polkit-gnome-authentication-agent-1 >/dev/null; then note "password prompts: polkit-gnome (shadow-polkit fell back — see its output in the journal)"
-  else bad "no polkit agent — password prompts fail"; FIXES+=("niri msg action spawn -- shadow-polkit"); fi
+  AG=$("$REPO/bin/shadow-polkit" --status 2>/dev/null)
+  case ${AG%% *} in
+    sakura) ok "password prompts: 認証 sakura's built-in box" ;;
+    shadow-polkit) ok "password prompts: 認証 shadow-polkit running" ;;
+    polkit-gnome) note "password prompts: polkit-gnome (shadow-polkit fell back — journalctl --user -g shadow-polkit)" ;;
+    other) note "password prompts: another desktop's agent — shadow-polkit leaves it alone" ;;
+    *) bad "no password agent — password prompts fail"; FIXES+=("shadow-fix apply services") ;;
+  esac
+  if [[ -r /usr/share/polkit-1/actions/org.freedesktop.policykit.policy ]] && ! systemctl is-active --quiet polkit 2>/dev/null; then
+    bad "the polkit service isn't running — no app can ask for admin rights"; FIXES+=("sudo systemctl enable --now polkit")
+  fi
+  id -nG | grep -qw wheel || note "you're not in the wheel group: password boxes ask for root's password (sudo usermod -aG wheel $USER)"
   if /usr/bin/python3 -c "import gi; gi.require_version('Gtk4SessionLock','1.0'); from gi.repository import Gtk4SessionLock" 2>/dev/null; then
     ok "lock screen: 施錠 shadow-lock (session lock)"
   else note "lock screen: hyprlock (gtk4-layer-shell has no session lock here — update it for shadow-lock)"; fi

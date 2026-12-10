@@ -1021,9 +1021,18 @@ def claim_session():
 
 def heal_services():
     """Notifications, password prompts and portals: start what niri's startup didn't (or what crashed)."""
-    fixes = [("swaync", ["swaync"], "notifications"),
-             ("shadow-polkit|polkit-gnome-authentication-agent-1", [os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-polkit")], "password prompts")]
+    agent = os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-polkit")
+    fixes = [("swaync", ["swaync"], "notifications")]
     healed = []
+    # password prompts: whichever agent serves the session counts, sakura's built-in one too (a pgrep for
+    # shadow-polkit alone saw "none" under sakura and restarted it on every pass)
+    if os.access(agent, os.X_OK) and subprocess.run([agent, "--status"], stdout=subprocess.DEVNULL,
+                                                    stderr=subprocess.DEVNULL).returncode != 0:
+        try:
+            spawn(["env", "SHADOW_POLKIT_FALLBACK=1", agent] if native_sakura() else [agent])
+            healed.append("password prompts")
+        except NiriError:
+            pass
     for proc, argv, what in fixes:
         if not os.path.exists(argv[0]) and not shutil.which(argv[0]):
             continue

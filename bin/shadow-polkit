@@ -7,13 +7,17 @@ this program never decides by itself whether a password is right. niri starts it
 
     shadow-polkit              run the agent for this session
     shadow-polkit --preview    show the box once with sample text (checks nothing), for a look
+    shadow-polkit --status     which password agent serves this session (sakura, shadow-polkit, polkit-gnome
+                               or another); exit 1 when none does
 
 Under sakura (SAKURA_NATIVE=1) sakura's built-in agent does this, so it exits. If polkit or GTK is missing it
 starts polkit-gnome instead, so password prompts never stop working.
 """
 import os
+import subprocess
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -24,13 +28,49 @@ GNOME = next((p for p in ("/usr/lib/polkit-gnome/polkit-gnome-authentication-age
 if any(a in ("-h", "--help") for a in sys.argv[1:]):
     print(__doc__.strip())
     sys.exit(0)
-if os.environ.get("SAKURA_NATIVE") == "1" and not PREVIEW:
-    sys.exit(0)                                     # sakura draws this box itself
+MARK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "shdntw-polkit")
+OTHERS = "polkit-gnome-authentication-agent-1|polkit-kde-authentication-agent-1|lxqt-policykit-agent|polkit-mate-authentication-agent-1|hyprpolkitagent"
+
+
+def status():
+    """(name, pid) of the agent serving this session, or (None, None)."""
+    try:
+        with open(MARK) as f:
+            who, _, pid = f.read().strip().partition(" ")
+        if who in ("sakura", "shadow-polkit") and pid.isdigit() and os.path.exists(f"/proc/{pid}"):
+            return who, int(pid)
+    except OSError:
+        pass
+    for name, pat in (("shadow-polkit", "bin/shadow-polkit"), ("polkit-gnome", "polkit-gnome-authentication-agent-1"),
+                      ("other", OTHERS)):
+        out = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", pat], capture_output=True, text=True).stdout.split()
+        out = [x for x in out if int(x) != os.getpid()]
+        if out:
+            return name, int(out[0])
+    return None, None
+
+
+if "--status" in sys.argv[1:]:
+    who, pid = status()
+    print(f"{who} {pid}" if who else "none")
+    sys.exit(0 if who else 1)
+if os.environ.get("SAKURA_NATIVE") == "1" and not PREVIEW and os.environ.get("SHADOW_POLKIT_FALLBACK") != "1":
+    sys.exit(0)                                     # sakura draws this box itself (it starts us if it can't)
+
+
+def mark(who):
+    """Which agent serves this session, for shadow-hybrid / shadow-doctor / the fix center."""
+    try:
+        with open(MARK, "w") as f:
+            f.write(who + "\n")
+    except OSError:
+        pass
 
 
 def fallback(why):
     print(f"shadow-polkit: {why}", file=sys.stderr)
     if GNOME and not PREVIEW:
+        mark("polkit-gnome")
         os.execv(GNOME, [GNOME])
     sys.exit(1)
 
@@ -244,25 +284,40 @@ class Agent(Gtk.Application):
         if test:
             print(f"shadow-polkit: test agent at {bus.get_unique_name()} {PATH}", file=sys.stderr)
             return
-        sid = os.environ.get("XDG_SESSION_ID")
-        if sid:
-            subject = ("unix-session", {"session-id": GLib.Variant("s", sid)})
-        else:
-            with open(f"/proc/{os.getpid()}/stat") as f:
-                start = int(f.read().rsplit(")", 1)[1].split()[19])
-            subject = ("unix-process", {"pid": GLib.Variant("u", os.getpid()), "start-time": GLib.Variant("t", start)})
         locale = os.environ.get("LANG") or "en_US.UTF-8"
-        try:
-            bus.call_sync("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
-                          "org.freedesktop.PolicyKit1.Authority", "RegisterAuthenticationAgent",
-                          GLib.Variant("((sa{sv})ss)", (subject, locale, PATH)), None,
-                          Gio.DBusCallFlags.NONE, -1, None)
-        except GLib.Error as e:
-            if "already" in e.message.lower():      # another agent already serves this session: leave it be
+        with open(f"/proc/{os.getpid()}/stat") as f:
+            start = int(f.read().rsplit(")", 1)[1].split()[19])
+        # the login session first; polkit refuses it when the id is stale or niri runs as a systemd user
+        # service outside the session, and then the process itself works (polkit maps it to the display session)
+        subjects = []
+        if os.environ.get("XDG_SESSION_ID"):
+            subjects.append(("unix-session", {"session-id": GLib.Variant("s", os.environ["XDG_SESSION_ID"])}))
+        subjects.append(("unix-process", {"pid": GLib.Variant("u", os.getpid()), "start-time": GLib.Variant("t", start)}))
+        last = ""
+        for attempt in range(2):
+            for subject in subjects:
+                try:
+                    bus.call_sync("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+                                  "org.freedesktop.PolicyKit1.Authority", "RegisterAuthenticationAgent",
+                                  GLib.Variant("((sa{sv})ss)", (subject, locale, PATH)), None,
+                                  Gio.DBusCallFlags.NONE, -1, None)
+                    mark(f"shadow-polkit {os.getpid()}")
+                    print(f"shadow-polkit: password agent registered ({subject[0]})", file=sys.stderr)
+                    return
+                except GLib.Error as e:
+                    last = e.message
+            if "already" not in last.lower():
+                break
+            # another agent serves this session. A GNOME one (an older reload started it) gives way to ours;
+            # another shadow-polkit, or sakura's own, is left alone
+            gnome = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "polkit-gnome-authentication-agent-1"],
+                                   stdout=subprocess.DEVNULL).returncode == 0
+            if attempt or not gnome:
                 print("shadow-polkit: another password agent is already running", file=sys.stderr)
                 sys.exit(0)
-            fallback(f"polkit refused the agent ({e.message})")
-        print("shadow-polkit: password agent registered", file=sys.stderr)
+            subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "polkit-gnome-authentication-agent-1"])
+            time.sleep(0.7)
+        fallback(f"polkit refused the agent ({last})")
 
     def do_activate(self):
         self.hold()

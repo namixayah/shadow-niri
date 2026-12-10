@@ -85,7 +85,9 @@ ArtCraft app, on any Wayland desktop, is in [docs/artcraft-apps.txt](docs/artcra
 - **認証 password box** (`shadow-polkit`): the box that asks for your password when an app needs admin rights
   (installs, Settings, the fix center, mounting disks). It's drawn like sakura's built-in one, over a dimmed
   screen, and checks the password through polkit's own helper. Tab picks another admin when there are several,
-  Esc cancels. If it can't start, polkit-gnome takes over so prompts never stop working.
+  Esc cancels. If it can't start, polkit-gnome takes over so prompts never stop working. Only one agent runs
+  per session: a leftover polkit-gnome gives way to it, and if polkit refuses the login session's id it registers
+  for its own process instead. `shadow-polkit --status` says which agent serves the session.
 - **施錠 lock screen** (`shadow-lock`): Mod+Alt+L, Mod+Escape and the idle timer lock with the same screen as
   sakura's (clock in the shdntw face, faint 桜, prism ticks) on every monitor, using the Wayland session-lock
   protocol, so nothing shows through if it crashes. The password is checked with PAM (`/etc/pam.d/shadow-lock`).
@@ -173,7 +175,8 @@ protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep workin
   password checked through PAM (`/etc/pam.d/sakura`, same rules as the console login). swaylock and
   hyprlock work too.
 - **Password prompts built in**: when an app asks for admin rights, sakura itself draws the
-  認証 AUTHENTICATION box; polkit's own helper checks the password. If that can't start, polkit-gnome runs.
+  認証 AUTHENTICATION box; polkit's own helper checks the password. If that can't register, the standalone
+  shadow-polkit box takes over (and polkit-gnome after it), with a notice.
 - **Display settings live**: 設定 SETTINGS → DISPLAY works as under niri: scale (1.0, 1.25, 1.5, 2.0 …),
   rotation and resolution apply at once, and apps that support fractional scaling (GTK 4, Qt 6, Firefox,
   kitty, foot) redraw sharp at it; sakura's own title bars, lock screen and cursor too. `niri msg output
