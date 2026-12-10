@@ -1230,6 +1230,10 @@ def cmd_palette(_args):
         log("palette: no GTK4 for Python:", e)
         notify("◆ PALETTE NEEDS GTK4", "sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell python-cairo", urgent=True)
         return 1
+    try:
+        from gi.repository import Graphene
+    except ImportError:
+        Graphene = None
     app = Gtk.Application(application_id="shdntw.hybrid.Palette")
     gui_items, tui_items = desktop_apps()
     m = mode()
@@ -1333,15 +1337,43 @@ def cmd_palette(_args):
                     i = rows.index(cur) if cur in rows else -1
                     i = max(0, min(len(rows) - 1, i + (1 if name == "Down" else -1)))
                     lb.select_row(rows[i])
+                    show(lb, rows[i])
                 return True
             if name in ("Return", "KP_Enter"):
-                go(lists[S["col"]][0].get_selected_row(), S["col"])
+                open_highlighted()
                 return True
             return False
 
+        def show(lb, row):
+            """keep the highlighted row in view while Up/Down moves past the visible part"""
+            sc = lb.get_ancestor(Gtk.ScrolledWindow)
+            pt = row.compute_point(lb, Graphene.Point()) if Graphene else None
+            if sc and pt and pt[0]:
+                y, h = pt[1].y, row.get_height()
+                sc.get_vadjustment().clamp_page(y, y + h)
+
+        def open_highlighted(*_a):
+            """↵ opens the highlighted row of the active face; with nothing highlighted there (no match), the
+            first match of the other face"""
+            lb = lists[S["col"]][0]
+            row = lb.get_selected_row()
+            if row is None or row not in visible_rows(lb):
+                rows = visible_rows(lb)
+                row = rows[0] if rows else None
+            if row is None:
+                other = "tui" if S["col"] == "gui" else "gui"
+                rows = visible_rows(lists[other][0])
+                if rows:
+                    go(rows[0], other)
+                return
+            go(row, S["col"])
+
+        # CAPTURE: the keys reach the palette before the search box (which would swallow ↵, Tab and ↑↓)
         kc = Gtk.EventControllerKey()
+        kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         kc.connect("key-pressed", keys)
         win.add_controller(kc)
+        entry.connect("activate", open_highlighted)
         entry.connect("changed", filt)
         filt()
         win.present()
