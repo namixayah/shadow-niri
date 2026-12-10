@@ -82,18 +82,18 @@ def never(w):
 # whose value is unknown is left out. close_*: the face you leave is closed (nothing to lose) instead of
 # being parked on the shelf, where it waits until you flip back.
 FACES = [
-    dict(name="files", gui_ids=r"^(org\.shdntw\.sakura\.Files|org\.gnome\.Nautilus|nautilus|thunar|Thunar|pcmanfm(-qt)?|org\.kde\.dolphin|nemo)$",
+    dict(name="files", gui_ids=r"^(org\.shdntw\.sakura\.Files|shadow-files|org\.gnome\.Nautilus|nautilus|thunar|Thunar|pcmanfm(-qt)?|org\.kde\.dolphin|nemo)$",
          gui=[["shadow-files", "{dir}"], ["nautilus", "--new-window", "{dir}"], ["thunar", "{dir}"], ["dolphin", "{dir}"], ["nemo", "{dir}"],
               ["pcmanfm", "{dir}"]],
          tui_bins=["yazi", "ranger", "lf", "nnn", "mc"], tui=[["yazi", "{dir}"], ["ranger", "{dir}"], ["lf", "{dir}"],
                                                             ["nnn", "{dir}"], ["mc", "{dir}"]],
          close_gui=True, close_tui=True),
-    dict(name="web", gui_ids=r"^(firefox|librewolf|zen|chromium|google-chrome|brave-browser|org\.qutebrowser\.qutebrowser)$",
+    dict(name="web", gui_ids=r"^(firefox|firefox-esr|org\.mozilla\.firefox|librewolf|io\.gitlab\.librewolf-community|zen|app\.zen_browser\.zen|chromium|org\.chromium\.Chromium|google-chrome|brave-browser|com\.brave\.Browser|org\.qutebrowser\.qutebrowser)$",
          gui=[["firefox", "--new-window", "{url}"], ["librewolf", "--new-window", "{url}"],
               ["chromium", "--new-window", "{url}"], ["brave", "--new-window", "{url}"]],
          tui_bins=["w3m", "lynx", "elinks", "links"], tui=[["w3m", "{url|-v}"], ["lynx", "{url}"], ["elinks", "{url}"]],
          close_gui=False, close_tui=True),
-    dict(name="monitor", gui_ids=r"^(net\.nokyan\.Resources|gnome-system-monitor|org\.gnome\.SystemMonitor|plasma-systemmonitor|org\.kde\.plasma-systemmonitor)$",
+    dict(name="monitor", gui_ids=r"^(net\.nokyan\.Resources|resources|gnome-system-monitor|org\.gnome\.SystemMonitor|plasma-systemmonitor|org\.kde\.plasma-systemmonitor)$",
          gui=[["resources"], ["gnome-system-monitor"], ["plasma-systemmonitor"]],
          tui_bins=["btop", "htop", "top", "bottom", "btm"], tui=[["btop"], ["htop"], ["btm"], ["top"]],
          close_gui=True, close_tui=True),
@@ -111,10 +111,10 @@ FACES = [
          tui_bins=["nvim", "vim", "hx", "helix", "nano", "micro", "kak"],
          tui=[["nvim", "{file}"], ["hx", "{file}"], ["vim", "{file}"], ["micro", "{file}"], ["nano", "{file}"]],
          close_gui=False, close_tui=False),
-    dict(name="settings", gui_ids=r"^shadow\.niri\.Settings$", gui=[["shadow-settings"]],
+    dict(name="settings", gui_ids=r"^(shadow\.niri\.Settings|shadow-settings)$", gui=[["shadow-settings"]],
          tui_bins=["shadow-tui"], tui_arg="system", tui=[["shadow-tui", "--page", "system"]],
          close_gui=True, close_tui=True),
-    dict(name="fix", gui_ids=r"^shadow\.niri\.Fix$", gui=[["shadow-fix"]],
+    dict(name="fix", gui_ids=r"^(shadow\.niri\.Fix|shadow-fix|shadow-fix-gui)$", gui=[["shadow-fix"]],
          tui_bins=["shadow-tui"], tui_arg="fix", tui=[["shadow-tui", "--page", "fix"]],
          close_gui=True, close_tui=True),
     # a plain shell flips to the file manager in the same folder (one way: a folder has no "shell" face)
@@ -248,7 +248,7 @@ class State:
             self.d = json.loads(raw)
         except ValueError:
             self.d = {}
-        for k, v in (("cubes", {}), ("twins", {}), ("floated", []), ("faces_used", {})):
+        for k, v in (("cubes", {}), ("twins", {}), ("floated", []), ("faces_used", {}), ("face_of", {})):
             self.d.setdefault(k, v)
         return self.d
 
@@ -428,6 +428,11 @@ def face_of(w, faces):
     for f in faces:
         if re.match(f["gui_ids"], app):
             return f, "gui", ctx_from_gui(w)
+    # a window an earlier flip opened under an app id nobody predicted: flip remembered its pair
+    known = peek_state().get("face_of", {}).get(str(w.get("id")))
+    f = next((f for f in faces if f["name"] == known), None)
+    if f:
+        return f, "gui", ctx_from_gui(w)
     return None, "gui", {}
 
 
@@ -485,6 +490,7 @@ def tidy_box():
         st["cubes"] = {k: v for k, v in st["cubes"].items() if k in live}
         st["twins"] = {k: v for k, v in st["twins"].items() if k in live and str(v) in live}
         st["floated"] = [i for i in st["floated"] if str(i) in live]
+        st["face_of"] = {k: v for k, v in st["face_of"].items() if k in live}
 
 
 def cubes():
@@ -564,18 +570,29 @@ def cmd_restore(args):
 
 
 # ---------------------------------------------------------------- flip: one window, two faces
-def wait_new_window(before, pattern, timeout=8.0):
+def wait_new_window(before, pattern, timeout=10.0, grace=2.0):
+    """The window the launch opened: one whose app id matches, or — since app ids differ between
+    installs (Flatpak's org.mozilla.firefox, a GTK app started without D-Bus reports its program name)
+    — any new window that appeared after the launch and stayed alone for `grace` seconds."""
     end = time.time() + timeout
     rx = re.compile(pattern)
+    other, other_at = None, 0.0
     while time.time() < end:
         time.sleep(0.15)
         try:
-            for w in windows():
-                if w["id"] not in before and rx.match(w.get("app_id") or ""):
-                    return w
+            new = [w for w in windows() if w["id"] not in before and not never(w)]
         except NiriError:
-            pass
-    return None
+            continue
+        hit = next((w for w in new if rx.match(w.get("app_id") or "")), None)
+        if hit:
+            return hit
+        if len(new) == 1:
+            if other is None or other["id"] != new[0]["id"]:
+                other, other_at = new[0], time.time()
+            elif time.time() - other_at >= grace:
+                log("flip: took", other.get("app_id"), "for", pattern)
+                return other
+    return other
 
 
 def flip_one(w, faces, quiet=False):
@@ -654,6 +671,7 @@ def flip_one(w, faces, quiet=False):
         if close_me:
             st["twins"].pop(wid, None)
         st["faces_used"][face["name"]] = other
+        st["face_of"][str(new["id"])] = face["name"]   # so it flips back whatever its app id is
     act("focus-window", "--id", str(new["id"]))
     tidy_box()
     return True
@@ -745,7 +763,8 @@ def cmd_mode(args):
     a = args[0]
     if not hybrid_session() and a in ("cycle", "toggle"):
         # plain niri: the old 端 / 窓 switch (which face the Shadow tools open)
-        return subprocess.run(["shadow-open", "--toggle"]) if shutil.which("shadow-open") else None
+        so = shutil.which("shadow-open") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-open")
+        return subprocess.run([so, "--toggle"]).returncode if os.access(so, os.X_OK) else 1
     if a in ("cycle", "toggle"):
         a = MODES[(MODES.index(mode()) + 1) % len(MODES)]
     if a not in MODES:
