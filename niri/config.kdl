@@ -100,12 +100,17 @@ environment {
     ELECTRON_OZONE_PLATFORM_HINT "auto"
     _JAVA_AWT_WM_NONREPARENTING "1"
     XDG_CURRENT_DESKTOP "niri"
+    // ArtCraft / Craft apps (WordCraft, FilmCraft…) open through XWayland whenever DISPLAY is set, for file
+    // drag-and-drop; under niri that's blurry on scaled screens with an odd cursor and focus. Keep them on
+    // Wayland, also when the ArtCraft Launcher starts them. Per app: shadow-artcraft set NAME mode x11.
+    CRAFT_WAYLAND "1"
+    WORDCRAFT_WAYLAND "1"
     // @xwayland_env
 }
 
 // Hand the session's display to systemd + D-Bus first. `niri-session` does this, a plain `niri` start
 // does not, and then D-Bus-started apps (Nautilus, Text Editor, portals, file pickers) never open.
-spawn-at-startup "sh" "-c" "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY; dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY; systemctl --user unset-environment LD_PRELOAD"
+spawn-at-startup "sh" "-c" "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY CRAFT_WAYLAND WORDCRAFT_WAYLAND; dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY CRAFT_WAYLAND WORDCRAFT_WAYLAND; systemctl --user unset-environment LD_PRELOAD"
 spawn-at-startup "waybar"
 spawn-at-startup "swaync"
 // X11 apps (Steam, games, some Electron builds): niri 25.08+ starts xwayland-satellite on demand and

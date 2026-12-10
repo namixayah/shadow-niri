@@ -208,12 +208,26 @@ def valid_mem(m):
     return m
 
 
+# How the Craft apps pick their window system (from their sources): WordCraft's "Automatic" and the apps built on
+# craft's AppSpec (FilmCraft…) open through XWayland whenever DISPLAY is set, because winit 0.30 has no file
+# drag-and-drop on Wayland. Under niri that is xwayland-satellite: blurry on scaled screens, wrong cursor size,
+# odd focus and clipboard. NATIVE mode tells them to stay on Wayland; VectorCraft still moves to XWayland on its
+# own when a pen tablet is plugged in, since a pen only reaches it there.
+CRAFT_WAYLAND_ENV = {"CRAFT_WAYLAND": "1", "WORDCRAFT_WAYLAND": "1"}
+LOGDIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri", "artcraft")
+
+
 def launch_env(x11):
     env = dict(os.environ)
     env.pop("LD_PRELOAD", None)                       # never hand the drawer's preload to an app
+    env.setdefault("RUST_BACKTRACE", "1")             # a crash leaves its backtrace in the app's log
+    if not x11:
+        env.update(CRAFT_WAYLAND_ENV)
     if x11:
         # X11 mode: the app talks to niri's xwayland-satellite only (DISPLAY), never to Wayland directly
         env.pop("WAYLAND_DISPLAY", None)
+        env.pop("CRAFT_WAYLAND", None)
+        env["WORDCRAFT_WAYLAND"] = "0"
         env.update(GDK_BACKEND="x11", QT_QPA_PLATFORM="xcb", SDL_VIDEODRIVER="x11",
                    ELECTRON_OZONE_PLATFORM_HINT="x11", MOZ_ENABLE_WAYLAND="0")
         env.setdefault("DISPLAY", ":0")
@@ -231,19 +245,38 @@ def launch(a):
              "-p", f"MemoryMax={mem}", "-p", f"MemoryHigh={mem_high(mem)}", "-p", "MemorySwapMax=2G", "--"]
     env = launch_env(a.get("x11"))
     capped = bool(shutil.which("systemd-run"))
+    # The app's output goes to a log file, never to a pipe: this launcher exits right away, and a Rust app writing
+    # to a pipe nobody reads first stalls when it fills, then panics ("failed printing to stderr") once it closes.
+    os.makedirs(LOGDIR, exist_ok=True)
+    logpath = os.path.join(LOGDIR, unit[len("artcraft-"):] + ".log")
+    try:
+        if os.path.getsize(logpath) > 2 << 20:
+            os.replace(logpath, logpath + ".old")
+    except OSError:
+        pass
+    log = open(logpath, "ab")
+    log.write(f"\n--- {a['name']} {'X11' if a.get('x11') else 'NATIVE'}: {' '.join(cmd)}\n".encode())
+    log.flush()
+    start = log.tell()
     p = subprocess.Popen((scope if capped else []) + cmd, env=env, start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log)
     if capped:
         try:                                       # systemd-run fails at once when there's no user manager
             rc = p.wait(timeout=0.8)
         except subprocess.TimeoutExpired:
             rc = None
-        if rc not in (None, 0) and b"Failed" in (p.stderr.read() or b""):
-            capped = False
-            subprocess.Popen(cmd, env=env, start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if rc not in (None, 0):
+            with open(logpath, "rb") as f:
+                f.seek(start)
+                failed = b"Failed" in f.read()
+            if failed:
+                capped = False
+                subprocess.Popen(cmd, env=env, start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    log.close()
     print(f"■ {a['name']} — {'X11' if a.get('x11') else 'NATIVE'}, "
-          + (f"memory cap {mem}" if capped else "no memory cap (systemd user session not reachable)"))
+          + (f"memory cap {mem}" if capped else "no memory cap (systemd user session not reachable)")
+          + f" · log {logpath}")
 
 
 def mem_high(mem):

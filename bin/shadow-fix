@@ -72,6 +72,8 @@ issue electron APPS   "Electron apps blurry, no screen share → Wayland flags" 
 issue bundled  APPS   "Discord / Slack / Spotify: Wayland + screen share flags" "fix_bundled check" "fix_bundled apply" n
 issue discord  APPS   "Discord update loop / hides in tray"                   "fix_discord check" "fix_discord apply" n
 issue dstart   APPS   "Discord won't open — end a hidden one, clear caches, start it safely" "fix_dstart check" "fix_dstart apply" n
+issue craft    APPS   "ArtCraft apps (WordCraft…) blurry, odd cursor / focus: opened through XWayland" "fix_craft check" "fix_craft apply" n
+issue craftfuse APPS  "ArtCraft Launcher apps (AppImages) never open: FUSE 2 missing" "fix_craftfuse check" "pac fuse2" y
 issue vscode   APPS   "VS Code: OS keyring couldn't be identified"           "fix_vscode check" "fix_vscode apply" n
 issue chromium APPS   "Chromium-family browsers: Wayland + keyring flags"    "fix_chromium check" "fix_chromium apply" n
 issue vaapi    APPS   "Firefox / Chromium video decode on Intel graphics"    "lspci 2>/dev/null | grep -qi 'VGA.*Intel' && ! pkg intel-media-driver" "pac intel-media-driver" y
@@ -357,6 +359,33 @@ fix_dstart() {
   fi
   shadow-discord --reset
   setsid -f shadow-discord >/dev/null 2>&1
+}
+craft_installed() {
+  pacman -Qq 2>/dev/null | grep -q '^ai\.storyteller\.' && return 0
+  compgen -G "$APPS/ai.storyteller.*.desktop" >/dev/null
+}
+fix_craft() {
+  # the Craft apps open through XWayland whenever DISPLAY is set unless CRAFT_WAYLAND / WORDCRAFT_WAYLAND say not to
+  local conf="$CFG/niri/config.kdl"
+  if [[ $1 == check ]]; then
+    craft_installed || return 1
+    [[ -f $conf ]] && ! grep -q 'CRAFT_WAYLAND' "$conf" && return 0
+    [[ -n ${NIRI_SOCKET:-} && -z ${CRAFT_WAYLAND:-} ]] && ! systemctl --user show-environment 2>/dev/null | grep -q '^CRAFT_WAYLAND=' && return 0
+    return 1
+  fi
+  [[ -x $HERE/shadow-settings ]] && "$HERE/shadow-settings" --apply >/dev/null
+  # this session too, without logging out: apps started from now on (drawer, launcher, D-Bus) stay on Wayland
+  systemctl --user set-environment CRAFT_WAYLAND=1 WORDCRAFT_WAYLAND=1 2>/dev/null || true
+  has dbus-update-activation-environment && CRAFT_WAYLAND=1 WORDCRAFT_WAYLAND=1 \
+    dbus-update-activation-environment --systemd CRAFT_WAYLAND WORDCRAFT_WAYLAND 2>/dev/null || true
+  echo "Craft apps opened from now on stay on Wayland (already open ones: close and reopen them)."
+}
+fix_craftfuse() {
+  # the ArtCraft Launcher installs AppImages where it can't use pacman; an AppImage needs libfuse.so.2 to mount
+  pkg fuse2 && return 1
+  grep -lq 'X-ArtCraft-Launcher=true' "$APPS"/ai.storyteller.*.desktop 2>/dev/null && return 0
+  compgen -G "$HOME/Applications/*.AppImage" >/dev/null && return 0
+  return 1
 }
 fix_vscode() {
   local f="$HOME/.vscode/argv.json"; [[ -d $HOME/.vscode-oss ]] && f="$HOME/.vscode-oss/argv.json"

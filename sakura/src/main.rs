@@ -209,7 +209,7 @@ fn main() {
     }
 
     // tell systemd / D-Bus services (portals, notifications) where the session is
-    let vars = "WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE NIRI_SOCKET SAKURA_NATIVE";
+    let vars = "WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE NIRI_SOCKET SAKURA_NATIVE CRAFT_WAYLAND WORDCRAFT_WAYLAND";
     if !nested {
         state.spawn(&["sh".into(), "-c".into(), format!("systemctl --user import-environment {vars}; dbus-update-activation-environment --systemd {vars}")]);
     }

@@ -237,6 +237,11 @@ def collect():
         hay = " ".join(filter(None, [app.get_display_name() or app.get_name(), app.get_generic_name() or "",
                                      kw, app.get_description() or "", app.get_executable() or "", aid]))
         a = art.pop(os.path.basename(app.get_executable() or ""), None)
+        if a is None:
+            # the ArtCraft Launcher's AppImage writes ~/.local/share/applications/ai.storyteller.<app>.desktop,
+            # which hides the package's entry of the same id: still one tile, launched through ArtCraft
+            key = next((k for k, v in art.items() if v.get("icon") and v["icon"] == aid.removesuffix(".desktop")), None)
+            a = art.pop(key, None) if key else None
         if a:
             mode = "X11" if a.get("x11") else "NATIVE"
             items.append(Entry("art:" + a["name"], app.get_display_name() or app.get_name(), app.get_icon(),
