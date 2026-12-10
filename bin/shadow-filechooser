@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""shadow-filechooser — the file chooser every app gets on shdntw//sakura (niri, sakura, hybrid).
+
+It is an xdg-desktop-portal backend (org.freedesktop.impl.portal.FileChooser). When an app such as Firefox,
+Discord, an Electron or Flatpak app, or a GTK/Qt app using portals asks "open a file" or "save as", the portal
+calls this service instead of GTK's or GNOME's chooser (GNOME's one silently fails without Nautilus).
+
+  GUI mode (Settings → SYSTEM → UI, or "ui": "gui"): ファイル FILES opens as the picker (shadow-files --pick)
+  TUI mode ("ui": "tui"):                            yazi opens in a floating kitty window
+
+  shadow-filechooser             run the service (D-Bus starts it; you never need to)
+  shadow-filechooser --test open|save|folder   show the picker once and print the result (no portal involved)
+  shadow-filechooser --check     print which picker would be used and whether the portal is set up
+
+Logs: ~/.local/state/shadow-niri/filechooser.log
+"""
+import json
+import os
+import shlex
+import shutil
+import sys
+import tempfile
+import time
+
+for _p in list(sys.path):   # system PyGObject first, never a gi/ next to this script
+    if _p in ("", os.path.dirname(os.path.abspath(__file__))):
+        sys.path.remove(_p)
+
+import gi  # noqa: E402
+from gi.repository import Gio, GLib  # noqa: E402
+
+BUS_NAME = "org.freedesktop.impl.portal.desktop.shdntw"
+OBJ = "/org/freedesktop/portal/desktop"
+HERE = os.path.dirname(os.path.realpath(__file__))
+STATE = os.path.join(GLib.get_user_state_dir(), "shadow-niri")
+LOG = os.path.join(STATE, "filechooser.log")
+SETTINGS = os.path.join(GLib.get_user_config_dir(), "shadow-niri", "settings.json")
+
+IFACE = """<node>
+<interface name="org.freedesktop.impl.portal.FileChooser">
+  <method name="OpenFile">
+    <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+    <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+    <arg type="a{sv}" name="options" direction="in"/>
+    <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+  </method>
+  <method name="SaveFile">
+    <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+    <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+    <arg type="a{sv}" name="options" direction="in"/>
+    <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+  </method>
+  <method name="SaveFiles">
+    <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+    <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+    <arg type="a{sv}" name="options" direction="in"/>
+    <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+  </method>
+  <property name="version" type="u" access="read"/>
+</interface>
+</node>"""
+
+REQUEST = """<node><interface name="org.freedesktop.impl.portal.Request">
+  <method name="Close"/>
+</interface></node>"""
+
+
+def log(msg):
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def ui_mode():
+    try:
+        with open(SETTINGS) as f:
+            return json.load(f).get("ui", "gui")
+    except (OSError, ValueError):
+        return "gui"
+
+
+def tool(name):
+    """this repo's copy first, then PATH"""
+    p = os.path.join(HERE, name)
+    return p if os.access(p, os.X_OK) else shutil.which(name)
+
+
+def bytes_path(v):
+    """the portal sends folders/files as NUL-terminated byte arrays"""
+    if v is None:
+        return None
+    b = bytes(v).rstrip(b"\0")
+    return os.fsdecode(b) if b else None
+
+
+def merged_filters(opts):
+    """the app's filters plus its current_filter (added in front when it isn't one of them), and its index"""
+    filters = [tuple(f) for f in (opts.get("filters") or [])]
+    cur = opts.get("current_filter")
+    if not cur:
+        return filters, 0
+    labels = [f[0] for f in filters]
+    if cur[0] in labels:
+        return filters, labels.index(cur[0])
+    return [tuple(cur)] + filters, 0
+
+
+def build_cmd(kind, title, opts, out_path):
+    """(argv, how) for one request: how is 'gui' (stdout has URIs) or 'tui' (out_path has paths)"""
+    mode = {"OpenFile": "folder" if opts.get("directory") else "open", "SaveFile": "save",
+            "SaveFiles": "folder"}[kind]
+    multiple = bool(opts.get("multiple")) and kind == "OpenFile"
+    folder = bytes_path(opts.get("current_folder"))
+    current_file = bytes_path(opts.get("current_file"))
+    name = opts.get("current_name")
+    if current_file:
+        folder = folder or os.path.dirname(current_file)
+        name = name or os.path.basename(current_file)
+    filters, cur_i = merged_filters(opts)
+
+    kitty, yazi = shutil.which("kitty"), shutil.which("yazi")
+    if ui_mode() == "tui" and kitty and yazi:
+        start = folder or os.path.expanduser("~")
+        if mode == "open":
+            inner = f"yazi --chooser-file={shlex.quote(out_path)} {shlex.quote(start)}"
+            hint = "Enter picks · Space marks several · q cancels" if multiple else "Enter picks · q cancels"
+        else:   # folder / save: walk into the folder, quit with q, then (save) type the name
+            cwd = out_path + ".cwd"
+            ask = ""
+            if mode == "save":
+                ask = (f'; d=$(cat {shlex.quote(cwd)} 2>/dev/null) && [ -n "$d" ] && '
+                       f'read -r -e -i {shlex.quote(name or "")} -p "保存 save in $d as: " n; n=${{n:-{shlex.quote(name or "")}}}; [ -n "$n" ] && '
+                       f'printf "%s/%s\\n" "$d" "$n" > {shlex.quote(out_path)}')
+            else:
+                ask = (f'; d=$(cat {shlex.quote(cwd)} 2>/dev/null) && [ -n "$d" ] && '
+                       f'read -r -n1 -p "選 use $d ? [Y/n] " y; [ "$y" = n ] || [ "$y" = N ] || '
+                       f'printf "%s\\n" "$d" > {shlex.quote(out_path)}')
+            inner = f"yazi --cwd-file={shlex.quote(cwd)} {shlex.quote(start)}{ask}"
+            hint = "go into the folder, then q" + (" — then type the file name" if mode == "save" else "")
+        banner = f'printf "\\033[38;2;255;90;31m▌ %s\\033[0m  \\033[2m%s\\033[0m\\n" {shlex.quote(title or mode.upper())} {shlex.quote(hint)}; sleep 0.6; '
+        argv = [kitty, "--class", "org.shdntw.sakura.Picker", "--title", title or "picker",
+                "-o", "remember_window_size=no", "-o", "initial_window_width=110c", "-o", "initial_window_height=32c",
+                "bash", "-c", banner + inner]
+        return argv, "tui", mode
+
+    argv = [tool("shadow-files") or "shadow-files", "--pick", mode]
+    if multiple:
+        argv.append("--multiple")
+    if title:
+        argv += ["--title", title]
+    if opts.get("accept_label"):
+        argv += ["--accept", opts["accept_label"].replace("_", "")]
+    if name:
+        argv += ["--name", name]
+    if folder:
+        argv += ["--folder", folder]
+    if mode == "folder":
+        filters = []
+    for label, rules in filters:
+        pats = ";".join(p for _k, p in rules)
+        argv += ["--filter", f"{label}|{pats}"]
+    if filters:
+        argv += ["--current-filter", str(cur_i)]
+    return argv, "gui", mode
+
+
+def parse_result(how, stdout, out_path, filters):
+    uris, chosen = [], None
+    if how == "gui":
+        for line in (stdout or "").splitlines():
+            if line.startswith("filter "):
+                try:
+                    i = int(line.split()[1])
+                    chosen = filters[i] if 0 <= i < len(filters) else None
+                except (ValueError, IndexError):
+                    pass
+            elif line.strip():
+                uris.append(line.strip())
+    else:
+        try:
+            with open(out_path) as f:
+                for line in f.read().splitlines():
+                    if line.strip():
+                        uris.append(Gio.File.new_for_path(line.strip()).get_uri())
+        except OSError:
+            pass
+    return uris, chosen
+
+
+class Chooser:
+    def __init__(self, conn):
+        self.conn = conn
+        self.requests = {}
+        node = Gio.DBusNodeInfo.new_for_xml(IFACE)
+        conn.register_object(OBJ, node.interfaces[0], self.on_call, self.on_get, None)
+        self.req_iface = Gio.DBusNodeInfo.new_for_xml(REQUEST).interfaces[0]
+
+    def on_get(self, _c, _s, _p, _i, prop):
+        return GLib.Variant("u", 4) if prop == "version" else None
+
+    def on_call(self, _c, sender, _p, _i, method, params, inv):
+        handle, app_id, _parent, title, opts = params.unpack()
+        log(f"{method} from {app_id or sender}: {title!r} {sorted(opts)}")
+        tmp = tempfile.NamedTemporaryFile(prefix="shdntw-pick-", delete=False)
+        tmp.close()
+        try:
+            argv, how, mode = build_cmd(method, title, opts, tmp.name)
+        except Exception as e:  # noqa: BLE001
+            log(f"  bad request: {e}")
+            inv.return_value(GLib.Variant("(ua{sv})", (2, {})))
+            return
+        filters, _ = merged_filters(opts)
+        try:
+            proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error as e:
+            log(f"  can't start {argv[0]}: {e.message}")
+            inv.return_value(GLib.Variant("(ua{sv})", (2, {})))
+            return
+        reg = None
+        try:
+            reg = self.conn.register_object(handle, self.req_iface,
+                                            lambda *a: self.on_close(handle, a[-1]), None, None)
+        except GLib.Error:
+            pass
+        self.requests[handle] = (proc, reg)
+
+        def done(p, res):
+            try:
+                _ok, out, _err = p.communicate_utf8_finish(res)
+            except GLib.Error:
+                out = ""
+            entry = self.requests.pop(handle, None)
+            if entry and entry[1]:
+                self.conn.unregister_object(entry[1])
+            uris, chosen = parse_result(how, out, tmp.name, filters)
+            for extra in (tmp.name, tmp.name + ".cwd"):
+                try:
+                    os.unlink(extra)
+                except OSError:
+                    pass
+            if not (opts.get("multiple") and method == "OpenFile"):
+                uris = uris[:1]
+            if mode == "folder" and method == "SaveFiles" and uris:
+                base = Gio.File.new_for_uri(uris[0])
+                names = [bytes_path(f) for f in (opts.get("files") or [])]
+                uris = [base.get_child(n).get_uri() for n in names if n] or uris
+            if not uris:
+                log("  cancelled")
+                inv.return_value(GLib.Variant("(ua{sv})", (1, {})))
+                return
+            results = {"uris": GLib.Variant("as", uris), "choices": GLib.Variant("a(ss)", [])}
+            if chosen:
+                results["current_filter"] = GLib.Variant("(sa(us))", tuple(chosen))
+            log(f"  → {len(uris)} chosen ({how})")
+            inv.return_value(GLib.Variant("(ua{sv})", (0, results)))
+
+        proc.communicate_utf8_async(None, None, done)
+
+    def on_close(self, handle, inv):
+        entry = self.requests.get(handle)
+        if entry:
+            entry[0].force_exit()
+        inv.return_value(None)
+
+
+def serve():
+    loop = GLib.MainLoop()
+    holder = {}
+
+    def acquired(conn, _name):
+        log("service up")
+
+    def bus(conn, _name):
+        holder["c"] = Chooser(conn)
+
+    def lost(_conn, _name):
+        log("lost the bus name (another shdntw file chooser runs?)")
+        loop.quit()
+
+    Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameOwnerFlags.REPLACE | Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT,
+                     bus, acquired, lost)
+    loop.run()
+
+
+def test(mode):
+    kind = {"open": "OpenFile", "save": "SaveFile", "folder": "OpenFile"}[mode]
+    opts = {"directory": mode == "folder", "current_name": "untitled.txt" if mode == "save" else None,
+            "filters": [("Images", [(0, "*.png"), (0, "*.jpg"), (1, "image/jpeg")]), ("All files", [(0, "*")])]}
+    opts = {k: v for k, v in opts.items() if v is not None}
+    with tempfile.NamedTemporaryFile(prefix="shdntw-pick-", delete=False) as t:
+        out = t.name
+    argv, how, _ = build_cmd(kind, f"test — {mode}", opts, out)
+    print("running:", shlex.join(argv), file=sys.stderr)
+    import subprocess
+    r = subprocess.run(argv, stdout=subprocess.PIPE, text=True)
+    uris, chosen = parse_result(how, r.stdout, out, merged_filters(opts)[0])
+    for extra in (out, out + ".cwd"):
+        if os.path.exists(extra):
+            os.unlink(extra)
+    print("\n".join(uris) or "(cancelled)")
+    if chosen:
+        print("filter:", chosen[0])
+    return 0 if uris else 1
+
+
+def check():
+    mode = ui_mode()
+    tui_ok = bool(shutil.which("kitty") and shutil.which("yazi"))
+    print(f"ui mode: {mode} → picker: " + ("yazi in kitty" if mode == "tui" and tui_ok else "ファイル FILES"))
+    if mode == "tui" and not tui_ok:
+        print("  ▲ TUI mode wants kitty + yazi; using ファイル FILES until both are installed")
+    portal = [p for p in ("/usr/share/xdg-desktop-portal/portals/shdntw.portal",) if os.path.exists(p)]
+    print("portal file:", portal[0] if portal else "MISSING (./install.sh)")
+    for de in ("niri", "sakura"):
+        f = os.path.join(GLib.get_user_config_dir(), "xdg-desktop-portal", f"{de}-portals.conf")
+        try:
+            used = any(l.startswith("org.freedesktop.impl.portal.FileChooser=shdntw") for l in open(f))
+        except OSError:
+            used = False
+        print(f"{de}: " + ("uses shdntw" if used else f"not set in {f}"))
+    return 0 if portal else 1
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["--test"]:
+        sys.exit(test(a[1] if len(a) > 1 else "open"))
+    if a[:1] == ["--check"]:
+        sys.exit(check())
+    if a[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        sys.exit(0)
+    serve()

@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""shadow-shot — 撮影 SCREENSHOT, the shdntw//sakura screenshot tool (niri, sakura-wm and sakura).
+
+  shadow-shot                 the panel: AREA · SCREEN · WINDOW, a timer, open the folder
+  shadow-shot region          drag a rectangle over the frozen screen (Enter / Space: whole screen, Esc: cancel)
+  shadow-shot screen          the focused screen
+  shadow-shot window          the focused window
+  shadow-shot … --delay 3     wait first      --path FILE   save there      --no-copy   leave the clipboard
+
+Shots go to ~/Pictures/Screenshots (shadow_YYYY-MM-DD_HH-MM-SS.png), onto the clipboard, with a notice.
+The screen is captured by the compositor itself (`niri msg action screenshot-screen --path`, which sakura
+answers too), with grim as the fallback, so it works the same on every session.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SHOTS = os.path.join(os.environ.get("XDG_PICTURES_DIR", os.path.expanduser("~/Pictures")), "Screenshots")
+LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
+                              "/usr/lib64/libgtk4-layer-shell.so") if os.path.exists(p)), "")
+
+
+def usage():
+    print(__doc__.strip())
+    sys.exit(0)
+
+
+def parse(argv):
+    o = {"mode": "panel", "delay": 0.0, "path": None, "copy": True}
+    it = iter(argv)
+    for a in it:
+        if a in ("-h", "--help"):
+            usage()
+        elif a in ("region", "area", "screen", "output", "window", "panel"):
+            o["mode"] = {"area": "region", "output": "screen"}.get(a, a)
+        elif a == "--delay":
+            o["delay"] = float(next(it, "0") or 0)
+        elif a == "--path":
+            o["path"] = next(it, None)
+        elif a == "--no-copy":
+            o["copy"] = False
+        else:
+            print(f"shadow-shot: unknown argument {a}", file=sys.stderr)
+            sys.exit(2)
+    return o
+
+
+def new_path():
+    os.makedirs(SHOTS, exist_ok=True)
+    return os.path.join(SHOTS, time.strftime("shadow_%Y-%m-%d_%H-%M-%S.png"))
+
+
+def niri_msg(*args, json_out=False):
+    if not shutil.which("niri") or not os.environ.get("NIRI_SOCKET"):
+        return None
+    cmd = ["niri", "msg"] + (["-j"] if json_out else []) + list(args)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    return r.stdout
+
+
+def wait_file(path, secs=4.0):
+    end = time.time() + secs
+    last = -1
+    while time.time() < end:
+        try:
+            n = os.path.getsize(path)
+            if n > 0 and n == last:          # written and no longer growing
+                return True
+            last = n
+        except OSError:
+            pass
+        time.sleep(0.08)
+    return os.path.exists(path) and os.path.getsize(path) > 0
+
+
+def focused_output():
+    out = niri_msg("focused-output", json_out=True)
+    try:
+        return json.loads(out)["name"] if out else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def capture_screen(path):
+    """The focused screen into `path`; True on success."""
+    if niri_msg("action", "screenshot-screen", "--write-to-disk", "true", "--show-pointer", "false",
+                "--path", path) is not None and wait_file(path):
+        return True
+    if shutil.which("grim"):
+        o = focused_output()
+        r = subprocess.run(["grim"] + (["-o", o] if o else []) + [path], capture_output=True)
+        return r.returncode == 0 and os.path.exists(path)
+    return False
+
+
+def capture_window(path):
+    if niri_msg("action", "screenshot-window", "--write-to-disk", "true", "--path", path) is not None \
+            and wait_file(path):
+        return True
+    return False
+
+
+def finish(path, copy, quiet=False):
+    if copy and shutil.which("wl-copy"):
+        with open(path, "rb") as f:
+            subprocess.run(["wl-copy", "--type", "image/png"], stdin=f)
+    if not quiet and shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-a", "shdntw//sakura", "-i", path, "撮影 Screenshot saved",
+                          path.replace(os.path.expanduser("~"), "~")])
+    print(path)
+
+
+def fail(msg):
+    print(f"shadow-shot: {msg}", file=sys.stderr)
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-a", "shdntw//sakura", "-u", "critical", "撮影 Screenshot failed", msg])
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------------------------------------- GTK parts
+def gtk(layer=True):
+    if layer and LAYER_LIB and os.environ.get("WAYLAND_DISPLAY") and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
+        env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
+        os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
+    os.environ.pop("LD_PRELOAD", None)
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+    ls = None
+    try:
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell as ls
+        if not ls.is_supported():
+            ls = None
+    except (ValueError, ImportError):
+        ls = None
+    return Gdk, GLib, Gtk, ls
+
+
+VOID, SURF, LINE, DIM, FG, EMBER = "#141414", "#1A1A1A", "#2C2C2C", "#8E8E8A", "#ECECE8", "#E8491D"
+PRISM = ("#FF2E88", "#2EE86B", "#22E5F0", "#FFB31A")
+
+
+def rgb(h, a=1.0):
+    h = h.lstrip("#")
+    return int(h[0:2], 16) / 255, int(h[2:4], 16) / 255, int(h[4:6], 16) / 255, a
+
+
+def ptext(cr, s, x, y, size=9, color=FG, bold=False):
+    """Text through Pango (Japanese falls back to Noto CJK), top-left at (x, y); returns its width."""
+    import gi
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Pango, PangoCairo
+    lay = PangoCairo.create_layout(cr)
+    lay.set_font_description(Pango.FontDescription.from_string(
+        f"JetBrains Mono, Noto Sans CJK JP {'Bold ' if bold else ''}{size}"))
+    lay.set_text(s, -1)
+    cr.set_source_rgba(*rgb(color))
+    cr.move_to(x, y)
+    PangoCairo.show_layout(cr, lay)
+    return lay.get_pixel_size()[0]
+
+
+def region(o):
+    """Freeze the screen, let the user drag a rectangle, save the crop."""
+    tmp = os.path.join(tempfile.gettempdir(), f"shadow-shot-{os.getpid()}.png")
+    if not capture_screen(tmp):
+        fail("couldn't capture the screen (niri msg / grim)")
+    Gdk, GLib, Gtk, ls = gtk()
+    from gi.repository import GdkPixbuf
+    pix = GdkPixbuf.Pixbuf.new_from_file(tmp)
+    tex = Gdk.Texture.new_for_pixbuf(pix)
+    pw, ph = pix.get_width(), pix.get_height()
+    st = {"a": None, "b": None, "done": None}
+
+    app = Gtk.Application(application_id="org.shdntw.sakura.Shot", flags=0)
+
+    def draw(_area, cr, w, h):
+        cr.save()
+        cr.scale(w / pw, h / ph)
+        Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
+        cr.paint()
+        cr.restore()
+        a, b = st["a"], st["b"]
+        cr.set_source_rgba(0, 0, 0, 0.45)
+        if a and b:
+            x0, y0, x1, y1 = min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])
+            cr.rectangle(0, 0, w, h)
+            cr.rectangle(x0, y0, x1 - x0, y1 - y0)
+            cr.set_fill_rule(1)          # even-odd: the selection stays bright
+            cr.fill()
+            cr.set_source_rgba(*rgb(EMBER))
+            cr.set_line_width(2)
+            cr.rectangle(x0, y0, x1 - x0, y1 - y0)
+            cr.stroke()
+            for i, c in enumerate(PRISM):
+                cr.set_source_rgba(*rgb(c))
+                cr.rectangle(x0 + i * 14, y0 - 4, 14, 3)
+                cr.fill()
+            sx, sy = pw / w, ph / h
+            label = f"{round((x1 - x0) * sx)} × {round((y1 - y0) * sy)}"
+            ty = y1 + 6 if y1 + 30 < h else y0 - 28
+            cr.set_source_rgba(*rgb(SURF, 0.92))
+            cr.rectangle(x0, ty, 14 + 8 * len(label), 22)
+            cr.fill()
+            ptext(cr, label, x0 + 7, ty + 3)
+        else:
+            cr.rectangle(0, 0, w, h)
+            cr.fill()
+        # the hint bar
+        hint = "撮影  DRAG AN AREA  ·  ENTER / SPACE WHOLE SCREEN  ·  ESC CANCEL"
+        tw = 8 * len(hint) + 30
+        cr.set_source_rgba(*rgb(SURF, 0.95))
+        cr.rectangle((w - tw) / 2, 24, tw, 32)
+        cr.fill()
+        cr.set_source_rgba(*rgb(EMBER))
+        cr.rectangle((w - tw) / 2, 24, 3, 32)
+        cr.fill()
+        ptext(cr, hint, (w - tw) / 2 + 16, 31)
+
+    def save(box, win):
+        w, h = win.get_width(), win.get_height()
+        sx, sy = pw / max(w, 1), ph / max(h, 1)
+        if box:
+            x0, y0, x1, y1 = box
+            x, y = max(0, round(x0 * sx)), max(0, round(y0 * sy))
+            cw, ch = min(pw - x, round((x1 - x0) * sx)), min(ph - y, round((y1 - y0) * sy))
+            if cw < 2 or ch < 2:
+                return
+            out = pix.new_subpixbuf(x, y, cw, ch)
+        else:
+            out = pix
+        path = o["path"] or new_path()
+        out.savev(path, "png", [], [])
+        st["done"] = path
+        win.close()
+
+    def activate(app):
+        win = Gtk.ApplicationWindow(application=app, title="撮影 Screenshot")
+        win.set_decorated(False)
+        if ls:
+            ls.init_for_window(win)
+            ls.set_layer(win, ls.Layer.OVERLAY)
+            ls.set_keyboard_mode(win, ls.KeyboardMode.EXCLUSIVE)
+            ls.set_exclusive_zone(win, -1)
+            ls.set_namespace(win, "shadow-shot")
+            for e in (ls.Edge.TOP, ls.Edge.BOTTOM, ls.Edge.LEFT, ls.Edge.RIGHT):
+                ls.set_anchor(win, e, True)
+        else:
+            win.fullscreen()
+        area = Gtk.DrawingArea(hexpand=True, vexpand=True)
+        area.set_draw_func(draw)
+        area.set_cursor(Gdk.Cursor.new_from_name("crosshair"))
+        win.set_child(area)
+        drag = Gtk.GestureDrag()
+
+        def begin(_g, x, y):
+            st["a"], st["b"] = (x, y), (x, y)
+            area.queue_draw()
+
+        def update(g, dx, dy):
+            ok, x, y = g.get_start_point()
+            st["b"] = (x + dx, y + dy)
+            area.queue_draw()
+
+        def end(g, dx, dy):
+            update(g, dx, dy)
+            a, b = st["a"], st["b"]
+            save((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])), win)
+
+        drag.connect("drag-begin", begin)
+        drag.connect("drag-update", update)
+        drag.connect("drag-end", end)
+        area.add_controller(drag)
+        keys = Gtk.EventControllerKey()
+
+        def key(_c, kv, _code, _mods):
+            name = Gdk.keyval_name(kv) or ""
+            if name == "Escape":
+                win.close()
+            elif name in ("Return", "KP_Enter", "space"):
+                save(None, win)
+            return True
+
+        keys.connect("key-pressed", key)
+        win.add_controller(keys)
+        win.present()
+
+    app.connect("activate", activate)
+    app.run([sys.argv[0]])
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    if st["done"]:
+        finish(st["done"], o["copy"], quiet=bool(o["path"]))
+    else:
+        sys.exit(1)
+
+
+def panel(o):
+    """The small 撮影 panel: pick what to capture."""
+    Gdk, GLib, Gtk, ls = gtk()
+    css = f"""
+    window.shot {{ background: {SURF}; border: 1px solid {LINE}; }}
+    .shot * {{ font-family: "JetBrains Mono", monospace; color: {FG}; }}
+    .shot .title {{ font-family: "shdntw sakura", "JetBrains Mono", monospace; font-size: 15px; letter-spacing: 3px; }}
+    .shot .p0 {{ background: {PRISM[0]}; }} .shot .p1 {{ background: {PRISM[1]}; }}
+    .shot .p2 {{ background: {PRISM[2]}; }} .shot .p3 {{ background: {PRISM[3]}; }}
+    .shot button.big {{ background: {VOID}; border: 1px solid {LINE}; border-radius: 0; padding: 14px 18px;
+                       min-width: 120px; box-shadow: none; background-image: none; }}
+    .shot button.big:hover, .shot button.big:focus-visible {{ border-color: {EMBER}; background: alpha({EMBER}, 0.12); }}
+    .shot button.big label.k {{ font-size: 22px; }}
+    .shot button.big label.n {{ font-size: 11px; letter-spacing: 2px; color: {DIM}; }}
+    .shot button.flat {{ background: transparent; border: 1px solid transparent; border-radius: 0; padding: 3px 9px;
+                        box-shadow: none; background-image: none; color: {DIM}; }}
+    .shot button.flat.on {{ border-color: {EMBER}; color: {EMBER}; }}
+    .shot .dim {{ color: {DIM}; font-size: 11px; }}
+    """
+    app = Gtk.Application(application_id="org.shdntw.sakura.ShotPanel", flags=0)
+    st = {"delay": int(o["delay"]), "pick": None}
+
+    def activate(app):
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css.encode())
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, 800)
+        win = Gtk.ApplicationWindow(application=app, title="撮影 Screenshot")
+        win.add_css_class("shot")
+        win.set_decorated(False)
+        if ls:
+            ls.init_for_window(win)
+            ls.set_layer(win, ls.Layer.OVERLAY)
+            ls.set_keyboard_mode(win, ls.KeyboardMode.EXCLUSIVE)
+            ls.set_namespace(win, "shadow-shot")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        strip = Gtk.Box()
+        for i in range(4):
+            p = Gtk.Box(hexpand=True)
+            p.set_size_request(-1, 2)
+            p.add_css_class(f"p{i}")
+            strip.append(p)
+        box.append(strip)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        for m in ("margin_top", "margin_bottom", "margin_start", "margin_end"):
+            inner.set_property(m, 18)
+        t = Gtk.Label(label="撮影 SCREENSHOT", xalign=0)
+        t.add_css_class("title")
+        inner.append(t)
+        row = Gtk.Box(spacing=10)
+
+        def pick(mode):
+            st["pick"] = mode
+            win.close()
+
+        for k, n, mode in (("範", "AREA", "region"), ("画", "SCREEN", "screen"), ("窓", "WINDOW", "window")):
+            b = Gtk.Button()
+            b.add_css_class("big")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            kl, nl = Gtk.Label(label=k), Gtk.Label(label=n)
+            kl.add_css_class("k")
+            nl.add_css_class("n")
+            v.append(kl)
+            v.append(nl)
+            b.set_child(v)
+            b.connect("clicked", lambda _b, m=mode: pick(m))
+            row.append(b)
+        inner.append(row)
+        opts = Gtk.Box(spacing=6)
+        lab = Gtk.Label(label="TIMER")
+        lab.add_css_class("dim")
+        opts.append(lab)
+        tbtn = []
+        for s in (0, 3, 5, 10):
+            b = Gtk.Button(label="OFF" if s == 0 else f"{s}s")
+            b.add_css_class("flat")
+            if s == st["delay"]:
+                b.add_css_class("on")
+
+            def setd(_b, s=s):
+                st["delay"] = s
+                for x, v in tbtn:
+                    (x.add_css_class if v == s else x.remove_css_class)("on")
+            b.connect("clicked", setd)
+            tbtn.append((b, s))
+            opts.append(b)
+        sp = Gtk.Box(hexpand=True)
+        opts.append(sp)
+        fb = Gtk.Button(label="開 FOLDER")
+        fb.add_css_class("flat")
+
+        def folder(_b):
+            os.makedirs(SHOTS, exist_ok=True)
+            subprocess.Popen(["xdg-open", SHOTS], start_new_session=True)
+            win.close()
+        fb.connect("clicked", folder)
+        opts.append(fb)
+        inner.append(opts)
+        hint = Gtk.Label(label="1 AREA · 2 SCREEN · 3 WINDOW · ESC CLOSE", xalign=0)
+        hint.add_css_class("dim")
+        inner.append(hint)
+        box.append(inner)
+        win.set_child(box)
+        keys = Gtk.EventControllerKey()
+
+        def key(_c, kv, _code, _mods):
+            name = Gdk.keyval_name(kv) or ""
+            if name == "Escape":
+                win.close()
+            elif name in ("1", "KP_1"):
+                pick("region")
+            elif name in ("2", "KP_2"):
+                pick("screen")
+            elif name in ("3", "KP_3"):
+                pick("window")
+            else:
+                return False
+            return True
+        keys.connect("key-pressed", key)
+        win.add_controller(keys)
+        win.present()
+
+    app.connect("activate", activate)
+    app.run([sys.argv[0]])
+    if st["pick"]:
+        # a fresh process: the panel's window is gone from the screen before the capture
+        args = [os.path.realpath(__file__), st["pick"], "--delay", str(st["delay"] + 0.25)]
+        if not o["copy"]:
+            args.append("--no-copy")
+        env = {k: v for k, v in os.environ.items() if k != "LD_PRELOAD"}
+        os.execve(sys.executable, [sys.executable, *args], env)
+
+
+def main():
+    o = parse(sys.argv[1:])
+    if o["mode"] == "panel":
+        panel(o)
+        return
+    if o["delay"] > 0:
+        time.sleep(o["delay"])
+    if o["mode"] == "region":
+        region(o)
+        return
+    path = o["path"] or new_path()
+    ok = capture_screen(path) if o["mode"] == "screen" else capture_window(path)
+    if not ok:
+        fail("couldn't capture the " + o["mode"] + (" (niri msg / grim)" if o["mode"] == "screen" else
+                                                    " (needs niri 25.08+ or sakura)"))
+    finish(path, o["copy"], quiet=bool(o["path"]))
+
+
+if __name__ == "__main__":
+    main()

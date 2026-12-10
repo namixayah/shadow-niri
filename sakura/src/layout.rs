@@ -153,8 +153,10 @@ impl Layout {
     }
 
     fn push_ws(&mut self) -> usize {
-        let id = self.next_ws;
-        self.next_ws += 1;
+        // ids are unique across every screen's workspaces (waybar and `niri msg` key on them)
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.next_ws = id + 1;
         self.ws.push(Workspace::new(id));
         self.ws.len() - 1
     }
@@ -214,8 +216,16 @@ impl Layout {
 
     // ------------------------------------------------------------------ adding / removing
     pub fn add(&mut self, w: WinId, floating: Option<(f64, f64)>, area: Rect) {
+        let i = self.active;
+        self.insert(i, w, floating, area);
+        self.tidy();
+    }
+
+    /// Puts a window on workspace i without tidying (so the workspace it came from survives until the
+    /// caller has decided where the view goes).
+    fn insert(&mut self, i: usize, w: WinId, floating: Option<(f64, f64)>, area: Rect) {
         let width = self.cfg.default_width;
-        let ws = self.cur_mut();
+        let ws = &mut self.ws[i];
         if let Some((fw, fh)) = floating {
             let fw = fw.min(area.w - 40.0).max(120.0);
             let fh = fh.min(area.h - 40.0).max(80.0);
@@ -227,7 +237,6 @@ impl Layout {
             ws.active_col = at;
             ws.focus_floating = false;
         }
-        self.tidy();
     }
 
     pub fn remove(&mut self, w: WinId) {
@@ -368,11 +377,9 @@ impl Layout {
             self.fullscreen = None;
         }
         let cur = self.ws[self.active].id;
-        // add into target
+        // add into target (no tidy yet: the workspace it left, now maybe empty, is still the one in view)
         let ti = self.ws.iter().position(|x| x.id == tid).unwrap();
-        self.active = ti;
-        self.add(w, floating, area);
-        let ti = self.ws.iter().position(|x| x.id == tid).unwrap();
+        self.insert(ti, w, floating, area);
         if follow {
             self.previous = self.ws.iter().position(|x| x.id == cur).unwrap_or(0);
             self.active = ti;
@@ -582,6 +589,36 @@ impl Layout {
         if is != floating {
             self.toggle_floating(w, area);
         }
+    }
+
+    /// A floating window's rectangle, relative to its screen's working area (what move_floating sets).
+    pub fn floating_rect(&self, w: WinId) -> Option<Rect> {
+        self.ws.iter().flat_map(|ws| ws.floating.iter()).find(|f| f.id == w).map(|f| f.rect)
+    }
+
+    /// Takes a window out of this screen's layout, keeping whether it floated (for moving it to another screen).
+    pub fn take(&mut self, w: WinId) -> Option<Option<(f64, f64)>> {
+        let i = self.ws_of(w)?;
+        let fl = self.ws[i].floating.iter().find(|f| f.id == w).map(|f| (f.rect.w, f.rect.h));
+        self.remove(w);
+        Some(fl)
+    }
+
+    /// Workspaces of a screen that went away: appended here (before the trailing empty one).
+    pub fn adopt(&mut self, mut other: Layout) {
+        let cur = self.ws[self.active].id;
+        let at = self.ws.len().saturating_sub(1);
+        let moved: Vec<Workspace> = other.ws.drain(..).filter(|w| !w.is_empty()).map(|mut w| {
+            if w.is_shelf() && self.ws.iter().any(|x| x.is_shelf()) {
+                w.name = None;
+            }
+            w
+        }).collect();
+        for (k, w) in moved.into_iter().enumerate() {
+            self.ws.insert(at + k, w);
+        }
+        self.active = self.ws.iter().position(|w| w.id == cur).unwrap_or(0);
+        self.tidy();
     }
 
     pub fn move_floating(&mut self, w: WinId, x: f64, y: f64) {

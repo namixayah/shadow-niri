@@ -61,6 +61,10 @@ pub struct Deco {
     cursor_tried: bool,
     /// the screen's scale: everything is laid out in logical pixels and drawn at this
     pub scale: f64,
+    /// the screen's logical position: shapes are given in global coordinates, drawn relative to it
+    pub origin: (f64, f64),
+    /// leave the pointer out (screenshots)
+    pub no_cursor: bool,
 }
 
 impl Deco {
@@ -74,6 +78,7 @@ impl Deco {
     }
     pub fn rect(&mut self, key: &str, r: Rect, color: [f32; 4]) -> Elem {
         let s = if self.scale > 0.0 { self.scale } else { 1.0 };
+        let r = Rect::new(r.x - self.origin.0, r.y - self.origin.1, r.w, r.h);
         // snap both edges to physical pixels so lines stay crisp at 1.25 / 1.5
         let (x0, y0) = ((r.x * s).round(), (r.y * s).round());
         let (x1, y1) = (((r.x + r.w) * s).round().max(x0 + 1.0), ((r.y + r.h) * s).round().max(y0 + 1.0));
@@ -98,6 +103,7 @@ pub fn text_el(r: &mut GlesRenderer, text: &mut Text, style: Style, s: &str, px:
     let sc = text.scale.max(0.25);
     let (buf, (w, h)) = text.render(style, s, px * sc as f32, hex(color))?;
     let (lw, lh) = ((w as f64 / sc).round() as i32, (h as f64 / sc).round() as i32);
+    let (x, y) = (x - text.origin.0, y - text.origin.1);
     let e = MemoryRenderBufferRenderElement::from_buffer(
         r,
         ((x * sc).round(), (y * sc).round()),
@@ -134,18 +140,20 @@ fn load_cursor(scale: f64) -> Option<(MemoryRenderBuffer, (i32, i32), (i32, i32)
     Some((buf, (img.xhot as i32, img.yhot as i32), (img.width as i32, img.height as i32)))
 }
 
-fn layer_elems(r: &mut GlesRenderer, output: &Output, layer: Layer, og: Point<i32, Physical>, out: &mut Vec<Elem>) {
+fn layer_elems(r: &mut GlesRenderer, output: &Output, layer: Layer, out: &mut Vec<Elem>) {
     let map = layer_map_for_output(output);
     let s = output.current_scale().fractional_scale();
     for l in map.layers_on(layer).rev() {
         let Some(g) = map.layer_geometry(l) else { continue };
-        let loc = og + g.loc.to_physical_precise_round(s);
+        // layer geometry is relative to its screen: drawn as is
+        let loc: Point<i32, Physical> = g.loc.to_physical_precise_round(s);
         let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = l.render_elements(r, loc, Scale::from(s), 1.0);
         out.extend(els.into_iter().map(Elem::Surface));
     }
 }
 
-/// Builds the frame for the (single, primary) output.
+/// Builds the frame for the screen swapped in as `state.output` (see State::with_mon), in its own
+/// physical pixels.
 pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
     let mut out: Vec<Elem> = vec![];
     let Some(output) = state.output.clone() else { return out };
@@ -158,12 +166,19 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
     }
     state.deco.scale = sc;
     state.text.scale = sc;
-    let og: Point<i32, Physical> = state.space.output_geometry(&output).map(|g| g.loc.to_physical_precise_round(sc)).unwrap_or_default();
+    let ogeo = state.space.output_geometry(&output).unwrap_or_default();
+    let ol = ogeo.loc;
+    state.deco.origin = (ol.x as f64, ol.y as f64);
+    state.text.origin = (ol.x as f64, ol.y as f64);
+    // a window / layer / popup at global logical `p` lands at (p - screen origin) × scale on this screen
+    let to_phys = |p: smithay::utils::Point<i32, smithay::utils::Logical>| -> Point<i32, Physical> { (p - ol).to_physical_precise_round(sc) };
 
-    // ---- cursor
+    // ---- cursor (only on the screen it is on)
     let ptr = state.pointer.current_location();
-    let cursor_loc: Point<i32, Physical> = ((ptr.x * sc).round() as i32, (ptr.y * sc).round() as i32).into();
-    match &state.cursor_status {
+    let on_here = ogeo.to_f64().contains(ptr) && !state.deco.no_cursor;
+    let cursor_loc: Point<i32, Physical> = (((ptr.x - ol.x as f64) * sc).round() as i32, ((ptr.y - ol.y as f64) * sc).round() as i32).into();
+    let cursor_status = if on_here { state.cursor_status.clone() } else { CursorImageStatus::Hidden };
+    match &cursor_status {
         CursorImageStatus::Surface(s) => {
             let hot = with_states(s, |st| {
                 st.data_map.get::<std::sync::Mutex<CursorImageAttributes>>().map(|a| a.lock().unwrap().hotspot).unwrap_or_default()
@@ -218,23 +233,23 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         out.extend(p);
     }
 
-    layer_elems(r, &output, Layer::Overlay, og, &mut out);
+    layer_elems(r, &output, Layer::Overlay, &mut out);
 
     let placed = state.placed.clone();
     let fullscreen = placed.iter().find(|p| p.fullscreen).copied();
     if let Some(p) = fullscreen {
         if let Some(d) = state.wins.get(&p.id) {
-            let loc = state.space.element_location(&d.window).unwrap_or_default().to_physical_precise_round(sc);
+            let loc = to_phys(state.space.element_location(&d.window).unwrap_or_default());
             let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = d.window.render_elements(r, loc, Scale::from(sc), 1.0);
             out.extend(els.into_iter().map(Elem::Surface));
             out.push(state.deco.rect("fs-bg", full, rgba("#000000", 1.0)));
         }
-        layer_elems(r, &output, Layer::Background, og, &mut out);
+        layer_elems(r, &output, Layer::Background, &mut out);
         state.deco.end();
         return out;
     }
 
-    layer_elems(r, &output, Layer::Top, og, &mut out);
+    layer_elems(r, &output, Layer::Top, &mut out);
 
     // floating windows (front first), then tiled ones; popups come with their window
     let mut order: Vec<_> = placed.iter().filter(|p| p.floating).rev().copied().collect();
@@ -248,7 +263,7 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         let Some(d) = state.wins.get(&p.id) else { continue };
         let window = d.window.clone();
         let (app, title) = State::app_id_title(&window);
-        let loc = state.space.element_location(&window).unwrap_or_default().to_physical_precise_round(sc);
+        let loc = to_phys(state.space.element_location(&window).unwrap_or_default());
         let popups: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = {
             // popups above the window itself
             let mut v = vec![];
@@ -270,8 +285,8 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         title_bar(state, r, p.id, &app, &title, p.tile, p.focused, &mut out);
     }
 
-    layer_elems(r, &output, Layer::Bottom, og, &mut out);
-    layer_elems(r, &output, Layer::Background, og, &mut out);
+    layer_elems(r, &output, Layer::Bottom, &mut out);
+    layer_elems(r, &output, Layer::Background, &mut out);
     state.deco.end();
     out
 }

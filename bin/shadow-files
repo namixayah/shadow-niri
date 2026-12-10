@@ -74,6 +74,11 @@ window.files { background: #141414; color: #ECECE8; }
 .files columnview header button { color: #8E8E8A; font-size: 11px; letter-spacing: 2px; border: none;
                                   border-bottom: 1px solid #2C2C2C; }
 .files .name { font-size: 12px; }
+.files .pick { background: #141414; border-top: 1px solid #FF5A1F; padding: 8px 12px; }
+.files .pick .what { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: #FF5A1F; font-size: 13px; }
+.files .pick button.accept { background: #FF5A1F; color: #0A0A0A; font-weight: bold; padding: 4px 18px; }
+.files .pick button.accept:disabled { background: #3A2A22; color: #6E6E6A; }
+.files .pick entry { min-width: 260px; }
 .files .status { background: #1A1A1A; border-top: 1px solid #2C2C2C; padding: 4px 12px; color: #8E8E8A; font-size: 11px; }
 .files .status .busy { color: #FFB31A; }
 .files .empty { color: #3D3D3D; font-family: "shdntw sakura", "JetBrains Mono", monospace; font-size: 28px; }
@@ -240,6 +245,20 @@ class Thumbs:
 
 # ------------------------------------------------------------------ the window
 
+def filter_match(rules, info):
+    """rules: [(0, glob) | (1, mime)] as in the portal's filters; True when any rule matches"""
+    import fnmatch
+    name = (info.get_name() or "").casefold()
+    types = {info.get_content_type() or "", Gio.content_type_guess(info.get_name() or "", None)[0] or ""}
+    for kind, pat in rules:
+        if kind == 0 and fnmatch.fnmatch(name, pat.casefold()):
+            return True
+        if kind == 1 and any(t and (pat == t or Gio.content_type_is_a(t, Gio.content_type_from_mime_type(pat) or pat)
+                                    or (pat.endswith("/*") and t.startswith(pat[:-1]))) for t in types):
+            return True
+    return not rules
+
+
 class FilesWindow(Gtk.ApplicationWindow):
     def __init__(self, app, folder, select=None):
         super().__init__(application=app, title="ファイル FILES")
@@ -343,6 +362,9 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.empty.set_can_target(False)
         paned.set_end_child(overlay)
 
+        if app.pick:
+            root.append(self.pick_bar())
+
         # ---- status bar
         sb = Gtk.Box(spacing=12)
         sb.add_css_class("status")
@@ -378,6 +400,106 @@ class FilesWindow(Gtk.ApplicationWindow):
         b.connect("clicked", cb)
         return b
 
+    # ---- picker (shadow-files --pick: the file chooser apps get through the portal) ------------------------
+    def pick_bar(self):
+        pick = self.app.pick
+        bar = Gtk.Box(spacing=10)
+        bar.add_css_class("pick")
+        verb = {"open": "開 OPEN", "save": "保存 SAVE", "folder": "選 SELECT FOLDER"}[pick["mode"]]
+        what = Gtk.Label(label=pick.get("title") or verb, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        what.add_css_class("what")
+        bar.append(what)
+        self.name_entry = Gtk.Entry(hexpand=True, placeholder_text="file name")
+        self.name_entry.set_text(pick.get("name") or "")
+        self.name_entry.connect("activate", lambda *_: self.pick_accept())
+        self.name_entry.connect("changed", lambda *_: self.pick_sensitive())
+        self.name_entry.set_visible(pick["mode"] == "save")
+        bar.append(self.name_entry)
+        if pick["mode"] != "save":
+            bar.append(Gtk.Box(hexpand=True))
+        self.filter_drop = None
+        if pick["filters"]:
+            names = Gtk.StringList.new([f[0] for f in pick["filters"]])
+            self.filter_drop = Gtk.DropDown(model=names)
+            self.filter_drop.set_selected(pick.get("current", 0))
+            self.filter_drop.connect("notify::selected", lambda *_: self.refilter())
+            bar.append(self.filter_drop)
+        cancel = self.button("CANCEL", "Cancel (Esc)", lambda *_: self.pick_done(None))
+        bar.append(cancel)
+        self.accept_btn = Gtk.Button(label=(pick.get("accept") or verb.split(" ", 1)[1]).upper())
+        self.accept_btn.add_css_class("accept")
+        self.accept_btn.connect("clicked", lambda *_: self.pick_accept())
+        bar.append(self.accept_btn)
+        self.sel.connect("selection-changed", lambda *_: self.pick_sensitive())
+        GLib.idle_add(lambda: self.pick_sensitive() or (self.name_entry.grab_focus() if pick["mode"] == "save"
+                                                        else self.view_widget().grab_focus()) and False)
+        return bar
+
+    def pick_filter(self):
+        flts = self.app.pick["filters"]
+        if not flts:
+            return None
+        i = self.filter_drop.get_selected() if getattr(self, "filter_drop", None) else self.app.pick.get("current", 0)
+        return flts[i] if 0 <= i < len(flts) else None
+
+    def pick_sensitive(self):
+        mode = self.app.pick["mode"]
+        if mode == "save":
+            ok = bool(self.name_entry.get_text().strip())
+        elif mode == "folder":
+            ok = True
+        else:
+            ok = any(not is_dir(i) for i in self.selected())
+        self.accept_btn.set_sensitive(ok)
+
+    def pick_accept(self):
+        pick = self.app.pick
+        mode = pick["mode"]
+        if mode == "open":
+            files = [info_file(i) for i in self.selected() if not is_dir(i)]
+            if not files:
+                return
+            self.pick_done(files if pick["multiple"] else files[:1])
+        elif mode == "folder":
+            dirs = [info_file(i) for i in self.selected() if is_dir(i)]
+            self.pick_done((dirs if pick["multiple"] else dirs[:1]) or [self.folder])
+        else:
+            name = self.name_entry.get_text().strip()
+            if not name:
+                return
+            target = self.folder.get_child_for_display_name(name) if "/" not in name else Gio.File.new_for_path(
+                os.path.expanduser(name) if name.startswith(("~", "/")) else os.path.join(self.folder.get_path() or "", name))
+            try:
+                kind = target.query_file_type(Gio.FileQueryInfoFlags.NONE, None)
+            except GLib.Error:
+                kind = Gio.FileType.UNKNOWN
+            if kind == Gio.FileType.DIRECTORY:
+                self.navigate(target)
+                self.name_entry.set_text(pick.get("name") or "")
+                return
+            if target.query_exists(None):
+                d = Gtk.AlertDialog(message=f"Replace “{target.get_basename()}”?",
+                                    detail="A file with this name already exists here. Saving overwrites it.",
+                                    buttons=["CANCEL", "REPLACE"], cancel_button=0, default_button=0)
+
+                def chosen(dlg, res):
+                    try:
+                        if dlg.choose_finish(res) == 1:
+                            self.pick_done([target])
+                    except GLib.Error:
+                        pass
+                d.choose(self, None, chosen)
+                return
+            self.pick_done([target])
+
+    def pick_done(self, files):
+        pick = self.app.pick
+        if files is not None:
+            pick["result"] = [f.get_uri() for f in files]
+            flt = self.pick_filter()
+            pick["chosen_filter"] = self.app.pick["filters"].index(flt) if flt else -1
+        self.app.quit()
+
     # ---- model --------------------------------------------------------------------------------------------
     def keep(self, info):
         name = info.get_display_name() or info.get_name()
@@ -385,6 +507,13 @@ class FilesWindow(Gtk.ApplicationWindow):
             return False
         if self.query and self.query not in name.casefold():
             return False
+        pick = self.app.pick
+        if pick and not is_dir(info):
+            if pick["mode"] == "folder":
+                return False
+            flt = self.pick_filter()
+            if flt and not filter_match(flt[1], info):
+                return False
         return True
 
     def order(self, a, b, *_):
@@ -783,7 +912,13 @@ class FilesWindow(Gtk.ApplicationWindow):
 
     # ---- opening ------------------------------------------------------------------------------------------
     def on_activate(self, _view, pos):
-        self.open_infos([self.sel.get_item(pos)])
+        info = self.sel.get_item(pos)
+        if self.app.pick and not is_dir(info):
+            if self.app.pick["mode"] == "save":
+                self.name_entry.set_text(info.get_display_name() or info.get_name())
+            self.pick_accept()
+            return
+        self.open_infos([info])
 
     def open_infos(self, infos):
         folders = [i for i in infos if is_dir(i)]
@@ -791,7 +926,7 @@ class FilesWindow(Gtk.ApplicationWindow):
             self.navigate(info_file(folders[0]))
             return
         for i in folders:
-            self.app.new_window(info_file(i))
+            self.app.new_window(info_file(i), gui=True)
         files = [info_file(i) for i in infos if not is_dir(i)]
         for f in files:
             self.launch_default(f)
@@ -1169,7 +1304,7 @@ class FilesWindow(Gtk.ApplicationWindow):
     def setup_actions(self):
         acts = {
             "open": lambda: self.open_infos(self.selected()),
-            "open-new": lambda: [self.app.new_window(info_file(i)) for i in self.selected() if is_dir(i)],
+            "open-new": lambda: [self.app.new_window(info_file(i), gui=True) for i in self.selected() if is_dir(i)],
             "terminal": lambda: self.open_terminal(next((info_file(i) for i in self.selected() if is_dir(i)), None)),
             "cut": lambda: self.clip(True), "copy": lambda: self.clip(False), "paste": self.paste,
             "rename": self.rename, "trash": lambda: self.trash(), "delete": lambda: self.delete_forever(),
@@ -1361,6 +1496,16 @@ class FilesWindow(Gtk.ApplicationWindow):
             self.loc_stack.set_visible_child_name("crumbs")
             self.view_widget().grab_focus()
             return True
+        if self.app.pick and kv == K.KEY_Escape and not typing:
+            self.pick_done(None)
+            return True
+        if self.app.pick and kv in (K.KEY_Return, K.KEY_KP_Enter) and not typing and self.selected():
+            sel = self.selected()
+            if len(sel) == 1 and is_dir(sel[0]) and self.app.pick["mode"] != "folder":
+                self.navigate(info_file(sel[0]))
+            else:
+                self.pick_accept()
+            return True
         if alt and kv == K.KEY_Left:
             self.go_back()
         elif alt and kv == K.KEY_Right:
@@ -1380,7 +1525,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         elif ctrl and shift and kv in (K.KEY_n, K.KEY_N):
             self.new_folder()
         elif ctrl and kv in (K.KEY_n, K.KEY_N):
-            self.app.new_window(self.folder)
+            self.app.new_window(self.folder, gui=True)
         elif ctrl and kv in (K.KEY_w, K.KEY_W):
             self.close()
         elif ctrl and kv in (K.KEY_t, K.KEY_T):
@@ -1459,9 +1604,14 @@ class FilesApp(Gtk.Application):
       <method name="ShowItemProperties"><arg type="as" name="uris" direction="in"/><arg type="s" name="startup_id" direction="in"/></method>
     </interface></node>"""
 
-    def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+    def __init__(self, pick=None):
+        self.pick = pick
+        if pick:   # a picker is its own short-lived process: never the shared FILES instance
+            super().__init__(application_id=APP_ID + ".Picker", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        else:
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.cut = set()
+        self.force_gui = False
         self.volumes_changed = []
         self.settings_path = os.path.join(GLib.get_user_config_dir(), "shadow-niri", "files.json")
         try:
@@ -1488,7 +1638,8 @@ class FilesApp(Gtk.Application):
         self.volume_monitor = Gio.VolumeMonitor.get()
         for sig in ("volume-added", "volume-removed", "volume-changed", "mount-added", "mount-removed", "mount-changed"):
             self.volume_monitor.connect(sig, lambda *_: self.notify_volumes())
-        self.own_filemanager1()
+        if not self.pick:
+            self.own_filemanager1()
 
     def notify_volumes(self):
         for cb in list(self.volumes_changed):
@@ -1521,7 +1672,7 @@ class FilesApp(Gtk.Application):
             elif method == "ShowItemProperties":
                 for u in uris:
                     f = Gio.File.new_for_uri(u)
-                    w = self.new_window(f.get_parent() or f, select=f)
+                    w = self.new_window(f.get_parent() or f, select=f, gui=True)
                     info = f.query_info(ATTRS, Gio.FileQueryInfoFlags.NONE, None)
                     info.set_attribute_object("standard::file", f)
                     GLib.timeout_add(300, lambda w=w, info=info: w.properties([info]) or False)
@@ -1529,12 +1680,41 @@ class FilesApp(Gtk.Application):
             self.release()
         invocation.return_value(None)
 
-    def new_window(self, folder, select=None):
+    def tui_open(self, folder, select=None):
+        """TUI mode (settings.json "ui": "tui"): folders open in yazi inside kitty instead of a FILES window"""
+        if self.pick or self.force_gui:
+            return False
+        try:
+            import json
+            with open(os.path.join(GLib.get_user_config_dir(), "shadow-niri", "settings.json")) as f:
+                if json.load(f).get("ui") != "tui":
+                    return False
+        except (OSError, ValueError):
+            return False
+        kitty, yazi = shutil.which("kitty"), shutil.which("yazi")
+        path = (select or folder).get_path() if (select or folder) else GLib.get_home_dir()
+        if not (kitty and yazi and path):
+            return False
+        subprocess.Popen([kitty, "--class", "org.shdntw.sakura.FilesTui", "--title", "ファイル FILES — yazi",
+                          yazi, path], start_new_session=True, stdin=subprocess.DEVNULL)
+        return True
+
+    def new_window(self, folder, select=None, gui=False):
+        if not gui and self.tui_open(folder, select):
+            return None
         w = FilesWindow(self, folder or Gio.File.new_for_path(GLib.get_home_dir()), select)
         w.present()
         return w
 
     def do_activate(self):
+        if self.pick:
+            folder = Gio.File.new_for_path(self.pick.get("folder") or GLib.get_home_dir())
+            if not folder.query_exists(None):
+                folder = Gio.File.new_for_path(GLib.get_home_dir())
+            w = self.new_window(folder, gui=True)
+            w.set_title(self.pick.get("title") or "ファイル FILES")
+            w.connect("close-request", lambda *_: self.quit() or False)
+            return
         self.new_window(None)
 
     def do_open(self, files, _n, _hint):
@@ -1559,9 +1739,46 @@ def check():
     print(json.dumps(out, indent=1))
 
 
+def pick_main(argv):
+    """shadow-files --pick open|save|folder [--multiple] [--title T] [--accept L] [--name N] [--folder DIR]
+                       [--filter 'Images|*.png;*.jpg;image/jpeg'] … [--current-filter N]
+    prints the chosen file URIs one per line (then 'filter N' when filters were given); exit 1 on cancel"""
+    import argparse
+    ap = argparse.ArgumentParser(prog="shadow-files --pick")
+    ap.add_argument("--pick", choices=("open", "save", "folder"), required=True)
+    ap.add_argument("--multiple", action="store_true")
+    ap.add_argument("--title")
+    ap.add_argument("--accept")
+    ap.add_argument("--name")
+    ap.add_argument("--folder")
+    ap.add_argument("--filter", action="append", default=[])
+    ap.add_argument("--current-filter", type=int, default=0)
+    a = ap.parse_args(argv)
+    filters = []
+    for spec in a.filter:
+        label, _, pats = spec.partition("|")
+        rules = [(1 if "/" in p else 0, p) for p in pats.split(";") if p]
+        filters.append((label or pats, rules))
+    pick = {"mode": a.pick, "multiple": a.multiple, "title": a.title, "accept": a.accept, "name": a.name,
+            "folder": os.path.expanduser(a.folder) if a.folder else None, "filters": filters,
+            "current": a.current_filter if 0 <= a.current_filter < len(filters) else 0, "result": None}
+    FilesApp(pick).run([sys.argv[0]])
+    if not pick["result"]:
+        return 1
+    for u in pick["result"]:
+        print(u)
+    if filters:
+        print(f"filter {pick.get('chosen_filter', -1)}")
+    return 0
+
+
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--select"]
+    if any(a == "--pick" or a.startswith("--pick=") for a in sys.argv[1:]):
+        sys.exit(pick_main(sys.argv[1:]))
+    args = [a for a in sys.argv[1:] if a not in ("--select", "--gui")]
     if "--check" in args:
         check()
         sys.exit(0)
-    sys.exit(FilesApp().run([sys.argv[0], *args]))
+    app = FilesApp()
+    app.force_gui = "--gui" in sys.argv[1:]
+    sys.exit(app.run([sys.argv[0], *args]))

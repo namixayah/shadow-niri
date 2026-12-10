@@ -64,6 +64,8 @@ PKGS=(
   pacman-contrib jq librsvg git pciutils
   # ファイル FILES: trash, drives, phones and network shares (gvfs), mounting without root (udisks2)
   gvfs udisks2
+  # 撮影 shadow-shot: grim is the fallback when the compositor can't capture itself
+  grim
   # fonts: mono + Japanese labels, plus Latin + emoji so Discord / Firefox never show boxes
   ttf-jetbrains-mono ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
 )
@@ -95,6 +97,10 @@ system_part() {
   # root helper that installs the Craft apps' own checksum-verified packages (system/artcraft/)
   echo "■ lock screen (PAM) · ArtCraft installs without a password for sudo users"
   $SUDO install -Dm644 "$HERE/system/pam.d-shadow-lock" /etc/pam.d/shadow-lock
+  # 選 the file chooser every app gets (portal backend: ファイル FILES, or yazi in TUI mode; no Nautilus)
+  $SUDO install -Dm644 "$HERE/system/portal/shdntw.portal" /usr/share/xdg-desktop-portal/portals/shdntw.portal
+  $SUDO install -Dm644 "$HERE/system/portal/org.freedesktop.impl.portal.desktop.shdntw.service" \
+    /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.shdntw.service
   $SUDO install -Dm755 -o root -g root "$HERE/system/artcraft/artcraft-root" /usr/lib/shadow-niri/artcraft-root
   $SUDO install -Dm644 "$HERE/system/artcraft/org.shdntw.sakura.artcraft.policy" /usr/share/polkit-1/actions/org.shdntw.sakura.artcraft.policy
   $SUDO install -Dm644 "$HERE/system/artcraft/49-shdntw-artcraft.rules" /etc/polkit-1/rules.d/49-shdntw-artcraft.rules
@@ -176,9 +182,17 @@ user_part() {
 Name=org.freedesktop.FileManager1
 Exec=$HERE/bin/shadow-files --gapplication-service
 EOF
+  echo "■ 選 file chooser → ファイル FILES for every app's open / save dialog (yazi in TUI mode)"
+  "$HERE/bin/shadow-fix" apply picker </dev/null >/dev/null 2>&1 \
+    || echo "  ▲ couldn't set the file chooser portal — 修理 FIX CENTER → File pickers"
   update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
   xdg-mime default org.shdntw.sakura.Files.desktop inode/directory application/x-gnome-saved-search 2>/dev/null \
     || echo "  ▲ couldn't set the default file manager (xdg-utils missing?) — 修理 FIX CENTER → Folders"
+  # a desktop-specific list (niri-mimeapps.list) wins over mimeapps.list: don't let an old one keep Nautilus
+  for f in "$CFG/niri-mimeapps.list" "$CFG/sakura-mimeapps.list"; do
+    [[ -f $f ]] && grep -q '^inode/directory=' "$f" \
+      && sed -i 's|^inode/directory=.*|inode/directory=org.shdntw.sakura.Files.desktop;|' "$f"
+  done
 
   # anything the desktop needs and the system part didn't get (or --user alone): install it now
   "$HERE/bin/shadow-need" --core </dev/null || echo "  ▲ some packages are still missing — shadow-need --core"

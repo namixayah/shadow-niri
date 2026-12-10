@@ -8,19 +8,28 @@ if [ -n "$SHELL" ] && grep -q "$SHELL" /etc/shells && [ "$1" != '-l' ]; then
 fi
 [ "$1" = '-l' ] && shift
 fallback() {
+  [ -t 1 ] && printf '\033[H\033[2J'
   echo "sakura-session: $1" >&2
   logger -t sakura-session "$1" 2>/dev/null
   if [ -x /usr/local/bin/sakura-wm-session ]; then exec /usr/local/bin/sakura-wm-session; fi
-  exec niri-session
+  if command -v systemd-cat >/dev/null 2>&1; then exec systemd-cat -t niri-session niri-session; fi
+  exec niri-session 2>/dev/null
 }
 [ -x /usr/local/bin/sakura ] || fallback "sakura isn't built (./sakura/build.sh) — sakura-wm / niri instead"
 command -v systemctl >/dev/null 2>&1 || fallback "no systemd — sakura-wm / niri instead"
 for u in sakura.service sakura-wm.service niri.service; do
   if systemctl --user -q is-active "$u"; then echo "A desktop session ($u) is already running."; exit 1; fi
 done
-systemctl --user reset-failed
-systemctl --user import-environment
-command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --all
+# the login console shows whatever is printed here until the compositor's first frame: keep it blank
+[ -t 1 ] && printf '\033[H\033[2J\033[?25l'
+systemctl --user reset-failed 2>/dev/null
+# hand the login environment to the user services (portals, polkit, notifications). A bare
+# `import-environment` (every variable) is deprecated and prints a warning on the console: name them.
+VARS="WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE XDG_SESSION_ID XDG_SEAT XDG_VTNR XDG_RUNTIME_DIR XDG_DATA_DIRS XDG_CONFIG_DIRS PATH HOME USER LANG LC_ALL SHELL SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS NIRI_SOCKET XCURSOR_THEME XCURSOR_SIZE QT_QPA_PLATFORMTHEME GTK_THEME TERMINAL EDITOR"
+set --
+for v in $VARS; do eval "[ -n \"\${$v+x}\" ]" && set -- "$@" "$v"; done
+[ $# -gt 0 ] && systemctl --user import-environment "$@" 2>/dev/null
+command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --systemd "$@" >/dev/null 2>&1
 start=$(date +%s)
 systemctl --user --wait start sakura.service
 rc=$?

@@ -162,6 +162,11 @@ else bad "folders open in ${fm:-nothing} instead of ファイル FILES"
      FIXES+=("xdg-mime default org.shdntw.sakura.Files.desktop inode/directory"); fi
 [[ -f $HOME/.local/share/dbus-1/services/org.freedesktop.FileManager1.service ]] \
   || note "\"show in folder\" from other apps isn't routed to ファイル FILES yet — run ./install.sh --user"
+if [[ -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]] \
+   && grep -qs '^org.freedesktop.impl.portal.FileChooser=shdntw' "${XDG_CONFIG_HOME:-$HOME/.config}/xdg-desktop-portal/niri-portals.conf"; then
+  ok "open / save dialogs: 選 shdntw chooser (ファイル FILES, yazi in TUI mode)"
+else bad "open / save dialogs don't use the shdntw chooser (GNOME's never opens without Nautilus)"
+     FIXES+=("shadow-fix apply picker"); fi
 
 # ------------------------------------------------------------------ 5. live test: start each app for a moment
 if (( LIVE )) && [[ -n ${WAYLAND_DISPLAY:-} ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0")' 2>/dev/null; then

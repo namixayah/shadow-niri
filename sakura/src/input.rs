@@ -50,8 +50,10 @@ pub fn start_move(state: &mut State, id: WinId) {
     if !state.layout.is_floating(id) {
         return;
     }
-    if let Some(p) = state.placed.iter().find(|p| p.id == id) {
-        state.moving = Some((id, state.pointer.current_location(), (p.tile.x, p.tile.y)));
+    // the drag moves the layout's own rectangle (relative to the working area): starting from the tile's
+    // screen position made the window jump by the bar height (and by the screen's offset) on the first move
+    if let Some(r) = state.layout.floating_rect(id) {
+        state.moving = Some((id, state.pointer.current_location(), (r.x, r.y)));
     }
 }
 
@@ -60,7 +62,14 @@ pub fn process_input_event<B: InputBackend>(state: &mut State, event: InputEvent
         InputEvent::Keyboard { event } => key::<B>(state, event),
         InputEvent::PointerMotion { event } => {
             let delta = event.delta();
-            let pos = clamp(state, state.pointer.current_location() + delta);
+            // a game / 3D app that locked the pointer: it only gets relative motion, the cursor stays put;
+            // one that confined it: the cursor stays inside its window (else it drifts off-screen and back)
+            let (locked, confine) = constraint(state);
+            let cur = state.pointer.current_location();
+            let mut pos = if locked { cur } else { clamp(state, cur + delta) };
+            if let Some(r) = confine {
+                pos = (pos.x.clamp(r.x, r.x + r.w - 1.0), pos.y.clamp(r.y, r.y + r.h - 1.0)).into();
+            }
             motion(state, pos, event.time_msec());
             let under = state.surface_under(pos);
             state.pointer.clone().relative_motion(
@@ -82,9 +91,41 @@ pub fn process_input_event<B: InputBackend>(state: &mut State, event: InputEvent
     }
 }
 
+/// Keeps the pointer on a screen: inside one as is, else pulled to the nearest screen's edge.
 fn clamp(state: &State, p: Point<f64, Logical>) -> Point<f64, Logical> {
-    let f = state.full_rect();
-    (p.x.clamp(f.x, f.x + f.w - 1.0), p.y.clamp(f.y, f.y + f.h - 1.0)).into()
+    let mut rects: Vec<crate::layout::Rect> = state.mon_rects().into_iter().map(|(_, r)| r).collect();
+    if rects.is_empty() {
+        rects.push(state.full_rect());
+    }
+    rects
+        .iter()
+        .map(|f| Point::<f64, Logical>::from((p.x.clamp(f.x, f.x + f.w - 1.0), p.y.clamp(f.y, f.y + f.h - 1.0))))
+        .min_by(|a, b| {
+            let da = (a.x - p.x).powi(2) + (a.y - p.y).powi(2);
+            let db = (b.x - p.x).powi(2) + (b.y - p.y).powi(2);
+            da.partial_cmp(&db).unwrap()
+        })
+        .unwrap_or(p)
+}
+
+/// The pointer constraint of the surface under the pointer: (locked, confined-to window rect).
+fn constraint(state: &State) -> (bool, Option<crate::layout::Rect>) {
+    use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
+    let Some(surface) = state.pointer.current_focus() else { return (false, None) };
+    let mut out = (false, None);
+    with_pointer_constraint(&surface, &state.pointer, |c| {
+        let Some(c) = c else { return };
+        if !c.is_active() {
+            c.activate();
+        }
+        match &*c {
+            PointerConstraint::Locked(_) => out.0 = true,
+            PointerConstraint::Confined(_) => {
+                out.1 = state.win_id(&surface).and_then(|id| state.placed.iter().find(|p| p.id == id)).map(|p| p.win);
+            }
+        }
+    });
+    out
 }
 
 fn key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
@@ -180,9 +221,15 @@ fn button(state: &mut State, code: u32, bstate: ButtonState, time: u32) {
         return;
     }
     if bstate == ButtonState::Pressed && !state.lock.active() && state.prompt.is_none() {
+        // a click on another screen makes it the focused one (new windows and workspace keys go there)
+        if let Some(Some(i)) = state.mon_at(pos.x, pos.y) {
+            state.focus_mon(i);
+        }
         let mods = state.seat.get_keyboard().map(|k| k.modifier_state()).unwrap_or_default();
         // a layer surface that wants the keyboard gets it on click (launchers, the drawer)
         if let Some(o) = state.output.clone() {
+            let og = state.space.output_geometry(&o).map(|g| g.loc.to_f64()).unwrap_or_default();
+            let pos = pos - og;
             let map = smithay::desktop::layer_map_for_output(&o);
             let fs = state.layout.fullscreen.filter(|f| state.layout.cur().has(*f)).is_some();
             let mut hit = None;

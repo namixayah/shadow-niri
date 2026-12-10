@@ -33,14 +33,36 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
     let formats = backend.renderer().dmabuf_formats();
     state.dmabuf_state.create_global::<State>(&state.dh, formats);
 
+    // testing several screens without the hardware: SAKURA_EXTRA_OUTPUTS="HDMI-A-1:1920x1080:527x296,…"
+    // adds screens that aren't shown (no window of their own) but are laid out, listed by `niri msg
+    // outputs`, can be focused and moved to, and can be captured with screenshot-screen
+    for spec in std::env::var("SAKURA_EXTRA_OUTPUTS").unwrap_or_default().split(',').filter(|x| !x.is_empty()) {
+        let parts: Vec<&str> = spec.split(':').collect();
+        let name = parts[0].to_string();
+        let px = parts.get(1).and_then(|m| m.split_once('x')).and_then(|(w, h)| Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?))).unwrap_or((1920, 1080));
+        let mm = parts.get(2).and_then(|m| m.split_once('x')).and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))).unwrap_or((0, 0));
+        let o = Output::new(name.clone(), PhysicalProperties { size: (mm.0 as i32, mm.1 as i32).into(), subpixel: Subpixel::Unknown, make: "shdntw".into(), model: "virtual".into(), serial_number: "0".into() });
+        let _ = o.create_global::<State>(&state.dh);
+        let m = Mode { size: px.into(), refresh: 60_000 };
+        o.change_current_state(Some(m), Some(Transform::Normal), None, Some((0, 0).into()));
+        o.set_preferred(m);
+        state.space.map_output(&o, (0, 0));
+        state.others.push(crate::state::Mon {
+            output: Some(o),
+            info: crate::output::Info { make: String::new(), model: "virtual".into(), physical: mm, modes: vec![], current: None },
+            layout: crate::layout::Layout::new(state.cfg.layout.clone()),
+            placed: vec![],
+            deco: Default::default(),
+        });
+    }
+
     let damage = OutputDamageTracker::from_output(&output);
     state.backend = Some(Backend::Winit(WinitData { backend, damage }));
 
     state.lh.insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
             output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, None, None);
-            state.layer_arrange();
-            state.relayout();
+            crate::output::apply(state);
         }
         WinitEvent::Input(event) => crate::input::process_input_event(state, event),
         WinitEvent::Redraw => {
@@ -58,7 +80,11 @@ pub fn render(state: &mut State) {
     let age = d.backend.buffer_age().unwrap_or(0);
     let ok = match d.backend.bind() {
         Ok((renderer, mut fb)) => {
-            let els = crate::render::build(state, renderer);
+            // the window shows the "winit" screen, whichever screen is focused
+            let els = match state.others.iter().position(|m| m.output.as_ref().map(|o| o.name() == "winit").unwrap_or(false)) {
+                Some(i) => state.with_mon(i, |s| crate::render::build(s, renderer)),
+                None => crate::render::build(state, renderer),
+            };
             match d.damage.render_output(renderer, &mut fb, age, &els, crate::render::rgba(crate::render::VOID, 1.0)) {
                 Ok(r) => Some(r.damage.cloned()),
                 Err(e) => {

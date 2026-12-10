@@ -39,6 +39,8 @@ pub struct Text {
     cache: HashMap<(Style, String, u32, [u8; 4]), (MemoryRenderBuffer, (i32, i32))>,
     /// the screen's scale: text_el rasterises at px × scale
     pub scale: f64,
+    /// the logical position of the screen being drawn (text is placed in global coordinates)
+    pub origin: (f64, f64),
 }
 
 fn load(paths: &[&str]) -> Option<Font> {
@@ -62,7 +64,7 @@ impl Text {
         if face.is_none() && mono.is_none() {
             tracing::warn!("no font found for sakura's own text (install the shdntw sakura font or JetBrains Mono)");
         }
-        Self { face, mono, cjk, cache: HashMap::new(), scale: 1.0 }
+        Self { face, mono, cjk, cache: HashMap::new(), scale: 1.0, origin: (0.0, 0.0) }
     }
 
     fn fonts(&self, style: Style) -> Vec<&Font> {

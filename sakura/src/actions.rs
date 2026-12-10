@@ -7,8 +7,16 @@ use crate::{config::Action, layout::WinId, state::State};
 
 pub fn minimize(state: &mut State, id: Option<WinId>) {
     let Some(id) = id.or_else(|| state.layout.focused()) else { return };
-    let area = state.work_area();
-    if state.layout.minimize(id, area) {
+    // onto the shelf of the screen the window is on
+    let done = state.on_win_mon(id, |s| {
+        let area = s.work_area();
+        let ok = s.layout.minimize(id, area);
+        if ok {
+            s.relayout();
+        }
+        ok
+    });
+    if done {
         state.shelf_order.retain(|w| *w != id);
         state.shelf_order.push(id);
         state.relayout();
@@ -16,6 +24,9 @@ pub fn minimize(state: &mut State, id: Option<WinId>) {
 }
 
 pub fn restore(state: &mut State, id: Option<WinId>) {
+    if let Some(id) = id {
+        state.focus_mon_of_win(id);
+    }
     let id = id.or_else(|| state.shelf_order.iter().rev().copied().find(|w| state.layout.is_shelved(*w))).or_else(|| {
         state.layout.ws.iter().find(|w| w.is_shelf()).and_then(|w| w.windows().last().copied())
     });
@@ -178,23 +189,81 @@ pub fn run(state: &mut State, a: &Action) {
             }
         }
         "switch-focus-between-floating-and-tiling" => state.layout.toggle_focus_floating(),
+        // ---- screens
+        "focus-monitor-left" => focus_mon_dir(state, -1, 0),
+        "focus-monitor-right" => focus_mon_dir(state, 1, 0),
+        "focus-monitor-up" => focus_mon_dir(state, 0, -1),
+        "focus-monitor-down" => focus_mon_dir(state, 0, 1),
+        "focus-monitor-next" => focus_mon_dir(state, 2, 0),
+        "focus-monitor-previous" => focus_mon_dir(state, -2, 0),
+        "move-column-to-monitor-left" => move_mon_dir(state, -1, 0, true),
+        "move-column-to-monitor-right" => move_mon_dir(state, 1, 0, true),
+        "move-column-to-monitor-up" => move_mon_dir(state, 0, -1, true),
+        "move-column-to-monitor-down" => move_mon_dir(state, 0, 1, true),
+        "move-column-to-monitor-next" => move_mon_dir(state, 2, 0, true),
+        "move-column-to-monitor-previous" => move_mon_dir(state, -2, 0, true),
+        "move-window-to-monitor-left" => move_mon_dir(state, -1, 0, false),
+        "move-window-to-monitor-right" => move_mon_dir(state, 1, 0, false),
+        "move-window-to-monitor-up" => move_mon_dir(state, 0, -1, false),
+        "move-window-to-monitor-down" => move_mon_dir(state, 0, 1, false),
+        "move-window-to-monitor-next" => move_mon_dir(state, 2, 0, false),
+        "move-window-to-monitor-previous" => move_mon_dir(state, -2, 0, false),
+        "focus-column-or-monitor-left" => {
+            if !state.layout.focus_col(-1) {
+                focus_mon_dir(state, -1, 0);
+            }
+        }
+        "focus-column-or-monitor-right" => {
+            if !state.layout.focus_col(1) {
+                focus_mon_dir(state, 1, 0);
+            }
+        }
         "power-off-monitors" => crate::backend_power_off(state),
         "load-config-file" => reload(state),
-        "screenshot" | "screenshot-screen" | "screenshot-window" => {
-            // grim can't capture without wlr-screencopy yet: hand it to the user's screenshot tool if any
-            for tool in [["shadow-screenshot"].as_slice(), &["sh", "-c", "grim - | wl-copy"]] {
-                if which(tool[0]) {
-                    state.spawn(&tool.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-                    break;
-                }
+        // the region picker lives in shadow-shot (it asks sakura for the frozen screen first)
+        "screenshot" => {
+            if which("shadow-shot") {
+                state.spawn(&["shadow-shot".into(), "region".into()]);
+            } else if let Err(e) = crate::shot::screen(state, None, false) {
+                tracing::warn!("screenshot: {e}");
+            }
+        }
+        "screenshot-screen" => {
+            if let Err(e) = crate::shot::screen(state, None, false) {
+                tracing::warn!("screenshot: {e}");
+            }
+        }
+        "screenshot-window" => {
+            if let Err(e) = crate::shot::window(state, None, None) {
+                tracing::warn!("screenshot: {e}");
             }
         }
         // niri features sakura draws differently or not at all — ignored, not an error
         "show-hotkey-overlay" | "toggle-overview" | "toggle-keyboard-shortcuts-inhibit" | "toggle-column-tabbed-display"
-        | "reset-window-height" | "move-column-to-monitor-left" | "move-column-to-monitor-right" => {}
+        | "reset-window-height" => {}
         other => tracing::debug!("action {other} isn't in sakura yet"),
     }
     state.relayout();
+}
+
+fn focus_mon_dir(state: &mut State, dx: i32, dy: i32) {
+    if let Some(i) = state.mon_dir(dx, dy) {
+        state.focus_mon(i);
+    }
+}
+
+fn move_mon_dir(state: &mut State, dx: i32, dy: i32, column: bool) {
+    if let Some(i) = state.mon_dir(dx, dy) {
+        state.move_to_mon(i, column, true);
+    }
+}
+
+/// A screen by name: Some(None) = the focused one, Some(Some(i)) = others[i].
+fn mon_named(state: &State, name: &str) -> Option<Option<usize>> {
+    if state.output.as_ref().map(|o| o.name() == name).unwrap_or(false) {
+        return Some(None);
+    }
+    state.others.iter().position(|m| m.output.as_ref().map(|o| o.name() == name).unwrap_or(false)).map(Some)
 }
 
 fn which(cmd: &str) -> bool {
@@ -251,6 +320,7 @@ pub fn from_ipc(state: &mut State, name: &str, f: &Value) -> Result<(), String> 
         "Lock" | "LockScreen" => lock(state),
         "FocusWindow" => {
             let id = id_of(f, "id").ok_or("no id")?;
+            state.focus_mon_of_win(id);
             if state.layout.is_shelved(id) {
                 restore(state, Some(id));
             }
@@ -258,6 +328,12 @@ pub fn from_ipc(state: &mut State, name: &str, f: &Value) -> Result<(), String> 
             state.relayout();
         }
         "FocusWorkspace" => {
+            // a workspace id on another screen: that screen first
+            if let Some(id) = f.get("reference").and_then(|r| r.get("Id")).and_then(|x| x.as_u64()) {
+                if let Some(m) = state.others.iter().position(|m| m.layout.ws.iter().any(|w| w.id == id)) {
+                    state.focus_mon(m);
+                }
+            }
             let i = f.get("reference").and_then(|r| ws_ref(state, r)).ok_or("no such workspace")?;
             state.layout.focus_ws(i);
             state.relayout();
@@ -265,6 +341,7 @@ pub fn from_ipc(state: &mut State, name: &str, f: &Value) -> Result<(), String> 
         "MoveWindowToWorkspace" => {
             let i = f.get("reference").and_then(|r| ws_ref(state, r)).ok_or("no such workspace")?;
             let id = id_of(f, "window_id").or_else(|| state.layout.focused()).ok_or("no window")?;
+            state.focus_mon_of_win(id);
             let follow = f.get("focus").and_then(|x| x.as_bool()).unwrap_or(true);
             state.layout.move_to_ws(id, i, follow, area);
             state.relayout();
@@ -313,6 +390,33 @@ pub fn from_ipc(state: &mut State, name: &str, f: &Value) -> Result<(), String> 
             state.layout.set_col_width(&spec);
             state.relayout();
         }
+        "FocusMonitor" => {
+            let n = f.get("output").and_then(|x| x.as_str()).ok_or("no output")?;
+            match mon_named(state, n).ok_or("no such output")? {
+                Some(i) => state.focus_mon(i),
+                None => {}
+            }
+        }
+        "MoveWindowToMonitor" | "MoveColumnToMonitor" => {
+            let n = f.get("output").and_then(|x| x.as_str()).ok_or("no output")?;
+            if let Some(id) = id_of(f, "id") {
+                state.focus_mon_of_win(id);
+                state.layout.focus_window(id);
+            }
+            if let Some(i) = mon_named(state, n).ok_or("no such output")? {
+                state.move_to_mon(i, name == "MoveColumnToMonitor", true);
+            }
+        }
+        "ScreenshotScreen" => {
+            let path = f.get("path").and_then(|x| x.as_str()).map(|s| s.to_string());
+            let ptr = f.get("show_pointer").and_then(|x| x.as_bool()).unwrap_or(false);
+            crate::shot::screen(state, path, ptr)?;
+        }
+        "ScreenshotWindow" => {
+            let path = f.get("path").and_then(|x| x.as_str()).map(|s| s.to_string());
+            crate::shot::window(state, id_of(f, "id"), path)?;
+        }
+        "Screenshot" => run(state, &Action { name: "screenshot".into(), args: vec![] }),
         "Quit" => state.signal.stop(),
         _ => {
             // the bind-style name covers every argument-less action

@@ -45,7 +45,7 @@ use smithay::{
             wlr_layer::{Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState, KeyboardInteractivity},
             xdg::{
                 decoration::XdgDecorationHandler, PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler,
-                XdgShellState, XdgToplevelSurfaceData,
+                XdgShellState,
             },
         },
         shm::{ShmHandler, ShmState},
@@ -68,12 +68,14 @@ impl CompositorHandler for State {
         on_commit_buffer_handler::<Self>(surface);
         self.redraw = true;
         // the scale to draw at, for new surfaces (cached: only sent when it changes)
-        if let Some((sc, tf)) = crate::output::client_state(self) {
+        {
             let mut root = surface.clone();
             while let Some(p) = get_parent(&root) {
                 root = p;
             }
-            crate::output::send_scale(&root, sc, tf);
+            if let Some((sc, tf)) = crate::output::client_state_for(self, &root) {
+                crate::output::send_scale(&root, sc, tf);
+            }
         }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
@@ -127,8 +129,8 @@ impl CompositorHandler for State {
                 let _ = p.send_configure();
             }
         }
-        // layer surfaces: arrange + initial configure
-        if let Some(o) = self.output.clone() {
+        // layer surfaces: arrange + initial configure (on whichever screen the bar asked for)
+        if let Some(o) = self.output_of_layer(surface) {
             let mut map = layer_map_for_output(&o);
             if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).cloned() {
                 let initial = with_states(surface, |s| {
@@ -147,7 +149,7 @@ impl CompositorHandler for State {
                         self.update_focus();
                     }
                 }
-                self.relayout();
+                self.relayout_all();
             }
         }
         self.lock.commit(surface);
@@ -223,10 +225,12 @@ impl XdgShellHandler for State {
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
         if let Some(id) = self.win_id(surface.wl_surface()) {
-            if self.layout.fullscreen != Some(id) {
-                self.layout.toggle_fullscreen(id);
-                self.relayout();
-            }
+            self.on_win_mon(id, |s| {
+                if s.layout.fullscreen != Some(id) {
+                    s.layout.toggle_fullscreen(id);
+                    s.relayout();
+                }
+            });
         } else {
             surface.with_pending_state(|s| s.states.set(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen));
         }
@@ -234,15 +238,18 @@ impl XdgShellHandler for State {
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
         if let Some(id) = self.win_id(surface.wl_surface()) {
-            if self.layout.fullscreen == Some(id) {
-                self.layout.fullscreen = None;
-                self.relayout();
-            }
+            self.on_win_mon(id, |s| {
+                if s.layout.fullscreen == Some(id) {
+                    s.layout.fullscreen = None;
+                    s.relayout();
+                }
+            });
         }
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
         if let Some(id) = self.win_id(surface.wl_surface()) {
+            self.focus_mon_of_win(id);
             self.layout.focus_window(id);
             self.layout.maximize_col();
             self.relayout();
@@ -279,23 +286,28 @@ delegate_xdg_shell!(State);
 impl State {
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else { return };
+        // the parent: a window, or a layer surface (waybar menus); popups stay on the parent's screen
+        let win = self.space.elements().find(|w| w.toplevel().map(|t| t.wl_surface() == &root).unwrap_or(false)).cloned();
+        let (parent_loc, screen): (Option<Point<i32, Logical>>, Option<smithay::utils::Rectangle<i32, Logical>>) = match &win {
+            Some(w) => {
+                let loc = self.space.element_location(w).map(|l| l + w.geometry().loc);
+                let scr = loc.and_then(|l| self.space.outputs().find_map(|o| self.space.output_geometry(o).filter(|g| g.contains(l))));
+                (loc, scr)
+            }
+            None => match self.output_of_layer(&root) {
+                Some(o) => {
+                    let og = self.space.output_geometry(&o).unwrap_or_default();
+                    let map = layer_map_for_output(&o);
+                    let loc = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).and_then(|l| map.layer_geometry(l)).map(|g| g.loc + og.loc);
+                    (loc, Some(og))
+                }
+                None => (None, None),
+            },
+        };
         let full = self.full_rect();
-        let mut target = smithay::utils::Rectangle::<i32, Logical>::new(
-            (full.x as i32, full.y as i32).into(),
-            (full.w as i32, full.h as i32).into(),
-        );
-        // the parent: a window, or a layer surface (waybar menus)
-        let parent_loc: Option<Point<i32, Logical>> = self
-            .space
-            .elements()
-            .find(|w| w.toplevel().map(|t| t.wl_surface() == &root).unwrap_or(false))
-            .and_then(|w| self.space.element_location(w).map(|l| l + w.geometry().loc))
-            .or_else(|| {
-                let o = self.output.as_ref()?;
-                let map = layer_map_for_output(o);
-                let l = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
-                map.layer_geometry(l).map(|g| g.loc)
-            });
+        let mut target = screen.unwrap_or_else(|| {
+            smithay::utils::Rectangle::<i32, Logical>::new((full.x as i32, full.y as i32).into(), (full.w as i32, full.h as i32).into())
+        });
         let Some(parent_loc) = parent_loc else { return };
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
         target.loc -= parent_loc;
@@ -342,14 +354,14 @@ impl WlrLayerShellHandler for State {
         if self.layer_focus.as_ref() == Some(surface.wl_surface()) {
             self.layer_focus = None;
         }
-        if let Some(o) = self.output.clone() {
+        for o in self.space.outputs().cloned().collect::<Vec<_>>() {
             let mut map = layer_map_for_output(&o);
             let found = map.layers().find(|l| l.layer_surface() == &surface).cloned();
             if let Some(l) = found {
                 map.unmap_layer(&l);
             }
         }
-        self.relayout();
+        self.relayout_all();
     }
     fn new_popup(&mut self, _parent: WlrLayerSurface, popup: PopupSurface) {
         self.unconstrain_popup(&popup);
@@ -421,7 +433,7 @@ delegate_viewporter!(State);
 
 impl FractionalScaleHandler for State {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        let scale = self.output.as_ref().map(|o| o.current_scale().fractional_scale()).unwrap_or(1.0);
+        let scale = crate::output::client_state_for(self, &surface).map(|c| c.0).unwrap_or(1.0);
         with_states(&surface, |s| with_fractional_scale(s, |f| f.set_preferred_scale(scale)));
     }
 }
@@ -434,6 +446,7 @@ impl XdgActivationHandler for State {
     fn request_activation(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
         if data.timestamp.elapsed().as_secs() < 10 {
             if let Some(id) = self.win_id(&surface) {
+                self.focus_mon_of_win(id);
                 self.layout.focus_window(id);
                 self.relayout();
             }
@@ -462,11 +475,15 @@ impl SessionLockHandler for State {
         self.update_focus();
         self.redraw = true;
     }
-    fn new_surface(&mut self, surface: LockSurface, _output: WlOutput) {
+    fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
+        // one lock surface per screen, sized to that screen
+        let o = Output::from_resource(&output).or_else(|| self.output.clone());
+        let g = o.as_ref().and_then(|o| self.space.output_geometry(o));
         let full = self.full_rect();
-        surface.with_pending_state(|s| s.size = Some((full.w as u32, full.h as u32).into()));
+        let (w, h) = g.map(|g| (g.size.w as u32, g.size.h as u32)).unwrap_or((full.w as u32, full.h as u32));
+        surface.with_pending_state(|s| s.size = Some((w, h).into()));
         surface.send_configure();
-        self.lock.ext_surface(surface);
+        self.lock.ext_surface(surface, o.map(|o| o.name()).unwrap_or_default());
         self.update_focus();
     }
 }

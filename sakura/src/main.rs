@@ -16,6 +16,7 @@ mod output;
 mod pam;
 mod polkit;
 mod render;
+mod shot;
 mod state;
 mod text;
 mod udev;
@@ -64,22 +65,27 @@ pub fn backend_change_vt(state: &mut State, vt: i32) {
 
 /// Tells every visible surface its frame was shown, so it draws the next one.
 pub fn frame_done(state: &mut State) {
-    let Some(output) = state.output.clone() else { return };
     let time = state.start.elapsed();
-    let o = output.clone();
-    for w in state.space.elements() {
-        w.send_frame(&output, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
-    }
-    for l in layer_map_for_output(&output).layers() {
-        l.send_frame(&output, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
+    let outputs: Vec<_> = state.space.outputs().cloned().collect();
+    let Some(first) = outputs.first().cloned() else { return };
+    for output in &outputs {
+        let o = output.clone();
+        for w in state.space.elements_for_output(output) {
+            w.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
+        }
+        for l in layer_map_for_output(output).layers() {
+            l.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
+        }
     }
     if let Some(e) = &state.lock.ext {
-        for s in &e.surfaces {
-            send_frames_surface_tree(s.wl_surface(), &output, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
+        for (s, on) in &e.surfaces {
+            let o = outputs.iter().find(|o| o.name() == *on).cloned().unwrap_or_else(|| first.clone());
+            send_frames_surface_tree(s.wl_surface(), &o, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
         }
     }
     if let CursorImageStatus::Surface(s) = &state.cursor_status {
-        send_frames_surface_tree(s, &output, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
+        let o = state.output.clone().unwrap_or(first);
+        send_frames_surface_tree(s, &o, time, Some(Duration::ZERO), |_, _| Some(o.clone()));
     }
 }
 

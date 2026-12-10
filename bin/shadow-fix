@@ -65,7 +65,7 @@ issue gtk3     APPS   "GTK3 windows light / mismatched (pavucontrol, dialogs) �
 issue cursor   APPS   "Tiny, huge or missing cursor in Steam / Wine / X11 apps" "fix_cursor check" "fix_cursor apply" y
 issue sdl      APPS   "Games won't start: SDL_VIDEODRIVER forced in your environment" "fix_sdl check" "fix_sdl apply" n
 issue fonts    APPS   "Boxes instead of emoji / symbols in Discord, Firefox"  "! pkg noto-fonts-emoji || ! pkg noto-fonts" "pac noto-fonts noto-fonts-emoji" y
-issue picker   APPS   "File picker never opens (Firefox / Discord uploads) → GTK picker" "fix_picker check" "fix_picker apply" n
+issue picker   APPS   "File pickers aren't ファイル FILES (or yazi in TUI mode) / never open" "fix_picker check" "fix_picker apply" n
 issue browser  APPS   "Links from Discord / the terminal do nothing — no default browser" "fix_browser check" "fix_browser apply" n
 issue secrets  APPS   "Discord / VS Code / Chromium forget logins — keyring not running" "fix_secrets check" "fix_secrets apply" n
 issue electron APPS   "Electron apps blurry, no screen share → Wayland flags" "fix_electron check" "fix_electron apply" n
@@ -268,19 +268,32 @@ fix_session() {
 fix_pipewire() { systemctl --user enable --now pipewire pipewire-pulse wireplumber; }
 
 fix_picker() {
-  # xdg-desktop-portal-gnome's file chooser needs Nautilus; without it the dialog silently never opens
-  local f=$CFG/xdg-desktop-portal/niri-portals.conf
+  # file pickers (Firefox / Discord uploads, "save as") go to the shdntw chooser: ファイル FILES, or yazi in TUI
+  # mode. GNOME's chooser silently never opens without Nautilus, and we don't install Nautilus.
+  local de f ok=0
   if [[ $1 == check ]]; then
-    pkg nautilus && return 1
-    ! grep -qs '^org.freedesktop.impl.portal.FileChooser=gtk' "$f"; return
+    [[ -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]] || return 0
+    for de in niri sakura; do
+      grep -qs '^org.freedesktop.impl.portal.FileChooser=shdntw' "$CFG/xdg-desktop-portal/$de-portals.conf" || return 0
+    done
+    return 1
   fi
-  mkdir -p "$(dirname "$f")"
-  if [[ -f $f ]]; then bak "$f"; sed -i '/^org.freedesktop.impl.portal.FileChooser=/d' "$f"
-  elif [[ -f /usr/share/xdg-desktop-portal/niri-portals.conf ]]; then cp /usr/share/xdg-desktop-portal/niri-portals.conf "$f"
-  else printf '[preferred]\ndefault=gnome;gtk;\norg.freedesktop.impl.portal.Access=gtk;\norg.freedesktop.impl.portal.Notification=gtk;\norg.freedesktop.impl.portal.Secret=gnome-keyring;\n' > "$f"; fi
-  grep -q '^\[preferred\]' "$f" || sed -i '1i [preferred]' "$f"
-  sed -i '/^\[preferred\]/a org.freedesktop.impl.portal.FileChooser=gtk;' "$f"
+  if [[ ! -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]]; then
+    rootrun install -Dm644 "$REPO/system/portal/shdntw.portal" /usr/share/xdg-desktop-portal/portals/shdntw.portal || ok=1
+    rootrun install -Dm644 "$REPO/system/portal/org.freedesktop.impl.portal.desktop.shdntw.service" \
+      /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.shdntw.service || ok=1
+  fi
+  mkdir -p "$CFG/xdg-desktop-portal"
+  for de in niri sakura; do
+    f=$CFG/xdg-desktop-portal/$de-portals.conf
+    if [[ -f $f ]]; then bak "$f"; sed -i '/^org.freedesktop.impl.portal.FileChooser=/d' "$f"
+    elif [[ $de == niri ]]; then cp "$REPO/system/portal/niri-portals.conf" "$f"; continue
+    else cp "$REPO/sakura/session/sakura-portals.conf" "$f"; continue; fi
+    grep -q '^\[preferred\]' "$f" || sed -i '1i [preferred]' "$f"
+    sed -i '/^\[preferred\]/a org.freedesktop.impl.portal.FileChooser=shdntw;gtk;' "$f"
+  done
   systemctl --user restart xdg-desktop-portal.service 2>/dev/null || true
+  return $ok
 }
 
 fix_browser() {

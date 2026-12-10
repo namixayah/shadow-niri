@@ -37,7 +37,8 @@ pub struct Builtin {
 
 pub struct Ext {
     locker: Option<SessionLocker>,
-    pub surfaces: Vec<LockSurface>,
+    /// each locking-app surface with the screen it covers
+    pub surfaces: Vec<(LockSurface, String)>,
 }
 
 #[derive(Default)]
@@ -89,7 +90,7 @@ impl Lock {
     }
 
     pub fn focus_surface(&self) -> Option<WlSurface> {
-        self.ext.as_ref().and_then(|e| e.surfaces.first().map(|s| s.wl_surface().clone()))
+        self.ext.as_ref().and_then(|e| e.surfaces.first().map(|s| s.0.wl_surface().clone()))
     }
 
     pub fn lock_builtin(&mut self) {
@@ -102,9 +103,9 @@ impl Lock {
         self.ext = Some(Ext { locker: Some(locker), surfaces: vec![] });
     }
 
-    pub fn ext_surface(&mut self, s: LockSurface) {
+    pub fn ext_surface(&mut self, s: LockSurface, output: String) {
         if let Some(e) = &mut self.ext {
-            e.surfaces.push(s);
+            e.surfaces.push((s, output));
         }
     }
 
@@ -117,7 +118,7 @@ impl Lock {
     /// The locking app drew its first frame: the session counts as locked from now on.
     pub fn commit(&mut self, surface: &WlSurface) {
         if let Some(e) = &mut self.ext {
-            if e.surfaces.iter().any(|s| s.wl_surface() == surface) {
+            if e.surfaces.iter().any(|s| s.0.wl_surface() == surface) {
                 let has = with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
                 if has {
                     if let Some(l) = e.locker.take() {
@@ -218,11 +219,16 @@ pub fn elements(state: &mut State, r: &mut GlesRenderer, full: Rect) -> Vec<Elem
     let mut out = vec![];
     // a locking app's own surface, if it has one
     if let Some(e) = &state.lock.ext {
-        for s in &e.surfaces {
+        let here = state.output.as_ref().map(|o| o.name()).unwrap_or_default();
+        for (s, on) in &e.surfaces {
+            if *on != here {
+                continue;
+            }
+            // the lock surface covers its screen: drawn at the screen's top-left
             let els = render_elements_from_surface_tree(
                 r,
                 s.wl_surface(),
-                Point::<i32, Physical>::from(((full.x * state.deco.scale).round() as i32, (full.y * state.deco.scale).round() as i32)),
+                Point::<i32, Physical>::from((0, 0)),
                 Scale::from(state.deco.scale.max(0.25)),
                 1.0,
                 Kind::Unspecified,

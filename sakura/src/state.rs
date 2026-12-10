@@ -64,6 +64,17 @@ pub enum Backend {
     Udev(crate::udev::UdevData),
 }
 
+/// One screen that isn't the focused one: its own workspaces, layout and drawing state. The focused
+/// screen's live in State itself (output, out_info, layout, placed, deco), so all single-screen code keeps
+/// working; `with_mon` swaps another screen in for the length of a call.
+pub struct Mon {
+    pub output: Option<Output>,
+    pub info: crate::output::Info,
+    pub layout: Layout,
+    pub placed: Vec<Placed>,
+    pub deco: Deco,
+}
+
 pub struct WinData {
     pub window: Window,
     pub mapped: bool,
@@ -114,6 +125,10 @@ pub struct State {
     pub next_win: WinId,
     pub placed: Vec<Placed>,
     pub output: Option<Output>,
+    /// the other screens (see Mon)
+    pub others: Vec<Mon>,
+    /// true while another screen is swapped in: keyboard focus and activation stay with the focused screen
+    pub in_other: bool,
     pub layer_focus: Option<WlSurface>,
     pub shelf_order: Vec<WinId>,
 
@@ -236,6 +251,8 @@ impl State {
             next_win: 1,
             placed: vec![],
             output: None,
+            others: vec![],
+            in_other: false,
             layer_focus: None,
             shelf_order: vec![],
             text: Text::new(),
@@ -251,6 +268,163 @@ impl State {
             out_info: Default::default(),
             cfg_mtime: None,
         }
+    }
+
+    // ------------------------------------------------------------------ screens
+    fn swap_mon(&mut self, i: usize) {
+        let m = &mut self.others[i];
+        std::mem::swap(&mut self.output, &mut m.output);
+        std::mem::swap(&mut self.out_info, &mut m.info);
+        std::mem::swap(&mut self.layout, &mut m.layout);
+        std::mem::swap(&mut self.placed, &mut m.placed);
+        std::mem::swap(&mut self.deco, &mut m.deco);
+    }
+
+    /// Runs `f` with screen `i` of `others` swapped in as if it were the focused one.
+    pub fn with_mon<R>(&mut self, i: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        let was = self.in_other;
+        self.swap_mon(i);
+        self.in_other = true;
+        let r = f(self);
+        self.in_other = was;
+        self.swap_mon(i);
+        r
+    }
+
+    /// Runs `f` once for every screen (the focused one last).
+    pub fn for_each_mon(&mut self, mut f: impl FnMut(&mut Self)) {
+        for i in 0..self.others.len() {
+            self.with_mon(i, &mut f);
+        }
+        f(self);
+    }
+
+    /// Makes screen `i` of `others` the focused one (keyboard, new windows, workspace keys).
+    pub fn focus_mon(&mut self, i: usize) {
+        if i >= self.others.len() {
+            return;
+        }
+        self.swap_mon(i);
+        self.layer_focus = None;
+        self.relayout();
+        self.ipc.dirty = true;
+        self.redraw = true;
+    }
+
+    /// Which screen shows a window: None = not found, Some(None) = the focused screen, Some(Some(i)) = others[i].
+    pub fn mon_of_win(&self, id: WinId) -> Option<Option<usize>> {
+        if self.layout.ws_of(id).is_some() {
+            return Some(None);
+        }
+        self.others.iter().position(|m| m.layout.ws_of(id).is_some()).map(Some)
+    }
+
+    /// Focus the screen a window is on (before acting on it by id).
+    pub fn focus_mon_of_win(&mut self, id: WinId) {
+        if let Some(Some(i)) = self.mon_of_win(id) {
+            self.focus_mon(i);
+        }
+    }
+
+    /// Runs `f` on the screen showing window `id` (the focused one if it isn't found).
+    pub fn on_win_mon<R>(&mut self, id: WinId, f: impl FnOnce(&mut Self) -> R) -> R {
+        match self.mon_of_win(id) {
+            Some(Some(i)) => self.with_mon(i, f),
+            _ => f(self),
+        }
+    }
+
+    /// The output a layer surface (bar, drawer, wallpaper) sits on.
+    pub fn output_of_layer(&self, surface: &WlSurface) -> Option<Output> {
+        self.space.outputs().find(|o| layer_map_for_output(o).layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some()).cloned()
+    }
+
+    /// The screen under a point: None = none, Some(None) = focused, Some(Some(i)) = others[i].
+    pub fn mon_at(&self, x: f64, y: f64) -> Option<Option<usize>> {
+        let hit = |o: &Option<Output>| {
+            o.as_ref().and_then(|o| self.space.output_geometry(o)).map(|g| g.to_f64().contains((x, y))).unwrap_or(false)
+        };
+        if hit(&self.output) {
+            return Some(None);
+        }
+        self.others.iter().position(|m| hit(&m.output)).map(Some)
+    }
+
+    /// Every screen's rectangle, focused first.
+    pub fn mon_rects(&self) -> Vec<(Option<usize>, Rect)> {
+        let r = |o: &Option<Output>| {
+            o.as_ref().and_then(|o| self.space.output_geometry(o)).map(|g| Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64))
+        };
+        let mut v = vec![];
+        if let Some(x) = r(&self.output) {
+            v.push((None, x));
+        }
+        for (i, m) in self.others.iter().enumerate() {
+            if let Some(x) = r(&m.output) {
+                v.push((Some(i), x));
+            }
+        }
+        v
+    }
+
+    /// The screen next to the focused one in a direction (dx, dy), or the next / previous in order (dx = ±2).
+    pub fn mon_dir(&self, dx: i32, dy: i32) -> Option<usize> {
+        let rects = self.mon_rects();
+        let cur = rects.iter().find(|(i, _)| i.is_none())?.1;
+        let (cx, cy) = (cur.x + cur.w / 2.0, cur.y + cur.h / 2.0);
+        if dx.abs() == 2 {
+            // next / previous by position (left to right, top to bottom), wrapping
+            let mut all: Vec<_> = rects.clone();
+            all.sort_by(|a, b| (a.1.x, a.1.y).partial_cmp(&(b.1.x, b.1.y)).unwrap());
+            let at = all.iter().position(|(i, _)| i.is_none())?;
+            let n = all.len() as i32;
+            let j = ((at as i32 + dx.signum()) % n + n) % n;
+            return all[j as usize].0;
+        }
+        rects
+            .iter()
+            .filter_map(|(i, r)| {
+                let i = (*i)?;
+                let (x, y) = (r.x + r.w / 2.0 - cx, r.y + r.h / 2.0 - cy);
+                let along = x * dx as f64 + y * dy as f64;
+                (along > 0.0).then(|| (i, along + (x * dy as f64 + y * dx as f64).abs() * 2.0))
+            })
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            .map(|(i, _)| i)
+    }
+
+    /// Lays out every screen.
+    pub fn relayout_all(&mut self) {
+        self.for_each_mon(|s| s.relayout());
+    }
+
+    /// Moves a window (or the focused column) to another screen, optionally following it there.
+    pub fn move_to_mon(&mut self, target: usize, whole_col: bool, follow: bool) {
+        let Some(f) = self.layout.focused() else { return };
+        let ids: Vec<WinId> = if whole_col {
+            let ws = self.layout.cur();
+            ws.cols.get(ws.active_col).filter(|_| !ws.focus_floating).map(|c| c.wins.clone()).unwrap_or_else(|| vec![f])
+        } else {
+            vec![f]
+        };
+        let mut moving = vec![];
+        for id in ids {
+            if let Some(fl) = self.layout.take(id) {
+                moving.push((id, fl));
+            }
+        }
+        self.relayout();
+        self.with_mon(target, |s| {
+            let area = s.work_area();
+            for (id, fl) in &moving {
+                s.layout.add(*id, *fl, area);
+            }
+            s.relayout();
+        });
+        if follow {
+            self.focus_mon(target);
+        }
+        crate::output::send_scale_all(self);
     }
 
     // ------------------------------------------------------------------ geometry
@@ -308,9 +482,10 @@ impl State {
         let full = self.full_rect();
         let placed = self.layout.arrange(area, full);
         let visible: Vec<WinId> = placed.iter().map(|p| p.id).collect();
-        // unmap what isn't on the workspace in view
-        for (id, d) in &self.wins {
-            if !visible.contains(id) && self.space.elements().any(|w| w == &d.window) {
+        // unmap this screen's windows that aren't on the workspace in view
+        for id in self.layout.all_windows() {
+            let Some(d) = self.wins.get(&id) else { continue };
+            if !visible.contains(&id) && self.space.elements().any(|w| w == &d.window) {
                 self.space.unmap_elem(&d.window);
             }
         }
@@ -342,7 +517,7 @@ impl State {
                         s.states.set(xdg_toplevel::State::TiledBottom);
                     }
                 });
-                d.window.set_activated(p.focused);
+                d.window.set_activated(p.focused && !self.in_other);
                 if t.is_initial_configure_sent() {
                     t.send_pending_configure();
                 }
@@ -359,7 +534,9 @@ impl State {
             }
         }
         self.placed = placed;
-        self.update_focus();
+        if !self.in_other {
+            self.update_focus();
+        }
         self.ipc.dirty = true;
         self.redraw = true;
     }
@@ -422,7 +599,11 @@ impl State {
                 c.width = w;
             }
         }
-        if rule.fullscreen == Some(true) {
+        // open-fullscreen rules, and apps that asked for full screen before their first frame
+        let asked = self.wins.get(&id).and_then(|d| d.window.toplevel().cloned()).map(|t| {
+            t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen))
+        });
+        if rule.fullscreen == Some(true) || asked == Some(true) {
             self.layout.fullscreen = Some(id);
         }
         self.relayout();
@@ -434,13 +615,22 @@ impl State {
         }
         self.pending.remove(&id);
         self.shelf_order.retain(|w| *w != id);
-        self.layout.remove(id);
+        match self.mon_of_win(id) {
+            Some(Some(i)) => self.with_mon(i, |s| {
+                s.layout.remove(id);
+                s.relayout();
+            }),
+            _ => {
+                self.layout.remove(id);
+            }
+        }
         self.relayout();
     }
 
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         use smithay::wayland::shell::wlr_layer::Layer as L;
-        let o = self.output.as_ref()?;
+        // the bars and wallpaper of the screen under the pointer
+        let o = self.space.outputs().find(|o| self.space.output_geometry(o).map(|g| g.to_f64().contains(pos)).unwrap_or(false)).or(self.output.as_ref())?;
         let map = layer_map_for_output(o);
         let og = self.space.output_geometry(o).unwrap_or_default();
         let layer_hit = |layer: L| {

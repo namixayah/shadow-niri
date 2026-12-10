@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=撮影 Screenshot
+GenericName=Screenshot
+Comment=Capture an area, the screen or a window — saved to ~/Pictures/Screenshots and copied
+Exec=shadow-shot
+Icon=applets-screenshooter
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;print;snip;grab;
+StartupWMClass=org.shdntw.sakura.ShotPanel
+Actions=area;screen;window;
+
+[Desktop Action area]
+Name=Area
+Exec=shadow-shot region
+
+[Desktop Action screen]
+Name=Screen
+Exec=shadow-shot screen --delay 0.3
+
+[Desktop Action window]
+Name=Window
+Exec=shadow-shot window --delay 0.3

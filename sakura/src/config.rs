@@ -62,6 +62,8 @@ pub struct OutputCfg {
     /// niri's names: normal 90 180 270 flipped flipped-90 flipped-180 flipped-270
     pub transform: Option<String>,
     pub off: bool,
+    /// `position x=1920 y=0` (logical pixels), else screens sit side by side
+    pub position: Option<(i32, i32)>,
 }
 
 pub fn parse_mode(s: &str) -> Option<(u16, u16, Option<f64>)> {
@@ -296,6 +298,16 @@ impl Config {
                             "mode" => o.mode = args(x).first().and_then(|m| parse_mode(m)),
                             "transform" => o.transform = args(x).first().cloned(),
                             "off" => o.off = true,
+                            "position" => {
+                                let num = |k: &str| match prop(x, k) {
+                                    Some(KdlValue::Integer(v)) => Some(v as i32),
+                                    Some(KdlValue::Float(v)) => Some(v as i32),
+                                    _ => None,
+                                };
+                                if let (Some(px), Some(py)) = (num("x"), num("y")) {
+                                    o.position = Some((px, py));
+                                }
+                            }
                             _ => {}
                         }
                     }

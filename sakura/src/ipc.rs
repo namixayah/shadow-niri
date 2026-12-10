@@ -66,7 +66,10 @@ fn handle_client(state: &mut State, mut s: UnixStream) {
             "Windows" => Ok(Response::Windows(windows(state))),
             "Workspaces" => Ok(Response::Workspaces(workspaces(state))),
             "FocusedWindow" => Ok(Response::FocusedWindow(windows(state).into_iter().find(|w| w.is_focused))),
-            "FocusedOutput" => Ok(Response::FocusedOutput(crate::output::ipc_outputs(state).into_values().next())),
+            "FocusedOutput" => {
+                let name = state.output.as_ref().map(|o| o.name());
+                Ok(Response::FocusedOutput(name.and_then(|n| crate::output::ipc_outputs(state).remove(&n))))
+            }
             "Outputs" => Ok(Response::Outputs(crate::output::ipc_outputs(state))),
             "Layers" => Ok(Response::Layers(vec![])),
             "KeyboardLayouts" => Ok(Response::KeyboardLayouts(kb(state))),
@@ -119,7 +122,7 @@ fn output_request(state: &mut State, v: &Value) -> Result<Response, String> {
         _ => return Err("sakura doesn't support that output change yet".into()),
     }
     state.cfg.outputs.push(o);
-    let here = state.output.as_ref().map(|x| x.name() == name).unwrap_or(false);
+    let here = crate::output::ipc_outputs(state).contains_key(&name);
     crate::output::apply(state);
     Ok(Response::OutputConfigChanged(if here { OutputConfigChanged::Applied } else { OutputConfigChanged::OutputWasMissing }))
 }
@@ -135,26 +138,40 @@ fn kb(state: &State) -> KeyboardLayouts {
     KeyboardLayouts { names: if names.is_empty() { vec!["us".into()] } else { names }, current_idx: 0 }
 }
 
+/// Every screen's layout, the focused screen first: (output name, layout, where its windows are).
+fn screens(state: &State) -> Vec<(Option<String>, &crate::layout::Layout, &Vec<crate::layout::Placed>, bool)> {
+    let mut v = vec![(state.output.as_ref().map(|o| o.name()), &state.layout, &state.placed, true)];
+    for m in &state.others {
+        v.push((m.output.as_ref().map(|o| o.name()), &m.layout, &m.placed, false));
+    }
+    v
+}
+
 pub fn windows(state: &State) -> Vec<Window> {
     let focused = state.layout.focused();
-    let ws_id = |w: u64| state.layout.ws_of(w).map(|i| state.layout.ws[i].id);
+    let scr = screens(state);
     state
         .win_list()
         .into_iter()
         .map(|(id, d)| {
             let (app, title) = State::app_id_title(&d.window);
-            let p = state.placed.iter().find(|p| p.id == id);
+            let (layout, placed) = scr
+                .iter()
+                .find(|(_, l, _, _)| l.ws_of(id).is_some())
+                .map(|(_, l, p, _)| (*l, *p))
+                .unwrap_or((&state.layout, &state.placed));
+            let p = placed.iter().find(|p| p.id == id);
             Window {
                 id,
                 title: Some(title),
                 app_id: Some(app),
                 pid: state.pid_of(&d.window),
-                workspace_id: ws_id(id),
+                workspace_id: layout.ws_of(id).map(|i| layout.ws[i].id),
                 is_focused: focused == Some(id) && !state.lock.active(),
-                is_floating: state.layout.is_floating(id),
+                is_floating: layout.is_floating(id),
                 is_urgent: d.urgent,
                 layout: WindowLayout {
-                    pos_in_scrolling_layout: state.layout.pos_in_scrolling(id),
+                    pos_in_scrolling_layout: layout.pos_in_scrolling(id),
                     tile_size: p.map(|p| (p.tile.w, p.tile.h)).unwrap_or((0.0, 0.0)),
                     window_size: d.size.map(|s| (s.w, s.h)).unwrap_or((0, 0)),
                     tile_pos_in_workspace_view: p.map(|p| (p.tile.x, p.tile.y)),
@@ -167,24 +184,23 @@ pub fn windows(state: &State) -> Vec<Window> {
 }
 
 pub fn workspaces(state: &State) -> Vec<Workspace> {
-    let out = state.output.as_ref().map(|o| o.name());
-    let focused = state.layout.focused();
-    state
-        .layout
-        .ws
-        .iter()
-        .enumerate()
-        .map(|(i, w)| Workspace {
-            id: w.id,
-            idx: (i + 1).min(255) as u8,
-            name: w.name.clone(),
-            output: out.clone(),
-            is_urgent: w.windows().iter().any(|x| state.wins.get(x).map(|d| d.urgent).unwrap_or(false)),
-            is_active: i == state.layout.active,
-            is_focused: i == state.layout.active,
-            active_window_id: if i == state.layout.active { focused } else { w.active_window() },
-        })
-        .collect()
+    let mut out = vec![];
+    for (name, layout, _, is_focused_screen) in screens(state) {
+        let focused = layout.focused();
+        for (i, w) in layout.ws.iter().enumerate() {
+            out.push(Workspace {
+                id: w.id,
+                idx: (i + 1).min(255) as u8,
+                name: w.name.clone(),
+                output: name.clone(),
+                is_urgent: w.windows().iter().any(|x| state.wins.get(x).map(|d| d.urgent).unwrap_or(false)),
+                is_active: i == layout.active,
+                is_focused: is_focused_screen && i == layout.active,
+                active_window_id: if i == layout.active { focused } else { w.active_window() },
+            });
+        }
+    }
+    out
 }
 
 fn initial_events(state: &State) -> Vec<Event> {
@@ -214,7 +230,7 @@ pub fn flush(state: &mut State) {
         return;
     }
     state.ipc.last = snapshot;
-    let active = ws.iter().find(|w| w.is_active).map(|w| w.id);
+    let active = ws.iter().find(|w| w.is_focused).map(|w| w.id);
     let mut events = vec![Event::WorkspacesChanged { workspaces: ws }, Event::WindowsChanged { windows: wins }];
     if let Some(id) = active {
         events.push(Event::WorkspaceActivated { id, focused: true });

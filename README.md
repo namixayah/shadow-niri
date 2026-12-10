@@ -94,10 +94,22 @@ ArtCraft app, on any Wayland desktop, is in [docs/artcraft-apps.txt](docs/artcra
   rename, properties, "Open with" and "Always open with". **Open in terminal**: the 端 button, Ctrl+T, or
   right-click (on the background, a file or a folder). It opens the folder in `$TERMINAL`, kitty, foot,
   alacritty, wezterm, ghostty or konsole. "Show in folder" from Firefox, Discord and downloads opens it too.
+  In TUI mode (Mod+Ctrl+T) folders open in yazi inside kitty instead; `shadow-files --gui` always opens the window.
+- **選 open / save dialogs** (`shadow-filechooser`): every app's file picker (Firefox and Discord uploads,
+  "save as", Electron and Flatpak apps, anything that uses the desktop portal) is ファイル FILES with a pick bar:
+  name box, file-type filter, CANCEL and OPEN / SAVE, Enter to accept, Esc to cancel, and a question before
+  overwriting. In TUI mode the same dialogs open yazi in a floating kitty (Enter picks; for save and folders,
+  go into the folder, press q, then type the name). Nautilus isn't needed or installed; GNOME's chooser
+  silently never opened without it. Log: `~/.local/state/shadow-niri/filechooser.log`.
+- **撮影 screenshots** (`shadow-shot`): Mod+Shift+S opens the panel (範 area, 画 screen, 窓 window, with a 3,
+  5 or 10 s timer). Print drags an area on a frozen screen, Ctrl+Print takes the screen, Alt+Print the window.
+  Shots go to `~/Pictures/Screenshots` and the clipboard, with a notification. Works on niri, sakura-wm and sakura.
 
 ```sh
 shadow-files ~/Downloads     # open a folder
 shadow-files --check         # trash / drives / which app opens folders
+shadow-filechooser --test save   # try the save dialog;  --check: which picker apps get
+shadow-shot area             # or: screen · window · --delay 5 · --path FILE
 shadow-lock --preview        # see the lock screen in a window, without locking
 shadow-polkit --preview      # see the password box
 ```
@@ -167,12 +179,23 @@ protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep workin
   <name> scale 1.5` works for a change that lasts until the next config load.
 - **Config reload**: when Settings rewrites the config (or on `niri msg action load-config-file`), keys,
   gaps and widths, keyboard layout, touchpad, window rules and the screen settings apply within a second.
+- **Every connected screen**: a laptop panel and monitors side by side (left to right by connector name, or
+  `position x= y=` in the config), each with its own workspaces. Plugging a screen in or out works while
+  running; windows of a removed screen move to the one you're on. Mod+Alt+←/→ focuses the next screen,
+  niri's `move-column-to-monitor-*` / `move-window-to-monitor-*` move windows across, clicking a screen
+  focuses it. The lock screen covers all of them.
+- **Scale that fits each screen**: without a `scale` in the config, sakura picks one from the screen's size
+  and resolution (about 135 dpi on laptop panels, 110 on monitors, in steps of 0.25). The Dell 14 Plus panel
+  gets 1.5 (2560×1600) or 1.25 (1920×1200); a 27″ 4K monitor 1.5, a 24″ 1080p one 1.0. Settings → DISPLAY overrides it.
+- **Screenshots**: `niri msg action screenshot-screen` / `screenshot-window` (with `--path`) and the
+  Print keys work, so `shadow-shot` does too.
+- **Pointer**: games and apps that lock or confine the pointer get it (no drift out of the window), and the
+  pointer can't wander off past the edge of the screens.
 - Waybar, notifications and launchers (layer-shell), clipboard, drag and drop, X11 apps through
   xwayland-satellite, VT switching (Ctrl+Alt+F*).
 
-Not in sakura yet: more than one screen (it uses the first connected one), variable refresh, screen sharing and
-screenshots (no screencopy / screencast portal yet), the overview, tabbed columns, animations. For those,
-use *shdntw//sakura* (sakura-wm) or *niri*.
+Not in sakura yet: variable refresh, screen sharing (no screencast portal yet), the overview, tabbed
+columns, animations. For those, use *shdntw//sakura* (sakura-wm) or *niri*.
 
 Build: `install.sh` builds it after sakura-wm; on its own `./sakura/build.sh` (`--check`, `--remove`).
 **Fallback:** if sakura isn't built or stops within 10 s, the session starts sakura-wm, or plain niri.
@@ -388,6 +411,8 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+1-9` · `Mod+Ctrl+←/→` | workspace 壱–玖 · previous / next |
 | `Mod+Shift+B` | hide / show the bars |
 | `Mod+Alt+L` | 施錠 lock |
+| `Mod+Alt+←/→` | focus the screen to the left / right |
+| `Print` · `Ctrl+Print` · `Alt+Print` · `Mod+Shift+S` | 撮影 drag an area · the screen · the window · screenshot panel |
 | `Mod+Ctrl+Shift+R` | 再読込 reload the desktop (config, bar, notifications, wallpaper, idle) |
 | `Mod+Shift+T` · `Mod+Ctrl+T` | 端 terminal UI · switch the hotkeys between GTK windows and the terminal UI |
 | `Mod+F1` | every key, with its bilingual title |

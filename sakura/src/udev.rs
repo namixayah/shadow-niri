@@ -1,6 +1,6 @@
 //! Running on real hardware: a seat from logind/seatd (libseat), the GPU through DRM/KMS with GBM + EGL,
-//! keyboard / mouse / touchpad through libinput, VT switching. One screen: the first connected one
-//! (laptop panel or first monitor); more screens are on the list for later.
+//! keyboard / mouse / touchpad through libinput, VT switching. Every connected screen gets its own CRTC,
+//! DRM compositor and workspaces; screens can be plugged in and out while running.
 
 use std::{os::fd::OwnedFd, path::Path, time::Duration};
 
@@ -46,15 +46,27 @@ pub struct UdevData {
     gbm: GbmDevice<DrmDeviceFd>,
     node: DrmNode,
     scanner: DrmScanner,
-    comp: Option<(Comp, crtc::Handle, connector::Handle)>,
-    /// a frame is queued and its vblank hasn't come yet
-    pending: bool,
+    surfs: Vec<Surf>,
     libinput: Libinput,
     pub power_off: bool,
-    /// the screen's modes, in the order out_info lists them
-    modes: Vec<smithay::reexports::drm::control::Mode>,
     /// touchpads, so a Settings change applies without replugging
     touchpads: Vec<smithay::reexports::input::Device>,
+}
+
+/// One lit screen.
+struct Surf {
+    comp: Comp,
+    crtc: crtc::Handle,
+    conn: connector::Handle,
+    name: String,
+    global: smithay::reexports::wayland_server::backend::GlobalId,
+    /// a frame is queued and its vblank hasn't come yet
+    pending: bool,
+    /// a redraw was asked for while a frame was pending: draw again at the vblank (the cursor would lag
+    /// behind the pointer otherwise)
+    skipped: bool,
+    /// the screen's modes, in the order its Info lists them
+    modes: Vec<smithay::reexports::drm::control::Mode>,
 }
 
 pub fn init(state: &mut State) -> anyhow::Result<()> {
@@ -105,11 +117,9 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
         gbm,
         node,
         scanner: DrmScanner::new(),
-        comp: None,
-        pending: false,
+        surfs: vec![],
         libinput,
         power_off: false,
-        modes: vec![],
         touchpads: vec![],
     }));
     scan(state);
@@ -141,12 +151,17 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
     }).map_err(|e| anyhow::anyhow!("{}", e.error))?;
 
     state.lh.insert_source(drm_notifier, |event, _, state| match event {
-        DrmEvent::VBlank(_) => {
+        DrmEvent::VBlank(crtc) => {
+            let mut again = false;
             if let Some(Backend::Udev(u)) = &mut state.backend {
-                if let Some((c, _, _)) = &mut u.comp {
-                    let _ = c.frame_submitted();
+                if let Some(sf) = u.surfs.iter_mut().find(|sf| sf.crtc == crtc) {
+                    let _ = sf.comp.frame_submitted();
+                    sf.pending = false;
+                    again = std::mem::take(&mut sf.skipped);
                 }
-                u.pending = false;
+            }
+            if again {
+                state.redraw = true;
             }
             crate::frame_done(state);
         }
@@ -165,10 +180,10 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
                 tracing::info!("VT back");
                 let _ = u.libinput.resume();
                 let _ = u.drm.activate(false);
-                if let Some((c, _, _)) = &mut u.comp {
-                    let _ = c.reset_state();
+                for sf in &mut u.surfs {
+                    let _ = sf.comp.reset_state();
+                    sf.pending = false;
                 }
-                u.pending = false;
                 state.redraw = true;
             }
         }
@@ -185,9 +200,11 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
     // a frame never confirmed (driver hiccup) must not freeze the screen
     state.lh.insert_source(Timer::from_duration(Duration::from_millis(500)), |_, _, state| {
         if let Some(Backend::Udev(u)) = &mut state.backend {
-            if u.pending {
-                u.pending = false;
-                state.redraw = true;
+            for sf in &mut u.surfs {
+                if sf.pending {
+                    sf.pending = false;
+                    state.redraw = true;
+                }
             }
         }
         TimeoutAction::ToDuration(Duration::from_millis(500))
@@ -195,45 +212,82 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// (Re)connects the screen: the first connected connector with a CRTC.
+/// Screens plugged in or out: light each new one, drop the ones that went away.
 fn scan(state: &mut State) {
     let Some(Backend::Udev(u)) = &mut state.backend else { return };
     let Ok(res) = u.scanner.scan_connectors(&u.drm) else { return };
-    let mut connect = None;
+    let mut add = vec![];
+    let mut gone = vec![];
     for ev in res {
         match ev {
-            DrmScanEvent::Connected { connector, crtc: Some(crtc) } => {
-                if u.comp.is_none() && connect.is_none() {
-                    connect = Some((connector, crtc));
-                }
+            DrmScanEvent::Connected { connector, crtc: Some(crtc) } => add.push((connector, crtc)),
+            DrmScanEvent::Connected { connector, crtc: None } => {
+                tracing::warn!("screen {}-{}: no free CRTC on this GPU", connector.interface().as_str(), connector.interface_id())
             }
-            DrmScanEvent::Disconnected { connector, .. } => {
-                if u.comp.as_ref().map(|(_, _, c)| *c == connector.handle()).unwrap_or(false) {
-                    u.comp = None;
-                    tracing::info!("screen unplugged");
-                }
+            DrmScanEvent::Disconnected { connector, .. } => gone.push(connector.handle()),
+            // the same screen with new modes (a dock re-reading EDID): light it again
+            DrmScanEvent::Changed { connector, crtc: Some(crtc), .. } => {
+                gone.push(connector.handle());
+                add.push((connector, crtc));
             }
             _ => {}
         }
     }
-    // the screen went away but another is connected: take it
-    if u.comp.is_none() && connect.is_none() {
-        for (conn, crtc) in u.scanner.crtcs() {
-            if conn.state() == connector::State::Connected {
-                connect = Some((conn.clone(), crtc));
-                break;
-            }
-        }
+    for c in gone {
+        disconnect(state, c);
     }
-    let Some((conn, crtc)) = connect else { return };
+    for (conn, crtc) in add {
+        connect(state, conn, crtc);
+    }
+    crate::output::apply(state);
+}
+
+fn disconnect(state: &mut State, conn: connector::Handle) {
+    let Some(Backend::Udev(u)) = &mut state.backend else { return };
+    let Some(k) = u.surfs.iter().position(|sf| sf.conn == conn) else { return };
+    let sf = u.surfs.remove(k);
+    tracing::info!("screen {} unplugged", sf.name);
+    state.dh.remove_global::<State>(sf.global);
+    drop(sf.comp);
+    // the screen's windows move to the focused (or first remaining) screen
+    let is_active = state.output.as_ref().map(|o| o.name() == sf.name).unwrap_or(false);
+    if is_active {
+        if state.others.is_empty() {
+            // the last screen: keep the workspaces until one comes back
+            if let Some(o) = state.output.take() {
+                state.space.unmap_output(&o);
+            }
+            return;
+        }
+        state.focus_mon(0);
+    }
+    if let Some(i) = state.others.iter().position(|m| m.output.as_ref().map(|o| o.name() == sf.name).unwrap_or(false)) {
+        let m = state.others.remove(i);
+        if let Some(o) = &m.output {
+            state.space.unmap_output(o);
+        }
+        state.layout.adopt(m.layout);
+    }
+    state.relayout_all();
+}
+
+fn connect(state: &mut State, conn: connector::Info, crtc: crtc::Handle) {
+    let Some(Backend::Udev(u)) = &mut state.backend else { return };
+    if u.surfs.iter().any(|sf| sf.conn == conn.handle()) {
+        return;
+    }
     let modes = conn.modes();
     if modes.is_empty() {
         return;
     }
     let name = format!("{}-{}", conn.interface().as_str(), conn.interface_id());
+    if state.cfg.output(&name).off {
+        tracing::info!("screen {name} is off in the config");
+        return;
+    }
     // what Settings → DISPLAY lists, and the mode the config asks for (else the preferred one)
     let (pw, ph) = conn.size().unwrap_or((0, 0));
-    state.out_info = crate::output::Info {
+    let mut info = crate::output::Info {
         make: String::new(),
         model: name.clone(),
         physical: (pw, ph),
@@ -246,41 +300,32 @@ fn scan(state: &mut State) {
             .collect(),
         current: None,
     };
-    u.modes = modes.to_vec();
-    let want = crate::output::wanted_mode(&state.out_info, state.cfg.output(&name).mode).unwrap_or(0);
-    state.out_info.current = Some(want);
+    let want = crate::output::wanted_mode(&info, state.cfg.output(&name).mode).unwrap_or(0);
+    info.current = Some(want);
     let mode = modes[want];
     let wl_mode = WlMode::from(mode);
 
-    let output = match state.output.clone() {
-        Some(o) => o,
-        None => {
-            let o = Output::new(
-                name.clone(),
-                PhysicalProperties {
-                    size: (pw as i32, ph as i32).into(),
-                    subpixel: smithay::output::Subpixel::Unknown,
-                    make: "shdntw".into(),
-                    model: name.clone(),
-                    serial_number: "0".into(),
-                },
-            );
-            let _ = o.create_global::<State>(&state.dh);
-            o
-        }
-    };
-    if let Some(p) = state.out_info.modes.iter().position(|m| m.3) {
-        output.set_preferred(WlMode::from(u_mode_at(state, p).unwrap_or(mode)));
+    let output = Output::new(
+        name.clone(),
+        PhysicalProperties {
+            size: (pw as i32, ph as i32).into(),
+            subpixel: smithay::output::Subpixel::Unknown,
+            make: "shdntw".into(),
+            model: name.clone(),
+            serial_number: "0".into(),
+        },
+    );
+    let global = output.create_global::<State>(&state.dh);
+    if let Some(p) = info.modes.iter().position(|m| m.3) {
+        output.set_preferred(WlMode::from(modes[p]));
     }
     output.change_current_state(Some(wl_mode), None, None, Some((0, 0).into()));
-    state.space.map_output(&output, (0, 0));
-    state.output = Some(output.clone());
 
-    let Some(Backend::Udev(u)) = &mut state.backend else { return };
     let surface = match u.drm.create_surface(crtc, mode, &[conn.handle()]) {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!("screen {name}: {e}");
+            state.dh.remove_global::<State>(global);
             return;
         }
     };
@@ -296,7 +341,7 @@ fn scan(state: &mut State) {
         }
     }
     let render_formats = u.renderer.egl_context().dmabuf_render_formats().clone();
-    match DrmCompositor::new(
+    let comp = match DrmCompositor::new(
         &output,
         surface,
         planes,
@@ -307,38 +352,45 @@ fn scan(state: &mut State) {
         (64, 64).into(),
         Some(u.gbm.clone()),
     ) {
-        Ok(c) => {
-            tracing::info!("screen {name} {}x{}", mode.size().0, mode.size().1);
-            u.comp = Some((c, crtc, conn.handle()));
-            u.pending = false;
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!("screen {name}: {e:?}");
+            state.dh.remove_global::<State>(global);
+            return;
         }
-        Err(e) => tracing::warn!("screen {name}: {e:?}"),
+    };
+    tracing::info!("screen {name} {}x{}", mode.size().0, mode.size().1);
+    u.surfs.push(Surf { comp, crtc, conn: conn.handle(), name: name.clone(), global, pending: false, skipped: false, modes: modes.to_vec() });
+    state.space.map_output(&output, (0, 0));
+    if state.output.is_none() {
+        // the first screen (or the first after all were unplugged): it takes the existing workspaces
+        state.output = Some(output);
+        state.out_info = info;
+    } else {
+        state.others.push(crate::state::Mon {
+            output: Some(output),
+            info,
+            layout: crate::layout::Layout::new(state.cfg.layout.clone()),
+            placed: vec![],
+            deco: Default::default(),
+        });
     }
-    // scale and rotation from the config
-    crate::output::apply(state);
 }
 
-fn u_mode_at(state: &State, i: usize) -> Option<smithay::reexports::drm::control::Mode> {
-    match &state.backend {
-        Some(Backend::Udev(u)) => u.modes.get(i).copied(),
-        _ => None,
-    }
-}
-
-/// Switches the screen to mode `i` (Settings → DISPLAY → MODE). Returns true if it took.
-pub fn use_mode(state: &mut State, i: usize) -> bool {
+/// Switches screen `name` to mode `i` (Settings → DISPLAY → MODE). Returns true if it took.
+pub fn use_mode(state: &mut State, name: &str, i: usize) -> bool {
     let Some(Backend::Udev(u)) = &mut state.backend else { return false };
-    let Some(m) = u.modes.get(i).copied() else { return false };
-    let Some((c, _, _)) = &mut u.comp else { return false };
-    match c.use_mode(m) {
+    let Some(sf) = u.surfs.iter_mut().find(|sf| sf.name == name) else { return false };
+    let Some(m) = sf.modes.get(i).copied() else { return false };
+    match sf.comp.use_mode(m) {
         Ok(()) => {
-            u.pending = false;
+            sf.pending = false;
             let (w, h) = m.size();
-            tracing::info!("screen mode {w}x{h}@{}", m.vrefresh());
+            tracing::info!("screen {name} mode {w}x{h}@{}", m.vrefresh());
             true
         }
         Err(e) => {
-            tracing::warn!("screen mode {:?}: {e:?}", m.size());
+            tracing::warn!("screen {name} mode {:?}: {e:?}", m.size());
             false
         }
     }
@@ -346,26 +398,45 @@ pub fn use_mode(state: &mut State, i: usize) -> bool {
 
 pub fn render(state: &mut State) {
     let Some(Backend::Udev(mut u)) = state.backend.take() else { return };
-    if u.pending || u.comp.is_none() || !u.session.is_active() {
+    if !u.session.is_active() {
         state.backend = Some(Backend::Udev(u));
         return;
     }
-    let els = if u.power_off { vec![] } else { crate::render::build(state, &mut u.renderer) };
-    let (c, _, _) = u.comp.as_mut().unwrap();
-    match c.render_frame(&mut u.renderer, &els, crate::render::rgba(crate::render::VOID, 1.0), FrameFlags::DEFAULT) {
-        Ok(r) => {
-            if !r.is_empty {
-                match c.queue_frame(()) {
-                    Ok(()) => u.pending = true,
-                    Err(e) => tracing::warn!("queue: {e:?}"),
+    let mut any_queued = false;
+    for k in 0..u.surfs.len() {
+        if u.surfs[k].pending {
+            u.surfs[k].skipped = true;
+            continue;
+        }
+        let name = u.surfs[k].name.clone();
+        let els = if u.power_off {
+            vec![]
+        } else if state.output.as_ref().map(|o| o.name() == name).unwrap_or(false) {
+            crate::render::build(state, &mut u.renderer)
+        } else if let Some(i) = state.others.iter().position(|m| m.output.as_ref().map(|o| o.name() == name).unwrap_or(false)) {
+            let r = &mut u.renderer;
+            state.with_mon(i, |s| crate::render::build(s, r))
+        } else {
+            continue;
+        };
+        let sf = &mut u.surfs[k];
+        match sf.comp.render_frame(&mut u.renderer, &els, crate::render::rgba(crate::render::VOID, 1.0), FrameFlags::DEFAULT) {
+            Ok(r) => {
+                if !r.is_empty {
+                    match sf.comp.queue_frame(()) {
+                        Ok(()) => {
+                            sf.pending = true;
+                            any_queued = true;
+                        }
+                        Err(e) => tracing::warn!("queue {name}: {e:?}"),
+                    }
                 }
             }
+            Err(e) => tracing::warn!("render {name}: {e:?}"),
         }
-        Err(e) => tracing::warn!("render: {e:?}"),
     }
-    let pending = u.pending;
     state.backend = Some(Backend::Udev(u));
-    if !pending {
+    if !any_queued {
         // nothing changed on screen: still answer the clients' frame callbacks, a frame later
         let _ = state.lh.insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
             crate::frame_done(state);

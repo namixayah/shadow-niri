@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.shdntw
+Exec=/usr/local/bin/shadow-filechooser

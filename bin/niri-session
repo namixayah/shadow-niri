@@ -1,0 +1,13 @@
+#!/bin/sh
+# niri-session, quiet: Arch's /usr/bin/niri-session runs a bare `systemctl --user import-environment`,
+# which prints "Calling import-environment without a list of variable names is deprecated." on the login
+# console, and the text stays on screen until niri's first frame. This wrapper (first on PATH, in
+# /usr/local/bin) blanks the console and sends niri-session's own output to the journal instead
+# (journalctl --user -t niri-session). Everything else is the real niri-session.
+real=/usr/bin/niri-session
+[ -x "$real" ] || exec niri --session "$@"
+[ -t 1 ] && printf '\033[H\033[2J\033[?25l'
+if command -v systemd-cat >/dev/null 2>&1; then
+  exec systemd-cat -t niri-session "$real" "$@"
+fi
+exec "$real" "$@" >/dev/null 2>&1
