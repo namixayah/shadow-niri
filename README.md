@@ -177,6 +177,9 @@ protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep workin
 - **Password prompts built in**: when an app asks for admin rights, sakura itself draws the
   認証 AUTHENTICATION box; polkit's own helper checks the password. If that can't register, the standalone
   shadow-polkit box takes over (and polkit-gnome after it), with a notice.
+- **Hover to focus**: with 設定 SETTINGS → INPUT → FOCUS FOLLOWS MOUSE on (the default), the window under the
+  pointer becomes the active one, as in niri. A column only partly on screen isn't taken (that would slide the
+  strip), and nothing changes while you drag, with a menu open, over the bar or shelf, or on the lock screen.
 - **Display settings live**: 設定 SETTINGS → DISPLAY works as under niri: scale (1.0, 1.25, 1.5, 2.0 …),
   rotation and resolution apply at once, and apps that support fractional scaling (GTK 4, Qt 6, Firefox,
   kitty, foot) redraw sharp at it; sakura's own title bars, lock screen and cursor too. `niri msg output

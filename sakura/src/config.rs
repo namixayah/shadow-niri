@@ -93,6 +93,10 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub outputs: Vec<OutputCfg>,
     pub warp_mouse: bool,
+    /// niri's `focus-follows-mouse`: hovering a window makes it the active one (only windows already fully on
+    /// screen while `max-scroll-amount` is 0%, so the strip never slides under the pointer)
+    pub focus_follows_mouse: bool,
+    pub ffm_scroll: bool,
     pub path: Option<std::path::PathBuf>,
 }
 
@@ -108,6 +112,8 @@ impl Default for Config {
             rules: vec![],
             outputs: vec![],
             warp_mouse: false,
+            focus_follows_mouse: false,
+            ffm_scroll: false,
             path: None,
         }
     }
@@ -316,6 +322,16 @@ impl Config {
                                     children(i).iter().any(|x| x.name().value() == "natural-scroll");
                             }
                             "warp-mouse-to-focus" => c.warp_mouse = true,
+                            "focus-follows-mouse" => {
+                                c.focus_follows_mouse = true;
+                                // max-scroll-amount="0%" (or unset → niri's default, any amount)
+                                c.ffm_scroll = i
+                                    .entries()
+                                    .iter()
+                                    .find(|e| e.name().map(|n| n.value()) == Some("max-scroll-amount"))
+                                    .and_then(|e| e.value().as_string().map(|v| v.trim_end_matches('%').trim().parse::<f64>().unwrap_or(0.0) > 0.0))
+                                    .unwrap_or(true);
+                            }
                             _ => {}
                         }
                     }
@@ -473,6 +489,16 @@ mod output_tests {
         let c = super::Config::parse("output \"DP-2\" {\n    focus-at-startup\n    off\n}\n").unwrap();
         assert_eq!(c.primary(), None);
         assert!(super::Config::parse("output \"x\" {\n# not kdl\n}\n").is_err());
+    }
+
+    #[test]
+    fn focus_follows_mouse() {
+        let c = super::Config::parse("input {\n    focus-follows-mouse max-scroll-amount=\"0%\"\n}\n").unwrap();
+        assert!(c.focus_follows_mouse && !c.ffm_scroll);
+        let c = super::Config::parse("input {\n    focus-follows-mouse\n}\n").unwrap();
+        assert!(c.focus_follows_mouse && c.ffm_scroll);
+        let c = super::Config::parse("input {\n    warp-mouse-to-focus\n}\n").unwrap();
+        assert!(!c.focus_follows_mouse);
     }
 
 }

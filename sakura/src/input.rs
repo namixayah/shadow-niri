@@ -205,10 +205,56 @@ fn motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
         state.layout.move_floating(id, x0 + d.x, y0 + d.y);
         state.relayout();
     }
+    hover_focus(state, pos);
     let under = state.surface_under(pos);
     let serial = SERIAL_COUNTER.next_serial();
     state.pointer.clone().motion(state, under, &MotionEvent { location: pos, serial, time });
     state.redraw = true;
+}
+
+/// focus-follows-mouse: the window under the pointer becomes the active one. Not while dragging, with a
+/// popup or menu open (pointer grab), over the bar / shelf / a launcher, or on the lock screen or password box.
+fn hover_focus(state: &mut State, pos: Point<f64, Logical>) {
+    if !state.cfg.focus_follows_mouse || state.moving.is_some() || state.lock.active() || state.prompt.is_some()
+        || state.pointer.is_grabbed()
+    {
+        return;
+    }
+    // another screen: it becomes the focused one first (its windows are the ones placed then)
+    let mon = state.mon_at(pos.x, pos.y);
+    let Some(mon) = mon else { return };
+    let Some(o) = (match mon {
+        None => state.output.clone(),
+        Some(i) => state.others.get(i).and_then(|m| m.output.clone()),
+    }) else {
+        return;
+    };
+    let Some(og) = state.space.output_geometry(&o).map(|g| g.to_f64()) else { return };
+    {
+        let map = smithay::desktop::layer_map_for_output(&o);
+        let local = pos - og.loc;
+        if map.layer_under(Layer::Overlay, local).is_some() || map.layer_under(Layer::Top, local).is_some() {
+            return;
+        }
+    }
+    if let Some(i) = mon {
+        state.focus_mon(i);
+    }
+    let hit = state.placed.iter().rev().find(|p| p.floating && p.tile.contains(pos.x, pos.y)).copied().or_else(|| {
+        state.placed.iter().find(|p| !p.floating && p.tile.contains(pos.x, pos.y)).copied()
+    });
+    let Some(p) = hit else { return };
+    if state.layout.focused() == Some(p.id) || p.fullscreen {
+        return;
+    }
+    // max-scroll-amount 0%: a column only partly on screen isn't taken (focusing it would slide the strip)
+    let g = state.cfg.layout.gaps;
+    if !p.floating && !state.cfg.ffm_scroll && (p.tile.x - g < og.loc.x - 0.5 || p.tile.x + p.tile.w + g > og.loc.x + og.size.w + 0.5) {
+        return;
+    }
+    state.layer_focus = None;
+    state.layout.focus_window(p.id);
+    state.relayout();
 }
 
 fn button(state: &mut State, code: u32, bstate: ButtonState, time: u32) {
