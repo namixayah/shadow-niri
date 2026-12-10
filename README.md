@@ -185,13 +185,19 @@ protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep workin
   running; windows of a removed screen move to the one you're on. Mod+Alt+←/→ focuses the next screen,
   niri's `move-column-to-monitor-*` / `move-window-to-monitor-*` move windows across, clicking a screen
   focuses it. The lock screen covers all of them.
+- **Primary screen**: 設定 SETTINGS → DISPLAY → PRIMARY on one screen (niri's `focus-at-startup`, so it works
+  in plain niri too). The desktop starts on it, switches to it when it's plugged back in, and an unplugged
+  screen's windows move to it.
 - **Scale that fits each screen**: without a `scale` in the config, sakura picks one from the screen's size
   and resolution (about 135 dpi on laptop panels, 110 on monitors, in steps of 0.25). The Dell 14 Plus panel
   gets 1.5 (2560×1600) or 1.25 (1920×1200); a 27″ 4K monitor 1.5, a 24″ 1080p one 1.0. Settings → DISPLAY overrides it.
 - **Screenshots**: `niri msg action screenshot-screen` / `screenshot-window` (with `--path`) and the
   Print keys work, so `shadow-shot` does too.
-- **Pointer**: games and apps that lock or confine the pointer get it (no drift out of the window), and the
-  pointer can't wander off past the edge of the screens.
+- **Pointer**: clicks and hover land exactly where the cursor is drawn, at any scale (apps with a drawn
+  shadow, like GTK ones, used to get it a shadow's width up and to the left). Games and apps that lock or
+  confine the pointer get it, and the pointer can't wander off past the edge of the screens.
+- **A broken config doesn't reset the screen**: if `config.kdl` has an error, sakura keeps the settings
+  in use (scale included) and says so, as niri does.
 - Waybar, notifications and launchers (layer-shell), clipboard, drag and drop, X11 apps through
   xwayland-satellite, VT switching (Ctrl+Alt+F*).
 

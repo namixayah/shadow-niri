@@ -143,6 +143,8 @@ def render_outputs(outputs):
             lines.append(f"    transform {kdl_str(o['transform'])}")
         if o.get("vrr"):
             lines.append("    variable-refresh-rate")
+        if o.get("primary") and not o.get("off"):
+            lines.append("    focus-at-startup")   # the primary screen (niri and sakura)
         lines.append("}")
         blocks.append("\n".join(lines))
     return "\n".join(blocks)
@@ -1178,9 +1180,12 @@ class Settings(Gtk.ApplicationWindow):
         self.disp_box.append(label("reading outputs…", "dim"))
         bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
         note = "Changes are written to the niri config and applied at once."
+        note += (" PRIMARY is the screen the desktop starts on and where new windows go first; a screen's"
+                 " windows move to it when that screen is unplugged.")
         if os.environ.get("SAKURA_NATIVE") == "1":
-            note += (" Under sakura: scale, rotation and resolution apply live, apps redraw sharp at the new"
-                     " scale; variable refresh and more than one screen aren't in sakura yet.")
+            note += (" Under sakura: scale, rotation and resolution apply live on every screen, apps redraw sharp"
+                     " at the new scale; with no scale set, each screen gets one from its size; variable"
+                     " refresh isn't in sakura yet.")
         return vbox(label(note, "dim", wrap=True), self.disp_box, spacing=4)
 
     def fill_display(self, raw):
@@ -1235,10 +1240,26 @@ class Settings(Gtk.ApplicationWindow):
                 setrow("ROTATION", dropdown(transforms, tf_cur, lambda v: set_("transform", v)))]
         if vrr_ok:
             rows.append(setrow("VARIABLE REFRESH", switch(saved.get("vrr"), lambda v: set_("vrr", v or None))))
+        rows.append(setrow("PRIMARY", switch(bool(saved.get("primary")), lambda v: self.set_primary(name, v)),
+                           "start here; new windows and an unplugged screen's windows go here"))
         rows.append(setrow("FORGET", button("RESET", lambda: self.reset_output(name)), "drop the overrides for this output"))
         c = card(*rows)
         c.set_margin_top(10)
         return c
+
+    def set_primary(self, name, on):
+        """only one primary screen: turning it on for one turns it off for the rest"""
+        for n, o in self.s["outputs"].items():
+            if n != name:
+                o.pop("primary", None)
+        if on:
+            self.s["outputs"].setdefault(name, {})["primary"] = True
+        else:
+            self.s["outputs"].get(name, {}).pop("primary", None)
+        self.save(niri=True)
+        if on:   # niri reads focus-at-startup only at start: go there now as well
+            bg(lambda: sh(["niri", "msg", "action", "focus-monitor", name]), lambda *_: None)
+        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
 
     def reset_output(self, name):
         self.s["outputs"].pop(name, None)

@@ -48,8 +48,13 @@ pub fn close(state: &mut State, id: Option<WinId>) {
 /// Reads the config again (Settings rewrote it, or `niri msg action load-config-file`): binds, layout,
 /// keyboard, touchpad, window rules, and the screen's scale / rotation / resolution, live.
 pub fn reload(state: &mut State) {
-    let new = crate::config::Config::load();
     state.cfg_mtime = crate::config::Config::mtime();
+    let Some(new) = crate::config::Config::reload() else {
+        // broken or missing file: keep what runs now, tell the user once
+        state.spawn(&["notify-send".into(), "-a".into(), "sakura".into(), "sakura: config not loaded".into(),
+            "~/.config/niri/config.kdl has an error — the previous settings stay until it's fixed (niri validate).".into()]);
+        return;
+    };
     let kb_changed = {
         let (a, b) = (&state.cfg.keyboard, &new.keyboard);
         (&a.layout, &a.variant, &a.options, &a.model) != (&b.layout, &b.variant, &b.options, &b.model)
@@ -259,7 +264,7 @@ fn move_mon_dir(state: &mut State, dx: i32, dy: i32, column: bool) {
 }
 
 /// A screen by name: Some(None) = the focused one, Some(Some(i)) = others[i].
-fn mon_named(state: &State, name: &str) -> Option<Option<usize>> {
+pub fn mon_named(state: &State, name: &str) -> Option<Option<usize>> {
     if state.output.as_ref().map(|o| o.name() == name).unwrap_or(false) {
         return Some(None);
     }

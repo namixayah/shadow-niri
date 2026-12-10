@@ -64,6 +64,9 @@ pub struct OutputCfg {
     pub off: bool,
     /// `position x=1920 y=0` (logical pixels), else screens sit side by side
     pub position: Option<(i32, i32)>,
+    /// `focus-at-startup` (niri's name for it): the primary screen — focused at start and when it's
+    /// plugged in, and where a removed screen's windows go. Settings → DISPLAY → PRIMARY writes it.
+    pub primary: bool,
 }
 
 pub fn parse_mode(s: &str) -> Option<(u16, u16, Option<f64>)> {
@@ -170,6 +173,12 @@ impl Config {
         self.outputs.iter().rev().find(|o| o.name == name).cloned().unwrap_or_default()
     }
 
+    /// The primary screen's name (the first `focus-at-startup` output that isn't switched off).
+    pub fn primary(&self) -> Option<String> {
+        // a later block for the same screen wins, as everywhere else
+        self.outputs.iter().map(|o| self.output(&o.name)).find(|o| o.primary && !o.off).map(|o| o.name)
+    }
+
     pub fn path() -> std::path::PathBuf {
         if let Ok(p) = std::env::var("SAKURA_CONFIG") {
             return p.into();
@@ -182,6 +191,23 @@ impl Config {
 
     pub fn mtime() -> Option<std::time::SystemTime> {
         std::fs::metadata(Self::path()).and_then(|m| m.modified()).ok()
+    }
+
+    /// For a reload: the new config, or None when the file is there but doesn't parse (half-written by an
+    /// editor, a typo) — then the running settings stay, as in niri, instead of dropping to defaults.
+    pub fn reload() -> Option<Self> {
+        let path = Self::path();
+        let txt = std::fs::read_to_string(&path).ok()?;
+        match Self::parse(&txt) {
+            Ok(mut c) => {
+                c.path = Some(path);
+                Some(c)
+            }
+            Err(e) => {
+                tracing::warn!("config {path:?}: {e} — keeping the settings already in use");
+                None
+            }
+        }
     }
 
     pub fn load() -> Self {
@@ -298,6 +324,7 @@ impl Config {
                             "mode" => o.mode = args(x).first().and_then(|m| parse_mode(m)),
                             "transform" => o.transform = args(x).first().cloned(),
                             "off" => o.off = true,
+                            "focus-at-startup" => o.primary = true,
                             "position" => {
                                 let num = |k: &str| match prop(x, k) {
                                     Some(KdlValue::Integer(v)) => Some(v as i32),
@@ -422,4 +449,13 @@ mod output_tests {
         assert_eq!(o.transform.as_deref(), Some("90"));
         assert_eq!(c.output("HDMI-A-1").scale, None);
     }
+    #[test]
+    fn primary_screen() {
+        let c = super::Config::parse("output \"eDP-1\" {\n    scale 1.5\n}\noutput \"DP-2\" {\n    focus-at-startup\n}\n").unwrap();
+        assert_eq!(c.primary().as_deref(), Some("DP-2"));
+        let c = super::Config::parse("output \"DP-2\" {\n    focus-at-startup\n    off\n}\n").unwrap();
+        assert_eq!(c.primary(), None);
+        assert!(super::Config::parse("output \"x\" {\n# not kdl\n}\n").is_err());
+    }
+
 }

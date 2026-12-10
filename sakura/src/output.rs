@@ -84,6 +84,7 @@ pub fn wanted_mode(info: &Info, want: Option<(u16, u16, Option<f64>)>) -> Option
 pub fn apply(state: &mut State) {
     state.for_each_mon(apply_one);
     place(state);
+    focus_primary(state);
     state.for_each_mon(|s| s.layer_arrange());
     send_scale_all(state);
     state.relayout_all();
@@ -114,6 +115,26 @@ fn apply_one(state: &mut State) {
     o.change_current_state(mode, Some(transform), Some(Scale::Fractional(scale)), None);
     if old != (scale, transform) {
         tracing::info!("screen {}: scale {scale}, rotation {:?}", o.name(), transform);
+    }
+}
+
+/// Settings → DISPLAY → PRIMARY (`focus-at-startup`): sakura starts on that screen, and switches to it when
+/// it's plugged in or newly chosen — not on every config reload.
+fn focus_primary(state: &mut State) {
+    let Some(p) = state.cfg.primary() else {
+        state.primary_done = None;
+        return;
+    };
+    if state.primary_done.as_deref() == Some(p.as_str()) {
+        return;
+    }
+    match crate::actions::mon_named(state, &p) {
+        Some(Some(i)) => {
+            state.focus_mon(i);
+            state.primary_done = Some(p);
+        }
+        Some(None) => state.primary_done = Some(p),
+        None => {} // not plugged in (yet)
     }
 }
 

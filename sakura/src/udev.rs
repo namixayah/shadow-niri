@@ -251,6 +251,9 @@ fn disconnect(state: &mut State, conn: connector::Handle) {
     drop(sf.comp);
     // the screen's windows move to the focused (or first remaining) screen
     let is_active = state.output.as_ref().map(|o| o.name() == sf.name).unwrap_or(false);
+    if state.primary_done.as_deref() == Some(sf.name.as_str()) {
+        state.primary_done = None; // switch back to it when it returns
+    }
     if is_active {
         if state.others.is_empty() {
             // the last screen: keep the workspaces until one comes back
@@ -259,7 +262,22 @@ fn disconnect(state: &mut State, conn: connector::Handle) {
             }
             return;
         }
-        state.focus_mon(0);
+        // the primary screen takes over, else the first one left
+        let to = state.cfg.primary().and_then(|p| crate::actions::mon_named(state, &p)).flatten().unwrap_or(0);
+        state.focus_mon(to);
+    } else if let Some(Some(to)) = state.cfg.primary().filter(|p| *p != sf.name).and_then(|p| crate::actions::mon_named(state, &p)) {
+        // windows of a screen that isn't the focused one go to the primary screen
+        let gone = state.others.iter().position(|m| m.output.as_ref().map(|o| o.name() == sf.name).unwrap_or(false));
+        if let Some(g) = gone {
+            let m = state.others.remove(g);
+            if let Some(o) = &m.output {
+                state.space.unmap_output(o);
+            }
+            let to = if g < to { to - 1 } else { to };
+            state.with_mon(to, |s| s.layout.adopt(m.layout));
+            state.relayout_all();
+            return;
+        }
     }
     if let Some(i) = state.others.iter().position(|m| m.output.as_ref().map(|o| o.name() == sf.name).unwrap_or(false)) {
         let m = state.others.remove(i);

@@ -85,11 +85,11 @@ impl CompositorHandler for State {
             if let Some(id) = self.win_id(&root) {
                 let w = self.wins[&id].window.clone();
                 w.on_commit();
-                // the window's own geometry (CSD shadows) can change after a configure: keep it in its tile
+                // keep it in its tile. The space holds where the window's *content* goes (its geometry, without
+                // the CSD shadow); smithay draws and hit-tests the surface at that minus geometry().loc itself.
                 if let Some(p) = self.placed.iter().find(|p| p.id == id) {
-                    let geo = w.geometry();
                     let loc: smithay::utils::Point<i32, smithay::utils::Logical> =
-                        (p.win.x.round() as i32 - geo.loc.x, p.win.y.round() as i32 - geo.loc.y).into();
+                        (p.win.x.round() as i32, p.win.y.round() as i32).into();
                     if self.space.element_location(&w) != Some(loc) && self.space.elements().any(|e| e == &w) {
                         self.space.map_element(w.clone(), loc, false);
                     }
@@ -290,7 +290,7 @@ impl State {
         let win = self.space.elements().find(|w| w.toplevel().map(|t| t.wl_surface() == &root).unwrap_or(false)).cloned();
         let (parent_loc, screen): (Option<Point<i32, Logical>>, Option<smithay::utils::Rectangle<i32, Logical>>) = match &win {
             Some(w) => {
-                let loc = self.space.element_location(w).map(|l| l + w.geometry().loc);
+                let loc = self.space.element_location(w);
                 let scr = loc.and_then(|l| self.space.outputs().find_map(|o| self.space.output_geometry(o).filter(|g| g.contains(l))));
                 (loc, scr)
             }

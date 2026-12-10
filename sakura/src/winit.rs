@@ -58,6 +58,8 @@ pub fn init(state: &mut State) -> anyhow::Result<()> {
 
     let damage = OutputDamageTracker::from_output(&output);
     state.backend = Some(Backend::Winit(WinitData { backend, damage }));
+    // the config's scale for the nested screen from the start, not only after the first resize
+    crate::output::apply(state);
 
     state.lh.insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {

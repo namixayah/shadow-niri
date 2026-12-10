@@ -239,7 +239,7 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
     let fullscreen = placed.iter().find(|p| p.fullscreen).copied();
     if let Some(p) = fullscreen {
         if let Some(d) = state.wins.get(&p.id) {
-            let loc = to_phys(state.space.element_location(&d.window).unwrap_or_default());
+            let loc = to_phys(state.space.element_location(&d.window).unwrap_or_default() - d.window.geometry().loc);
             let els: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = d.window.render_elements(r, loc, Scale::from(sc), 1.0);
             out.extend(els.into_iter().map(Elem::Surface));
             out.push(state.deco.rect("fs-bg", full, rgba("#000000", 1.0)));
@@ -263,7 +263,8 @@ pub fn build(state: &mut State, r: &mut GlesRenderer) -> Vec<Elem> {
         let Some(d) = state.wins.get(&p.id) else { continue };
         let window = d.window.clone();
         let (app, title) = State::app_id_title(&window);
-        let loc = to_phys(state.space.element_location(&window).unwrap_or_default());
+        // the surface's own origin: the content's place minus the CSD shadow, as smithay hit-tests it
+        let loc = to_phys(state.space.element_location(&window).unwrap_or_default() - window.geometry().loc);
         let popups: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = {
             // popups above the window itself
             let mut v = vec![];

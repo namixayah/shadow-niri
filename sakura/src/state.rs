@@ -129,6 +129,8 @@ pub struct State {
     pub others: Vec<Mon>,
     /// true while another screen is swapped in: keyboard focus and activation stay with the focused screen
     pub in_other: bool,
+    /// the primary screen we last switched to (so a config reload doesn't keep pulling focus back)
+    pub primary_done: Option<String>,
     pub layer_focus: Option<WlSurface>,
     pub shelf_order: Vec<WinId>,
 
@@ -253,6 +255,7 @@ impl State {
             output: None,
             others: vec![],
             in_other: false,
+            primary_done: None,
             layer_focus: None,
             shelf_order: vec![],
             text: Text::new(),
@@ -523,8 +526,9 @@ impl State {
                 }
             }
             d.size = Some(size);
-            let geo = d.window.geometry();
-            let loc: Point<i32, Logical> = (p.win.x.round() as i32 - geo.loc.x, p.win.y.round() as i32 - geo.loc.y).into();
+            // the content's place; the surface (with its CSD shadow) is drawn and hit-tested at this minus
+            // geometry().loc — subtracting it here as well put the pointer a shadow's width off
+            let loc: Point<i32, Logical> = (p.win.x.round() as i32, p.win.y.round() as i32).into();
             self.space.map_element(d.window.clone(), loc, false);
         }
         // the focused window on top
