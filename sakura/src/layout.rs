@@ -122,6 +122,24 @@ impl Default for Config {
     }
 }
 
+/// Where a tiled window was when it was floated (TUI mode floats every GUI window; Mod+V floats one), so
+/// tiling it again puts it back in its slot instead of next to whatever has focus. Neighbours, not
+/// indices: they stay right whatever order the windows come back in.
+#[derive(Debug, Clone)]
+pub struct Home {
+    pub ws_id: u64,
+    pub col: usize,
+    pub row: usize,
+    pub width: f64,
+    pub maximized: bool,
+    /// the others in its column, top to bottom
+    pub mates: Vec<WinId>,
+    /// windows of the columns to its left, nearest column first
+    pub lefts: Vec<WinId>,
+    /// windows of the columns to its right, nearest column first
+    pub rights: Vec<WinId>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Layout {
     pub ws: Vec<Workspace>,
@@ -130,6 +148,10 @@ pub struct Layout {
     pub fullscreen: Option<WinId>,
     next_ws: u64,
     pub cfg: Config,
+    /// tiled slots of floated windows
+    pub homes: std::collections::HashMap<WinId, Home>,
+    /// where each window last floated (relative to the working area)
+    pub float_mem: std::collections::HashMap<WinId, Rect>,
 }
 
 /// Where one window ends up.
@@ -147,7 +169,10 @@ pub struct Placed {
 
 impl Layout {
     pub fn new(cfg: Config) -> Self {
-        let mut l = Self { ws: vec![], active: 0, previous: 0, fullscreen: None, next_ws: 1, cfg };
+        let mut l = Self {
+            ws: vec![], active: 0, previous: 0, fullscreen: None, next_ws: 1, cfg,
+            homes: Default::default(), float_mem: Default::default(),
+        };
         l.push_ws();
         l
     }
@@ -243,6 +268,8 @@ impl Layout {
         for ws in &mut self.ws {
             ws.remove(w);
         }
+        self.homes.remove(&w);
+        self.float_mem.remove(&w);
         if self.fullscreen == Some(w) {
             self.fullscreen = None;
         }
@@ -568,17 +595,66 @@ impl Layout {
 
     pub fn toggle_floating(&mut self, w: WinId, area: Rect) {
         let Some(i) = self.ws_of(w) else { return };
+        let default_width = self.cfg.default_width;
         let ws = &mut self.ws[i];
         if let Some(fi) = ws.floating.iter().position(|f| f.id == w) {
-            ws.floating.remove(fi);
-            let at = if ws.cols.is_empty() { 0 } else { ws.active_col + 1 };
-            ws.cols.insert(at, Column { wins: vec![w], active: 0, width: self.cfg.default_width, maximized: false });
-            ws.active_col = at;
+            // floating → tiled: back to the slot it floated from, when that workspace is this one
+            let f = ws.floating.remove(fi);
+            self.float_mem.insert(w, f.rect);
+            let home = self.homes.remove(&w).filter(|h| h.ws_id == ws.id);
+            let col_of = |ws: &Workspace, x: WinId| ws.cols.iter().position(|c| c.wins.contains(&x));
+            let mut placed = false;
+            if let Some(h) = &home {
+                // a window that shared its column is back already: join it, in the old order
+                if let Some(ci) = h.mates.iter().find_map(|m| col_of(ws, *m)) {
+                    let c = &mut ws.cols[ci];
+                    let at = c.wins.iter().position(|x| {
+                        h.mates.iter().position(|m| m == x).map(|mi| mi >= h.row).unwrap_or(false)
+                    }).unwrap_or(c.wins.len());
+                    c.wins.insert(at, w);
+                    c.active = at;
+                    ws.active_col = ci;
+                    placed = true;
+                } else {
+                    // its own column again: after the nearest left neighbour still tiled, or before the
+                    // nearest right one, or at its old index
+                    let at = h.lefts.iter().find_map(|x| col_of(ws, *x)).map(|ci| ci + 1)
+                        .or_else(|| h.rights.iter().find_map(|x| col_of(ws, *x)))
+                        .unwrap_or(h.col.min(ws.cols.len()));
+                    ws.cols.insert(at, Column { wins: vec![w], active: 0, width: h.width, maximized: h.maximized });
+                    ws.active_col = at;
+                    placed = true;
+                }
+            }
+            if !placed {
+                let at = if ws.cols.is_empty() { 0 } else { ws.active_col + 1 };
+                ws.cols.insert(at, Column { wins: vec![w], active: 0, width: default_width, maximized: false });
+                ws.active_col = at;
+            }
             ws.focus_floating = false;
         } else {
+            // tiled → floating: remember the slot, float where it floated last time (else cascade from the centre)
+            if let Some((ci, wi)) = ws.pos_of(w) {
+                let firsts = |r: &mut dyn Iterator<Item = &Column>| -> Vec<WinId> { r.flat_map(|c| c.wins.iter().copied()).collect() };
+                let c = &ws.cols[ci];
+                self.homes.insert(w, Home {
+                    ws_id: ws.id,
+                    col: ci,
+                    row: wi,
+                    width: c.width,
+                    maximized: c.maximized,
+                    mates: c.wins.clone(),
+                    lefts: firsts(&mut ws.cols[..ci].iter().rev()),
+                    rights: firsts(&mut ws.cols[ci + 1..].iter()),
+                });
+            }
             ws.remove(w);
-            let (fw, fh) = (area.w * 0.5, area.h * 0.6);
-            ws.floating.push(Floating { id: w, rect: Rect::new((area.w - fw) / 2.0, (area.h - fh) / 2.0, fw, fh) });
+            let rect = self.float_mem.get(&w).copied().unwrap_or_else(|| {
+                let k = ws.floating.len() as f64;
+                let (fw, fh) = (area.w * 0.5, area.h * 0.6);
+                Rect::new(((area.w - fw) / 2.0 + 32.0 * k).min(area.w - fw), ((area.h - fh) / 2.0 + 28.0 * k).min(area.h - fh), fw, fh)
+            });
+            ws.floating.push(Floating { id: w, rect });
             ws.focus_floating = true;
         }
         self.tidy();
@@ -755,6 +831,36 @@ mod tests {
         assert!(l.restore(2, area()));
         assert_eq!(l.focused(), Some(2));
         assert!(!l.ws.iter().any(|w| w.is_shelf()));
+    }
+
+    #[test]
+    fn float_and_tile_back_keeps_the_slot() {
+        // columns: [1] [2 over 3] [4], widths differ; float 2, 3 and 4 (TUI mode), then tile in any order
+        let mut l = Layout::new(Config::default());
+        for w in 1..=4 {
+            l.add(w, None, area());
+        }
+        l.focus_window(3);
+        l.consume_or_expel(-1); // 3 under 2
+        l.focus_window(4);
+        l.set_col_width("80%");
+        let before: Vec<(Vec<WinId>, f64)> = l.cur().cols.iter().map(|c| (c.wins.clone(), c.width)).collect();
+        for w in [2, 3, 4] {
+            l.toggle_floating(w, area());
+        }
+        assert_eq!(l.cur().cols.len(), 1);
+        for w in [4, 3, 2] {
+            l.toggle_floating(w, area());
+        }
+        let after: Vec<(Vec<WinId>, f64)> = l.cur().cols.iter().map(|c| (c.wins.clone(), c.width)).collect();
+        assert_eq!(before, after);
+        // a second float goes back where it floated
+        l.toggle_floating(4, area());
+        l.move_floating(4, 50.0, 60.0);
+        l.toggle_floating(4, area());
+        l.toggle_floating(4, area());
+        let r = l.floating_rect(4).unwrap();
+        assert_eq!((r.x, r.y), (50.0, 60.0));
     }
 
     #[test]

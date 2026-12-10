@@ -784,12 +784,37 @@ def stop_textbar():
     subprocess.run(["pkill", "-f", "shdntw-textbar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def tiled_slots(ws_windows):
+    """{id: slot} for the tiled windows: workspace, column, row (1-based, as niri reports them), the
+    column's width in logical pixels, and the column's other windows / the windows left of it."""
+    by_ws = {}
+    for w in ws_windows:
+        pos = (w.get("layout") or {}).get("pos_in_scrolling_layout")
+        if w.get("is_floating") or not pos:
+            continue
+        by_ws.setdefault(w.get("workspace_id"), []).append((pos[0], pos[1], w))
+    out = {}
+    for wsid, items in by_ws.items():
+        items.sort(key=lambda t: (t[0], t[1]))
+        for col, row, w in items:
+            out[str(w["id"])] = {
+                "ws": wsid, "col": col, "row": row,
+                "width": round(((w.get("layout") or {}).get("tile_size") or [0])[0]),
+                "mates": [x["id"] for c, _r, x in items if c == col],
+                "lefts": [x["id"] for c, _r, x in sorted(items, key=lambda t: -t[0]) if c < col],
+            }
+    return out
+
+
 def enter_tui():
     subprocess.run(["pkill", "-x", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start_textbar()
     b = box_ws()
+    wins = windows()
+    slots = tiled_slots(wins)          # the GUI layout, to rebuild it exactly when TUI mode ends
+    focused = next((w["id"] for w in wins if w.get("is_focused")), None)
     floated = []
-    for w in windows():
+    for w in wins:
         if is_term(w) or never(w) or w.get("is_floating") or (b and w.get("workspace_id") == b["id"]):
             continue
         try:
@@ -797,8 +822,36 @@ def enter_tui():
             floated.append(w["id"])
         except NiriError:
             pass
+    if focused is not None:
+        try:
+            act("focus-window", "--id", str(focused))
+        except NiriError:
+            pass
     with State() as st:
         st["floated"] = sorted(set(st["floated"]) | set(floated))
+        st["slots"] = {k: v for k, v in slots.items() if int(k) in floated}
+
+
+def rebuild_slot(i, slot):
+    """niri / sakura-wm: put a window that was just tiled again back in its old column, in order and at
+    its old width (sakura remembers the slot itself)."""
+    live = {w["id"]: w for w in windows()}
+    me = live.get(i)
+    if not me or me.get("workspace_id") != slot["ws"]:
+        return
+    col_of = lambda x: ((live.get(x) or {}).get("layout") or {}).get("pos_in_scrolling_layout", [None])[0] \
+        if x in live and not live[x].get("is_floating") and live[x].get("workspace_id") == slot["ws"] else None
+    act("focus-window", "--id", str(i))
+    mate_col = next((col_of(m) for m in slot["mates"] if m != i and col_of(m) is not None), None)
+    if mate_col is not None:
+        # join the column (comes back in the old order, so the bottom is the right place)
+        act("move-column-to-index", str(mate_col + 1))
+        act("consume-or-expel-window-left")
+        return
+    left_col = next((col_of(x) for x in slot["lefts"] if col_of(x) is not None), None)
+    act("move-column-to-index", str(left_col + 1 if left_col is not None else 1))
+    if slot.get("width"):
+        act("set-column-width", str(slot["width"]))
 
 
 def leave_tui():
@@ -807,13 +860,25 @@ def leave_tui():
         spawn(["waybar"])
     with State() as st:
         ids, st["floated"] = st["floated"], []
+        slots, st["slots"] = st.get("slots", {}), {}
     live = {w["id"]: w for w in windows()}
-    for i in ids:
-        if i in live and live[i].get("is_floating"):
-            try:
-                act("move-window-to-tiling", "--id", str(i))
-            except NiriError:
-                pass
+    focused = next((w["id"] for w in live.values() if w.get("is_focused")), None)
+    # in the old order: workspace, column, row — so every window finds its neighbours already back
+    order = sorted((i for i in ids if i in live and live[i].get("is_floating")),
+                   key=lambda i: (str((slots.get(str(i)) or {}).get("ws")), (slots.get(str(i)) or {}).get("col", 1 << 30),
+                                  (slots.get(str(i)) or {}).get("row", 0)))
+    for i in order:
+        try:
+            act("move-window-to-tiling", "--id", str(i))
+            if not native_sakura() and str(i) in slots:
+                rebuild_slot(i, slots[str(i)])
+        except NiriError as e:
+            log("leave tui:", i, e)
+    if focused is not None:
+        try:
+            act("focus-window", "--id", str(focused))
+        except NiriError:
+            pass
 
 
 def set_mode(new):

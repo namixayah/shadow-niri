@@ -223,7 +223,7 @@ turns the layer off in a running session. If the layer ever fails, niri keeps ru
 | **Mod+Shift+Z** | bring the newest cube back (or click it; right-click closes it) |
 | **Mod+Alt+Z** | pull the shelf up (shows the windows on it, in GUI and TUI mode, even when empty) · again: put it away |
 | **Mod+P** | ◆ palette: every app in a 窓 GUI and a 端 TUI column, Tab switches face |
-| **Mod+Ctrl+T** | mode: 窓 GUI → 端窓 HYBRID → 端 TUI (whole screen text: text bar, GUI windows float on top) |
+| **Mod+Ctrl+T** | mode: 窓 GUI → 端窓 HYBRID → 端 TUI (whole screen text: text bar, GUI windows float on top). Leaving TUI mode puts every window back in its old column, row and width, and keeps focus; a window moved while floating floats there again next time |
 
 Nothing is lost on a flip: a face that could hold unsaved work (editor, mail, music, a browser's tabs) is
 **parked on the shelf**, not closed, and comes back on the next flip. Only viewers (btop, w3m, yazi, the
