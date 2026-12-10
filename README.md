@@ -221,7 +221,7 @@ turns the layer off in a running session. If the layer ever fails, niri keeps ru
 | **Mod+Alt+X / Mod+Ctrl+X** | flip the whole column / workspace |
 | **Mod+Z** | 箱 put the window on the shelf (cubes at the bottom of the screen) |
 | **Mod+Shift+Z** | bring the newest cube back (or click it; right-click closes it) |
-| **Mod+Alt+Z** | hide / show the shelf |
+| **Mod+Alt+Z** | pull the shelf up (shows the windows on it, in GUI and TUI mode, even when empty) · again: put it away |
 | **Mod+P** | ◆ palette: every app in a 窓 GUI and a 端 TUI column, Tab switches face |
 | **Mod+Ctrl+T** | mode: 窓 GUI → 端窓 HYBRID → 端 TUI (whole screen text: text bar, GUI windows float on top) |
 

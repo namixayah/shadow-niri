@@ -33,7 +33,11 @@ pub struct Action {
 pub struct Rule {
     pub app_id: Option<Regex>,
     pub title: Option<Regex>,
+    /// every `match` line of the rule: (app id, title); the rule applies when any of them matches, as in niri
+    pub matches: Vec<(Option<Regex>, Option<Regex>)>,
     pub floating: Option<bool>,
+    /// `open-focused false`: the window opens without taking focus
+    pub focused: Option<bool>,
     pub fullscreen: Option<bool>,
     pub width: Option<f64>,
 }
@@ -345,20 +349,22 @@ impl Config {
                     for x in children(n) {
                         match x.name().value() {
                             "match" => {
-                                if let Some(KdlValue::String(a)) = prop(x, "app-id") {
-                                    r.app_id = Regex::new(&a).ok();
-                                }
-                                if let Some(KdlValue::String(t)) = prop(x, "title") {
-                                    r.title = Regex::new(&t).ok();
+                                let a = match prop(x, "app-id") { Some(KdlValue::String(a)) => Regex::new(&a).ok(), _ => None };
+                                let t = match prop(x, "title") { Some(KdlValue::String(t)) => Regex::new(&t).ok(), _ => None };
+                                if a.is_some() || t.is_some() {
+                                    r.app_id = a.clone().or(r.app_id.take());
+                                    r.title = t.clone().or(r.title.take());
+                                    r.matches.push((a, t));
                                 }
                             }
                             "open-floating" => r.floating = Some(flag(x)),
+                            "open-focused" => r.focused = Some(flag(x)),
                             "open-fullscreen" => r.fullscreen = Some(flag(x)),
                             "default-column-width" => r.width = width_of(x),
                             _ => {}
                         }
                     }
-                    if r.app_id.is_some() || r.title.is_some() {
+                    if !r.matches.is_empty() {
                         c.rules.push(r);
                     }
                 }
@@ -375,10 +381,12 @@ impl Config {
     pub fn rules_for(&self, app_id: &str, title: &str) -> Rule {
         let mut out = Rule::default();
         for r in &self.rules {
-            let ok_a = r.app_id.as_ref().map(|re| re.is_match(app_id)).unwrap_or(true);
-            let ok_t = r.title.as_ref().map(|re| re.is_match(title)).unwrap_or(true);
-            if ok_a && ok_t {
+            let hit = r.matches.iter().any(|(a, t)| {
+                a.as_ref().map(|re| re.is_match(app_id)).unwrap_or(true) && t.as_ref().map(|re| re.is_match(title)).unwrap_or(true)
+            });
+            if hit {
                 out.floating = r.floating.or(out.floating);
+                out.focused = r.focused.or(out.focused);
                 out.fullscreen = r.fullscreen.or(out.fullscreen);
                 out.width = r.width.or(out.width);
             }
@@ -449,6 +457,15 @@ mod output_tests {
         assert_eq!(o.transform.as_deref(), Some("90"));
         assert_eq!(c.output("HDMI-A-1").scale, None);
     }
+    #[test]
+    fn rule_with_several_matches() {
+        let c = super::Config::parse("window-rule {\n    match app-id=\"^pavucontrol$\"\n    match app-id=\"^nm-connection-editor$\"\n    open-floating true\n}\nwindow-rule {\n    match app-id=\"^shelf$\"\n    open-focused false\n}\n").unwrap();
+        assert_eq!(c.rules_for("pavucontrol", "").floating, Some(true));
+        assert_eq!(c.rules_for("nm-connection-editor", "").floating, Some(true));
+        assert_eq!(c.rules_for("firefox", "").floating, None);
+        assert_eq!(c.rules_for("shelf", "").focused, Some(false));
+    }
+
     #[test]
     fn primary_screen() {
         let c = super::Config::parse("output \"eDP-1\" {\n    scale 1.5\n}\noutput \"DP-2\" {\n    focus-at-startup\n}\n").unwrap();

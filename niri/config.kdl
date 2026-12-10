@@ -143,6 +143,17 @@ animations {
 }
 
 // Square everything; terminals slightly translucent over the grid
+// the hybrid shelf and palette are bars (layer-shell); if gtk4-layer-shell can't load they open as normal
+// windows: float them instead of giving them a whole column
+window-rule {
+    match app-id=r#"^shdntw\.hybrid\.(Shelf|Palette)$"#
+    open-floating true
+}
+window-rule {
+    match app-id=r#"^shdntw\.hybrid\.Shelf$"#
+    open-focused false
+}
+
 window-rule {
     geometry-corner-radius 0
     clip-to-geometry true
@@ -287,7 +298,7 @@ binds {
     Mod+Ctrl+X hotkey-overlay-title="⇄ FLIP THE WORKSPACE"   { spawn "shadow-hybrid" "flip" "--workspace"; }
     Mod+Z      hotkey-overlay-title="箱 TO THE SHELF"        { spawn "shadow-hybrid" "cube"; }
     Mod+Shift+Z hotkey-overlay-title="箱 BACK FROM THE SHELF" { spawn "shadow-hybrid" "restore"; }
-    Mod+Alt+Z  hotkey-overlay-title="箱 HIDE / SHOW SHELF"   { spawn "shadow-hybrid" "shelf" "--toggle"; }
+    Mod+Alt+Z  hotkey-overlay-title="箱 PULL UP / PUT AWAY THE SHELF" { spawn "shadow-hybrid" "shelf" "--toggle"; }
     Mod+P      hotkey-overlay-title="◆ PALETTE"              { spawn "shadow-hybrid" "palette"; }
     Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }

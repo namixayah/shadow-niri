@@ -495,15 +495,15 @@ def tidy_box():
 
 
 def cubes():
-    """The windows on the shelf, newest first, with what the state knows about them."""
-    ws = workspaces()
-    b = box_ws(ws)
-    if not b:
+    """The windows on the shelf, newest first, with what the state knows about them (every screen has its
+    own 箱 workspace under sakura with several screens: all of them count)."""
+    boxes = {w["id"] for w in workspaces() if w.get("name") == BOX}
+    if not boxes:
         return []
     st = peek_state().get("cubes", {})
     out = []
     for w in windows():
-        if w.get("workspace_id") == b["id"]:
+        if w.get("workspace_id") in boxes:
             meta = st.get(str(w["id"]), {})
             out.append(dict(w, at=meta.get("at", 0), home_ws=meta.get("ws"), was_floating=meta.get("floating"),
                             twin_of=meta.get("twin_of")))
@@ -567,6 +567,8 @@ def cmd_restore(args):
     bring_here(pick, None if sakura_wm() else pick.get("home_ws"), pick.get("was_floating"))
     with State() as st:
         st["cubes"].pop(str(pick["id"]), None)
+        if len(cs) == 1:             # that was the last one: a pulled-up shelf goes away by itself
+            st["shelf_pulled"] = False
     tidy_box()
 
 
@@ -1143,18 +1145,43 @@ def draw_cube(cr, w, h, col, abbr, face):
     cr.show_text(face)
 
 
+def shelf_running():
+    return subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", r"shadow-hybrid shelf$"],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def shelf_visible(st=None, cs=None):
+    st = peek_state() if st is None else st
+    if st.get("shelf_pulled"):
+        return True
+    if st.get("shelf_hidden"):
+        return False
+    return bool(cubes() if cs is None else cs)
+
+
 def cmd_shelf(args):
-    if "--toggle" in args:
+    if "--toggle" in args or "--show" in args or "--hide" in args:
+        # Mod+Alt+Z: pull the shelf up (even when it's empty, in GUI and TUI mode) or put it away
+        try:
+            up = "--show" in args or ("--toggle" in args and not (shelf_running() and shelf_visible()))
+        except NiriError:
+            up = True
         with State() as st:
-            st["shelf_hidden"] = not st.get("shelf_hidden", False)
-            hidden = st["shelf_hidden"]
-        return notify("箱 SHELF " + ("HIDDEN" if hidden else "SHOWN"), "Mod+Alt+Z switches")
+            st["shelf_pulled"], st["shelf_hidden"] = up, not up
+        if up and not shelf_running():     # no daemon (plain niri) or it died: start the shelf now
+            subprocess.Popen([sys.executable, os.path.realpath(__file__), "shelf"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        n = len(cubes()) if up else 0
+        return notify("箱 SHELF " + ("UP" if up else "PUT AWAY"),
+                      (f"{n} window{'s' if n != 1 else ''} · click one to bring it back" if n else "nothing on it yet · Mod+Z puts a window there")
+                      if up else "Mod+Alt+Z pulls it up again")
     gtk_preload()
     try:
         Gtk, Gdk, GLib, LS = gtk()
     except (ImportError, ValueError) as e:
         log("shelf: no GTK4 for Python:", e)
         return 1
+    GLib.set_prgname("shdntw.hybrid.Shelf")    # the window's app id even when D-Bus registration fails
     app = Gtk.Application(application_id="shdntw.hybrid.Shelf")
     ui = {}
 
@@ -1172,6 +1199,8 @@ def cmd_shelf(args):
             LS.set_margin(win, LS.Edge.BOTTOM, 10)
             LS.set_exclusive_zone(win, 0)
             LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)
+        else:   # no layer-shell: a small floating window (niri / sakura float it by its app id)
+            win.set_default_size(620, 150)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         outer.add_css_class("shelf")
         title = Gtk.Label(xalign=0)
@@ -1199,14 +1228,16 @@ def cmd_shelf(args):
         except NiriError:
             cs = []
         st = peek_state()
-        show = bool(cs) and mode() != "tui" and not st.get("shelf_hidden")
+        # shown while something is on it (GUI, hybrid and TUI mode alike), or pulled up with Mod+Alt+Z
+        show = shelf_visible(st, cs)
         sig = json.dumps([(c["id"], c.get("app_id"), c.get("title")) for c in cs]) + str(show)
         if sig != ui["sig"]:
             ui["sig"] = sig
             row = ui["row"]
             while row.get_first_child():
                 row.remove(row.get_first_child())
-            ui["title"].set_text(f"箱 SHELF · {len(cs)} · click brings it back · right-click closes · Mod+Alt+Z hides")
+            ui["title"].set_text(f"箱 SHELF · {len(cs)} · click brings it back · right-click closes · Mod+Alt+Z puts it away"
+                                 if cs else "箱 SHELF · empty · Mod+Z puts the focused window here · Mod+Alt+Z puts it away")
             for c in cs[:12]:
                 tui = is_term(c)
                 name = (c.get("app_id") or "window").split(".")[-1]
@@ -1327,6 +1358,7 @@ def cmd_palette(_args):
         from gi.repository import Graphene
     except ImportError:
         Graphene = None
+    GLib.set_prgname("shdntw.hybrid.Palette")    # the window's app id even when D-Bus registration fails
     app = Gtk.Application(application_id="shdntw.hybrid.Palette")
     gui_items, tui_items = desktop_apps()
     m = mode()

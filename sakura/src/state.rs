@@ -596,7 +596,14 @@ impl State {
             id,
             WinData { window, mapped: true, size: None, fullscreen_sent: false, focus_ts: None, urgent: false },
         );
+        let before = self.layout.focused();
         self.layout.add(id, fl, area);
+        // open-focused false (the hybrid shelf): it opens, focus stays where it was
+        if rule.focused == Some(false) {
+            if let Some(b) = before {
+                self.layout.focus_window(b);
+            }
+        }
         if let Some(w) = rule.width {
             let ws = self.layout.cur_mut();
             if let Some(c) = ws.cols.get_mut(ws.active_col) {
