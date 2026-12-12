@@ -110,10 +110,11 @@ system_part() {
   $SUDO install -Dm644 "$HERE/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf" /usr/local/share/fonts/shdntw-sakura/ShdntwSakura-Regular.ttf
   $SUDO install -Dm644 "$HERE/fonts/shdntw-sakura/OFL.txt" /usr/local/share/fonts/shdntw-sakura/OFL.txt
   $SUDO fc-cache -f /usr/local/share/fonts >/dev/null 2>&1 || true
-  # login entries: 端窓 shdntw//sakura hybrid (niri + the hybrid layer) and 端 terminal; plain niri stays
-  echo "■ login sessions: shdntw//sakura hybrid · terminal (plain niri is the fallback)"
+  # login entries: shdntw//sakura (niri + the layer); plain niri stays. The 端 terminal session is gone
+  # with TUI mode (off for now): an old entry is taken out of the list
+  echo "■ login sessions: shdntw//sakura (plain niri is the fallback)"
   $SUDO install -Dm644 "$HERE/boot/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
-  $SUDO install -Dm644 "$HERE/boot/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
+  $SUDO rm -f /usr/share/wayland-sessions/shdntw-tui.desktop
 
   echo "■ services"
   local now=(--now); in_chroot && now=()

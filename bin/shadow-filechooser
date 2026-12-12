@@ -75,6 +75,7 @@ def log(msg):
 
 
 def ui_mode():
+    return "gui"                                # TUI mode is off for now: always ファイル FILES
     try:
         with open(SETTINGS) as f:
             return json.load(f).get("ui", "gui")

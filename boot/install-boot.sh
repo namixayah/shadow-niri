@@ -177,8 +177,8 @@ greetd() {
     echo "  login: tuigreet on the console (no picture: a text console can't show one)"
   fi
   run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/lib/shdntw-sakura/shdntw-greeter
-  # 端 the terminal session (shadow-tui on the console, no niri), listed by both greeters
-  run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
+  # the 端 terminal session went with TUI mode (off for now): take an old entry out of the list
+  [[ -e /usr/share/wayland-sessions/shdntw-tui.desktop ]] && run $SUDO rm -f /usr/share/wayland-sessions/shdntw-tui.desktop
   # 端窓 the hybrid session (niri + shadow-hybrid); plain niri stays in the list as the fallback
   run $SUDO install -Dm644 "$HERE/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
   if [[ -e /usr/local/share/shdntw-sessions ]]; then run $SUDO rm -rf /usr/local/share/shdntw-sessions; fi

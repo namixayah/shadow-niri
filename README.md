@@ -97,7 +97,7 @@ ArtCraft app, on any Wayland desktop, is in [docs/artcraft-apps.txt](docs/artcra
   rename, properties, "Open with" and "Always open with". **Open in terminal**: the 端 button, Ctrl+T, or
   right-click (on the background, a file or a folder). It opens the folder in `$TERMINAL`, kitty, foot,
   alacritty, wezterm, ghostty or konsole. "Show in folder" from Firefox, Discord and downloads opens it too.
-  In TUI mode (Mod+Ctrl+T) folders open in yazi inside kitty instead; `shadow-files --gui` always opens the window.
+  Folders always open in the window while TUI mode is off.
 - **選 open / save dialogs** (`shadow-filechooser`): every app's file picker (Firefox and Discord uploads,
   "save as", Electron and Flatpak apps, anything that uses the desktop portal) is ファイル FILES with a pick bar:
   name box, file-type filter, CANCEL and OPEN / SAVE, Enter to accept, Esc to cancel, and a question before
@@ -117,6 +117,27 @@ shadow-lock --preview        # see the lock screen in a window, without locking
 shadow-polkit --preview      # see the password box
 ```
 
+## 始 Desktop — start menu, taskbar, tiled windows
+
+It works like Windows or a GNOME Classic / Red Hat desktop:
+
+- **Taskbar at the bottom** (`shadow-taskbar`, one per screen): **✦ 始 START** on the left, then one
+  button per open window on that screen. Click to focus, click the focused one to **minimize** it, click a
+  greyed (minimized) one to bring it back, middle-click to close, right-click for MAXIMIZE · FLOAT / TILE ·
+  FULL SCREEN · MINIMIZE · CLOSE. Right-click START for a quick menu (settings, files, terminal, tasks, fix
+  center, lock, log out). 📁 files and ▦ overview on the right.
+- **Start menu** (`Mod+Space` or START): rises above the taskbar at the bottom left, type to search,
+  category tabs, and LOCK · LOG OUT · RESTART · SHUT DOWN at the bottom. Esc or a click outside closes it.
+- **Every app tiles**, the shdntw ones (設定 settings, 修理 fix center, ファイル files, 網 network, 更新
+  update) included: a new column next to the window you're on. Only widgets, the open / save picker and
+  password prompts float.
+- **Top bar** keeps the status: workspaces, window title, clock, battery, network, volume, 設 settings.
+- `Mod+Z` minimizes, `Mod+Shift+Z` brings the last one back, `Mod+E` opens ファイル FILES.
+
+**TUI mode is off for now**: the 窓/端 switch, Mod+Ctrl+T, Mod+X flip, the palette (Mod+P) and the
+terminal login entry are gone; everything opens as normal windows. The code is still there
+(`TUI_ENABLED` in `bin/shadow-hybrid`), and `shadow-tui` still runs in any terminal or on a bare console.
+
 ## 端 Terminal UI — shadow-tui
 
 Everything the desktop's hub does, as a keyboard-only text UI: 始 apps (type to search), 芸 ArtCraft
@@ -124,13 +145,9 @@ Everything the desktop's hub does, as a keyboard-only text UI: 始 apps (type to
 update, 設定 system (UI mode, reload, lock, reboot, power off). It is plain Python curses, so it needs no
 extra packages and works in kitty, over SSH and on a bare Linux console (there it falls back to ASCII).
 
-- **Open it**: `Mod+Shift+T`, 始 START → 端 TERMINAL UI, or `shadow-tui` in any terminal.
-- **Make it the default**: `Mod+Ctrl+T`, 設定 SETTINGS → SYSTEM → **TERMINAL UI**, or `shadow-tui ui tui`.
-  Then `Mod+Space`, `Mod+Comma`, `Mod+Shift+H` and the ✦ / 設 buttons in the top bar open the TUI in a
-  floating kitty window instead of the GTK windows. `Mod+Ctrl+T` again switches back.
-- **Without niri at all**: on the login screen press **F3** and pick *shdntw//sakura — terminal*. You land in
-  the TUI on the console; SYSTEM → **START DESKTOP** starts niri from there, QUIT logs out. Handy when the
-  desktop won't start or the GPU driver is broken. (Installed with the login screen by `./install.sh`.)
+- **Open it**: run `shadow-tui` in any terminal, over SSH, or on a text console (Ctrl+Alt+F2) when the
+  desktop won't start or the GPU driver is broken. The desktop's hotkeys no longer switch to it while TUI
+  mode is off.
 
 ```sh
 shadow-tui --page fix        # apps · artcraft · wallpaper · network · fix · update · system
@@ -214,7 +231,11 @@ Build: `install.sh` builds it after sakura-wm; on its own `./sakura/build.sh` (`
 **Fallback:** if sakura isn't built or stops within 10 s, the session starts sakura-wm, or plain niri.
 Try it without logging out: `sakura --winit` opens it in a window.
 
-## 端窓 Hybrid — TUI and GUI side by side
+## 端窓 Hybrid — TUI and GUI side by side (off for now)
+
+> TUI mode is switched off for now (see 始 Desktop above). What still works from this section: Mod+Z /
+> Mod+Shift+Z minimize and restore, and the never-touch list below. Flip, the palette and TUI mode come
+> back when `TUI_ENABLED` is turned on again.
 
 Pick **shdntw//sakura hybrid** on the login screen. It is niri with a layer on top (`shadow-hybrid`), not a
 new compositor, so every niri key, window rule, portal, password prompt, notification and the keyring work
@@ -266,9 +287,10 @@ Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts
 | Path | Component |
 |------|-----------|
 | `niri/config.kdl` | compositor (a template: 設定 SETTINGS renders it to `~/.config/niri/config.kdl` with your values): 1px signal focus ring, square corners, fast springs, Shadow key map, bilingual hotkey overlay (訓練 FIELD TRAINING-lite), Shadow's session fixes (Qt `wayland;xcb`, Java non-reparenting, Electron/Firefox/SDL Wayland), polkit agent, post-update triage |
-| `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). ✦ drawer at the far left, tray and 設 settings at the far right. No dock: windows use the full width, and Mod+Space / Mod+Tab / Mod+O reach any app. Nothing is shown in two places |
+| `waybar/` | top HUD: kanji workspaces, bilingual app label, clock + Japanese date, battery W, PKG °C, power profile, `UC-Secure −61dBm PEAP/TLS1.2 OK`, 音 volume, gold 更新 badge (only when updates are waiting). tray and 設 settings at the far right. The start button and the open windows are on the bottom taskbar |
 | `swaync/` | notifications + 速 QUICK SETTINGS (`Mod+A`): Wi-Fi, Bluetooth, airplane, mute, brightness, volume, network / update / power / lock |
-| `bin/shadow-apps` | 始 START app drawer (`Mod+Space`, ✦ in the top bar): full-screen overlay with icons, search over names / keywords / commands, category tabs (影 SHADOW, 符号 DEV, 網 INTERNET, 映 MEDIA, …), pinned apps (right-click or `Ctrl+P`), arrow keys + ↵, Esc or a second `Mod+Space` closes it. Layer-shell overlay via gtk4-layer-shell, a floating window without it |
+| `bin/shadow-taskbar` | 始 bottom taskbar: START button + one button per open window (focus, minimize, restore, close, right-click menu), one per screen |
+| `bin/shadow-apps` | 始 START menu (`Mod+Space`, START on the taskbar): rises above the taskbar with icons, search over names / keywords / commands, category tabs (影 SHADOW, 符号 DEV, 網 INTERNET, 映 MEDIA, …), pinned apps (right-click or `Ctrl+P`), arrow keys + ↵, Esc or a second `Mod+Space` closes it. Layer-shell overlay via gtk4-layer-shell, a floating window without it |
 | `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the top bar): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 鍵 hotkeys: record, add, move, switch off · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
 | `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
@@ -410,7 +432,8 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 
 | Key | Action |
 |-----|--------|
-| `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 app drawer / 起動 quick launcher |
+| `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 start menu / 起動 quick launcher |
+| `Mod+E` · `Mod+Z` · `Mod+Shift+Z` | ファイル files · 最小化 minimize · bring the last one back |
 | `Mod+Comma` · `Mod+Shift+W` | 設定 settings · 壁紙 next wallpaper |
 | `Mod+A` · `Mod+W` | 速 quick settings · 卓 widgets |
 | `Mod+N` · `Mod+Shift+H` · `Mod+U` | 網 network · 修理 fix center · 更新 update |
@@ -429,7 +452,6 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+Alt+←/→` | focus the screen to the left / right |
 | `Print` · `Ctrl+Print` · `Alt+Print` · `Mod+Shift+S` | 撮影 drag an area · the screen · the window · screenshot panel |
 | `Mod+Ctrl+Shift+R` | 再読込 reload the desktop (config, bar, notifications, wallpaper, idle) |
-| `Mod+Shift+T` · `Mod+Ctrl+T` | 端 terminal UI · switch the hotkeys between GTK windows and the terminal UI |
 | `Mod+F1` | every key, with its bilingual title |
 
 ### Your own hotkeys

@@ -65,6 +65,10 @@ if in_niri; then
   stop waybar
   nspawn waybar; sleep 0.6
   pgrep -u "$UID" -x waybar >/dev/null && say "■ waybar restarted" || ERR+=("waybar didn't start (run: waybar)")
+  # 4b. the bottom taskbar (start button + open windows)
+  pkill -u "$UID" -f 'bin/shadow-taskbar' 2>/dev/null; sleep 0.2
+  nspawn "$HERE/shadow-taskbar"; sleep 0.6
+  pgrep -u "$UID" -f 'bin/shadow-taskbar' >/dev/null && say "■ 始 taskbar restarted" || ERR+=("taskbar didn't start (run: shadow-taskbar)")
   # 5. notifications: reload in place if alive, else start
   if pgrep -u "$UID" -x swaync >/dev/null && swaync-client -R -rs >/dev/null 2>&1; then say "■ swaync reloaded"
   else stop swaync; nspawn swaync; say "■ swaync started"; fi

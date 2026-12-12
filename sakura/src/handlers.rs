@@ -221,7 +221,52 @@ impl XdgShellHandler for State {
         surface.send_repositioned(token);
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    /// A menu closed by the app itself (Esc, an item chosen): hand the pointer and keyboard back now. Until
+    /// the next event they still pointed at the gone menu, and the first click after it was lost.
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        let pos = self.pointer.current_location();
+        let under = self.surface_under(pos);
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+        let time = (ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000) as u32;
+        let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+        let pointer = self.pointer.clone();
+        pointer.motion(self, under, &smithay::input::pointer::MotionEvent { location: pos, serial, time });
+        pointer.frame(self);
+        self.update_focus();
+        self.redraw = true;
+    }
+
+    /// A menu / popover that wants the pointer and keyboard while it is open (GTK popovers, right-click
+    /// menus): grab both, so a click outside closes it and the keys reach it. Without this GTK's popovers
+    /// never opened in sakura.
+    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, serial: Serial) {
+        use smithay::desktop::{PopupKeyboardGrab, PopupPointerGrab, PopupUngrabStrategy};
+        use smithay::input::pointer::Focus;
+        let kind = PopupKind::Xdg(surface);
+        let Ok(root) = find_popup_root_surface(&kind) else { return };
+        let seat = self.seat.clone();
+        let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else { return };
+        if let Some(keyboard) = seat.get_keyboard() {
+            if keyboard.is_grabbed()
+                && !(keyboard.has_grab(serial) || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)))
+            {
+                grab.ungrab(PopupUngrabStrategy::All);
+                return;
+            }
+            keyboard.set_focus(self, grab.current_grab(), serial);
+            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        }
+        if let Some(pointer) = seat.get_pointer() {
+            if pointer.is_grabbed()
+                && !(pointer.has_grab(serial) || pointer.has_grab(grab.previous_serial().unwrap_or_else(|| grab.serial())))
+            {
+                grab.ungrab(PopupUngrabStrategy::All);
+                return;
+            }
+            pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        }
+    }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
         if let Some(id) = self.win_id(surface.wl_surface()) {

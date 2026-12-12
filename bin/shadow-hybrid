@@ -43,6 +43,9 @@ LOGDIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".l
 LOG = os.path.join(LOGDIR, "shadow-hybrid.log")
 BOX = "箱"                                              # the shelf: a named niri workspace at the end
 MODES = ("gui", "hybrid", "tui")
+# TUI mode (and the hybrid / flip / palette parts of it) is off for now: the desktop runs as a plain windowed
+# desktop with the taskbar and the start menu. Set True to bring it back.
+TUI_ENABLED = False
 TERM_IDS = re.compile(r"^(kitty|foot|footclient|Alacritty|alacritty|org\.wezfurlong\.wezterm|"
                       r"com\.mitchellh\.ghostty|shdntw\.tui\..*|shadow-tui|shadow-net|shadow-update|"
                       r"shadow-widgets|shadow-tasks)$")
@@ -281,6 +284,8 @@ def hybrid_session():
 
 
 def mode():
+    if not TUI_ENABLED:
+        return "gui"
     m = read_settings().get("hybrid_mode", "hybrid")
     return m if m in MODES else "hybrid"
 
@@ -542,8 +547,13 @@ def bring_here(w, home_ws=None, floating=False, focus=True):
         act("focus-window", "--id", str(w["id"]))
 
 
-def cmd_cube(_args):
+def cmd_cube(args):
+    """the focused window (or --id N, from the taskbar) to the shelf; --quiet: no notice"""
+    quiet = "--quiet" in args
     w = focused_window()
+    if "--id" in args and args.index("--id") + 1 < len(args):
+        wid = args[args.index("--id") + 1]
+        w = next((x for x in windows() if str(x["id"]) == wid), None)
     if not w:
         return notify("箱 SHELF", "no window is focused")
     if box_ws() and w.get("workspace_id") == box_ws()["id"]:
@@ -552,7 +562,10 @@ def cmd_cube(_args):
         return notify("箱 SHELF", f"{w.get('app_id') or 'this window'} stays where it is: games, dialogs and "
                       "prompts break when they're moved off-screen")
     park(w)
-    notify("箱 → SHELF", f"{w.get('app_id') or 'window'} · Mod+Shift+Z brings it back")
+    if not quiet:
+        notify("箱 → SHELF" if TUI_ENABLED else "最小化 MINIMIZED",
+               f"{w.get('app_id') or 'window'} · " + ("Mod+Shift+Z brings it back" if TUI_ENABLED else
+                                                       "click it on the taskbar or Mod+Shift+Z to bring it back"))
 
 
 def cmd_restore(args):
@@ -680,7 +693,14 @@ def flip_one(w, faces, quiet=False):
     return True
 
 
+def tui_off():
+    notify("TUI MODE IS OFF", "everything opens as normal windows for now")
+    return 0
+
+
 def cmd_flip(args):
+    if not TUI_ENABLED:
+        return tui_off()
     faces = load_faces()
     w = focused_window()
     if not w:
@@ -881,6 +901,16 @@ def leave_tui():
             pass
 
 
+def leave_old_tui():
+    """Windows still floated by a TUI mode from before (TUI mode is off now): back into the layout."""
+    if TUI_ENABLED or not peek_state().get("floated"):
+        return
+    try:
+        leave_tui()
+    except NiriError as e:
+        log("leave old tui:", e)
+
+
 def set_mode(new):
     old = mode()
     write_settings(hybrid_mode=new, ui="tui" if new == "tui" else "gui")
@@ -901,6 +931,10 @@ def set_mode(new):
 def cmd_mode(args):
     if not args:
         return print(mode())
+    if not TUI_ENABLED:
+        leave_old_tui()
+        write_settings(hybrid_mode="gui", ui="gui")
+        return tui_off()
     a = args[0]
     if not hybrid_session() and a in ("cycle", "toggle"):
         # plain niri: the old 端 / 窓 switch (which face the Shadow tools open)
@@ -1065,6 +1099,8 @@ def cmd_daemon(_args):
 
     def keep_shelf():
         nonlocal shelf
+        if not TUI_ENABLED:          # the taskbar shows minimized windows now
+            return
         if shelf is None or shelf.poll() is not None:
             now = time.time()
             restarts[:] = [t for t in restarts if now - t < 60] + [now]
@@ -1073,6 +1109,7 @@ def cmd_daemon(_args):
             shelf = subprocess.Popen([sys.executable, me, "shelf"], stdin=subprocess.DEVNULL)
 
     time.sleep(1.5)
+    leave_old_tui()
     if mode() == "tui":
         try:
             enter_tui()
@@ -1421,6 +1458,9 @@ def launch_tui(item):
 
 
 def cmd_palette(_args):
+    if not TUI_ENABLED:          # the start menu does this job now
+        so = os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-open")
+        os.execv(so, [so, "apps"])
     gtk_preload()
     try:
         Gtk, Gdk, GLib, LS = gtk()

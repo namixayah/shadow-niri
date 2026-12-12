@@ -60,7 +60,7 @@ DEFAULTS = {
     # hotkeys: custom = your binds, disabled = built-in keys turned off, remap = built-in key → new key
     "binds": {"custom": [], "disabled": [], "remap": {}},
     "wallpaper": {"path": "", "mode": "fill"},
-    # what the hotkeys / bar open: "gui" = these GTK windows, "tui" = shadow-tui in kitty (shadow-open)
+    # what the hotkeys / bar open: always the GTK windows (TUI mode is off for now)
     "ui": "gui",
 }
 
@@ -90,6 +90,8 @@ def load_settings():
     ap = data.get("appearance") or {}
     if str(ap.get("accent", "")).upper() == "#5CFFE0":
         ap["accent"] = DEFAULTS["appearance"]["accent"]
+    # TUI mode is off for now: a saved "tui" / "hybrid" turns back into the plain desktop
+    data["ui"], data["hybrid_mode"] = "gui", "gui"
     return deep_merge(DEFAULTS, data)
 
 
@@ -2043,18 +2045,7 @@ class Settings(Gtk.ApplicationWindow):
             ok, msg = apply_niri(self.s)
             self.notify(("■ " if ok else "▲ ") + msg, bad=not ok)
 
-        def set_ui(on):
-            self.s["ui"] = "tui" if on else "gui"
-            self.save()
-            sh("pkill -RTMIN+10 waybar")    # the bar's 端 / 窓 mode button
-            self.notify("■ UI MODE " + ("TERMINAL — hotkeys open shadow-tui" if on else "DESKTOP — hotkeys open these windows"))
-
         return vbox(section("THIS MACHINE"), info,
-                    section("端 UI MODE"),
-                    card(setrow("TERMINAL UI", switch(self.s.get("ui") == "tui", set_ui),
-                                "hotkeys + bar open shadow-tui in kitty instead of these windows · Mod+Ctrl+T"),
-                         setrow("端 OPEN THE TUI", button("OPEN", lambda: term("shadow-tui", os.path.join(HERE, "shadow-tui"))),
-                                "Mod+Shift+T · also a login session: 端 terminal (F3 on the login screen)")),
                     section("MAINTENANCE"),
                     card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
                          setrow("修理 FIX CENTER", button("OPEN", lambda: spawn([os.path.join(HERE, "shadow-fix")])), "Mod+Shift+H"),

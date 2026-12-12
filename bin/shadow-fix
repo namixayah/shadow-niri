@@ -195,7 +195,7 @@ fix_hybrid() {
     return 1
   fi
   rootrun sh -c 'install -Dm644 "$1/boot/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
-    install -Dm644 "$1/boot/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop' sh "$REPO"
+    rm -f /usr/share/wayland-sessions/shdntw-tui.desktop' sh "$REPO"
 }
 
 fix_services() {
