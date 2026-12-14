@@ -1,50 +1,94 @@
 #!/usr/bin/env bash
-# shadow-update — 更新 UPDATE (Mod+U). Checks only when asked; installs only when you press U.
-# Shadow rules kept: sleep is held off while pacman writes, repairs run AFTER the update, never during.
+# shadow-update — 更新 UPDATE (Mod+U). Arch (pacman + AUR helper) and Fedora (dnf), plus Flatpak and
+# firmware (fwupd) when they're installed. Checks only when asked; installs only when you press U.
+# Text only: works in the TUI, a terminal or a bare console. Shadow rules kept: sleep is held off while
+# packages are written, repairs run AFTER the update, never during.
 #   shadow-update            interactive
+#   shadow-update --check    list what's ready (one per line) and exit
 #   shadow-update --waybar   badge for the top HUD (cached for an hour)
 set -uo pipefail
 W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; G=$'\e[38;2;212;170;90m'; Z=$'\e[0m'
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri; mkdir -p "$STATE"
 CACHE="$STATE/updates.list"
+HERE="$(dirname "$(readlink -f "$0")")"
+DISTRO=$("$HERE/shadow-pkg" distro 2>/dev/null || echo unknown)
+AUR=""; for h in paru yay; do command -v "$h" >/dev/null && { AUR=$h; break; }; done
 
-refresh() { checkupdates 2>/dev/null > "$CACHE.tmp"; mv "$CACHE.tmp" "$CACHE"; }
+# one line per package: "name old → new" (Arch) / "name new" (Fedora) / "flatpak app" / "firmware device"
+list_updates() {
+  case $DISTRO in
+    arch)
+      if command -v checkupdates >/dev/null; then checkupdates 2>/dev/null
+      else echo "(install pacman-contrib for checkupdates)" >&2; fi
+      [[ -n $AUR ]] && "$AUR" -Qua 2>/dev/null | sed 's/^/aur: /' ;;
+    fedora)
+      # dnf check-update: exit 100 = updates; lines "name.arch  version  repo"
+      dnf -q check-update ${REFRESH:-} 2>/dev/null \
+        | awk 'NF==3 && $1 ~ /\./ && $1 !~ /^(Obsoleting|Security)/ {sub(/\.[^.]+$/,"",$1); print $1" "$2}' ;;
+  esac
+  command -v flatpak >/dev/null && flatpak remote-ls --updates --columns=application 2>/dev/null | sed 's/^/flatpak: /'
+  command -v fwupdmgr >/dev/null && fwupdmgr get-updates --json 2>/dev/null \
+    | python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except Exception: sys.exit()
+for dev in d.get("Devices",[]):
+    if dev.get("Releases"): print("firmware: "+dev.get("Name","device"))' 2>/dev/null
+}
+refresh() { list_updates > "$CACHE.tmp"; mv "$CACHE.tmp" "$CACHE"; }
 
+upgrade() {
+  local why="packages are being written"
+  case $DISTRO in
+    arch)
+      if [[ -n $AUR ]]; then systemd-inhibit --what=sleep:shutdown:handle-lid-switch --who=shadow-update --why="$why" "$AUR" -Syu
+      else systemd-inhibit --what=sleep:shutdown:handle-lid-switch --who=shadow-update --why="$why" sudo pacman -Syu; fi ;;
+    fedora)
+      systemd-inhibit --what=sleep:shutdown:handle-lid-switch --who=shadow-update --why="$why" sudo dnf upgrade --refresh ;;
+    *) echo "  ${D}unknown system: update it with its own package manager${Z}" ;;
+  esac
+  if command -v flatpak >/dev/null; then echo; echo "  ■ flatpak"; flatpak update -y --noninteractive; fi
+  if command -v fwupdmgr >/dev/null && grep -q '^firmware: ' "$CACHE" 2>/dev/null; then
+    echo; echo "  ■ firmware (applied at the next reboot where needed)"; fwupdmgr update --no-reboot-check -y || true
+  fi
+}
+
+if [[ ${1:-} == --check ]]; then refresh; cat "$CACHE"; exit 0; fi
 if [[ ${1:-} == --waybar ]]; then
   [[ -f $CACHE && $(( $(date +%s) - $(stat -c %Y "$CACHE") )) -lt 3600 ]] || refresh
   n=$(grep -c . "$CACHE" 2>/dev/null); n=${n:-0}
-  if (( n > 0 )); then printf '{"text":"更新 %s","class":"ready","tooltip":"%s packages ready — click to install"}\n' "$n" "$n"
+  if (( n > 0 )); then printf '{"text":"更新 %s","class":"ready","tooltip":"%s updates ready — click to install"}\n' "$n" "$n"
   else printf '{"text":"","class":"none"}\n'; fi
   exit 0
 fi
 
-command -v checkupdates >/dev/null || { echo "install pacman-contrib for checkupdates"; exit 1; }
+src="$DISTRO"; [[ $DISTRO == arch && -n $AUR ]] && src+=" + AUR ($AUR)"
+command -v flatpak >/dev/null && src+=" + flatpak"; command -v fwupdmgr >/dev/null && src+=" + firmware"
 while true; do
   clear
-  printf '%s更新 UPDATE%s\n\n' "$W" "$Z"
+  printf '%s更新 UPDATE%s  %s%s%s\n\n' "$W" "$Z" "$D" "$src" "$Z"
   if [[ -s $CACHE ]]; then
-    printf '  %s%s PACKAGES READY%s\n\n' "$G" "$(grep -c . "$CACHE")" "$Z"
+    printf '  %s%s UPDATES READY%s\n\n' "$G" "$(grep -c . "$CACHE")" "$Z"
     head -n 18 "$CACHE" | sed 's/^/  /'
-    grep -qE '^linux(-zen|-lts)? ' "$CACHE" && printf '\n  %skernel update included — reboot afterwards%s\n' "$D" "$Z"
+    grep -qE '^(linux(-zen|-lts)?|kernel(-core)?) ' "$CACHE" && printf '\n  %skernel update included — reboot afterwards%s\n' "$D" "$Z"
   else
     printf '  %sno updates staged — press C to check%s\n' "$D" "$Z"
   fi
   printf '\n  %sC CHECK · U UPDATE · S SNAPSHOTS · Q CLOSE%s\n' "$D" "$Z"
   read -rsn1 k
   case $k in
-    c|C) echo "  checking…"; refresh ;;
+    c|C) echo "  checking…"; REFRESH=--refresh refresh ;;
     u|U)
-      # snap-pac (if installed) takes a snapper snapshot before and after automatically
-      systemd-inhibit --what=sleep:shutdown:handle-lid-switch --who="shadow-update" --why="pacman is writing files" \
-        sudo pacman -Syu
+      upgrade
       refresh
       pkill -RTMIN+8 waybar 2>/dev/null
       echo; echo "  ■ triage (after the update, never during):"
-      rm -f "$STATE/pacman-db.stamp"; shadow-fix triage
+      rm -f "$STATE/pacman-db.stamp"; "$HERE/shadow-fix" triage
       read -rp "  ↵ back" _ ;;
     s|S)
       if command -v snapper >/dev/null; then sudo snapper list | tail -n 10
         echo "  undo: sudo snapper undochange PRE..POST"
+      elif [[ $DISTRO == fedora ]]; then sudo dnf history list 2>/dev/null | head -n 12
+        echo "  undo the last one: sudo dnf history undo last"
       else echo "  no snapper — install snapper + snap-pac for UNDO LAST UPDATE"; fi
       read -rp "  ↵ back" _ ;;
     q|Q) exit 0 ;;

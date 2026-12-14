@@ -200,7 +200,7 @@ class TUI:
         except curses.error:
             pass
 
-    # ---- run something full-screen (another TUI, a pacman, a shell) and come back
+    # ---- run something full-screen (another TUI, a package update, a shell) and come back
     def foreground(self, argv, pause=True):
         curses.def_prog_mode()
         curses.endwin()
@@ -319,7 +319,7 @@ class TUI:
         return out
 
     def items_update(self):
-        return [("更新 UPDATE EVERYTHING", "pacman, AUR, flatpak, firmware — the update panel", "green",
+        return [("更新 UPDATE EVERYTHING", "pacman + AUR (Arch) or dnf (Fedora), flatpak, firmware — the update panel", "green",
                  ("run", [tool("shadow-update")], False)),
                 ("芸 UPDATE ARTCRAFT", "newer Craft app releases", "ember", ("run", [tool("shadow-artcraft"), "update"])),
                 (f"{BRAND} FROM GIT", "pull the theme and reinstall it", "pink",

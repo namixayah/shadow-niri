@@ -87,7 +87,7 @@ try:
     gi.require_version("Gdk", "4.0")
 except (ImportError, ValueError) as _e:
     fail("始 START can't start: GTK4 for Python is missing",
-         f"{_e}\nInstall it: sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
+         f"{_e}\nInstall it: shadow-pkg install python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 LayerShell = None
@@ -127,7 +127,7 @@ SHADOW_TOOLS = [
     ("修理 FIX CENTER", "shadow-fix applications-utilities",
      ["shadow-fix"], "repair fix discord firefox electron problems"),
     ("更新 UPDATE", "shadow-update system-software-update",
-     ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "pacman upgrade"),
+     ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "system upgrade (pacman / dnf, flatpak, firmware)"),
     ("卓 WIDGETS", "shadow-widgets preferences-desktop",
      ["kitty", "--class", "shadow-widgets", "-e", "shadow-widgets"], "clock calendar"),
     ("端 TERMINAL UI", "shadow-tui utilities-terminal", ["kitty", "--class", "shadow-tui", "-e", "shadow-tui"],

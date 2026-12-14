@@ -556,7 +556,7 @@ try:
     gi.require_version("Gdk", "4.0")
 except (ImportError, ValueError) as _e:
     fail("設定 SETTINGS can't start: GTK4 for Python is missing",
-         f"{_e}\nInstall it: sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
+         f"{_e}\nInstall it: shadow-pkg install python-gobject gtk4 gtk4-layer-shell — or run: shadow-doctor --fix")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
@@ -2021,7 +2021,7 @@ class Settings(Gtk.ApplicationWindow):
         def work():
             os_name = sh(". /etc/os-release && echo \"$PRETTY_NAME\"")
             mem = sh("free -h | awk '/^Mem/{print $3\" / \"$2}'")
-            pk = sh("pacman -Qq 2>/dev/null | wc -l")
+            pk = sh("{ pacman -Qq 2>/dev/null || rpm -qa 2>/dev/null; } | wc -l")
             gpu = sh("lspci 2>/dev/null | grep -iE 'vga|3d' | head -n1 | cut -d: -f3-")
             cpu = sh("awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo")
             return [("HOST", os.uname().nodename), ("OS", os_name), ("KERNEL", os.uname().release),

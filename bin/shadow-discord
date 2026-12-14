@@ -293,7 +293,7 @@ def main(argv):
     client = pick_client(argv[0] if argv else "")
     extra = argv[1:] if argv and argv[0] in CLIENTS else argv
     if not client:
-        notify("Discord isn't installed", "sudo pacman -S discord  (or install Vesktop)")
+        notify("Discord isn't installed", "Arch: sudo pacman -S discord · Fedora: flatpak install flathub com.discordapp.Discord (or Vesktop)")
         return 1
     _, _, procs, rx = CLIENTS[client]
 

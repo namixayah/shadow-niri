@@ -1450,7 +1450,7 @@ def cmd_palette(_args):
         Gtk, Gdk, GLib, LS = gtk()
     except (ImportError, ValueError) as e:
         log("palette: no GTK4 for Python:", e)
-        notify("◆ PALETTE NEEDS GTK4", "sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell python-cairo", urgent=True)
+        notify("◆ PALETTE NEEDS GTK4", "shadow-pkg install python-gobject gtk4 gtk4-layer-shell python-cairo", urgent=True)
         return 1
     try:
         from gi.repository import Graphene

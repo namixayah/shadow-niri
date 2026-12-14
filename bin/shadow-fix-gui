@@ -301,7 +301,7 @@ class FixWindow(Gtk.ApplicationWindow):
     def fill_update(self):
         clear(self.update_box)
         self.update_box.append(label(
-            "After pacman -Syu, Electron apps (Discord, VS Code, Slack) and Firefox can open blank or crash "
+            "After a system update, Electron apps (Discord, VS Code, Slack) and Firefox can open blank or crash "
             "until their caches are cleared. Clearing is safe: logins and settings stay.", "dim", wrap=True))
         cbox = box(vertical=True, spacing=0)
         cbox.add_css_class("card")

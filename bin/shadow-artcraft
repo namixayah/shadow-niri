@@ -194,7 +194,7 @@ def install_craft(keys, apps, only_newer=False):
     if unknown:
         sys.exit("not in the catalog: " + " ".join(unknown) + "  (shadow-artcraft catalog)")
     if not shutil.which("pacman"):
-        sys.exit("these are Arch packages; pacman isn't here")
+        sys.exit("the Crafting Apps are packaged for Arch only — on Fedora use their AppImages from getartcraft.com/apps")
     if os.access(ROOT_HELPER, os.X_OK) and (os.geteuid() == 0 or shutil.which("pkexec")):
         return install_via_helper(keys, apps, only_newer)
     pkgs, todo = [], []

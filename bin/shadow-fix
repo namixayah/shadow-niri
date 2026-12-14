@@ -9,7 +9,7 @@
 #   shadow-fix list [--json]    every check and whether it's a problem right now
 #   shadow-fix apply ID…        repair those (all = every problem, user = every no-password problem)
 #   shadow-fix caches [--json] | clear-caches     app caches that go stale after updates
-#   shadow-fix triage [--notify]   after a pacman -Syu: stale caches and what to fix (runs at login)
+#   shadow-fix triage [--notify]   after a system update (pacman / dnf): stale caches and what to fix (runs at login)
 #   shadow-fix login            password / lockout checks (faillock, caps lock, wheel, expiry)
 set -uo pipefail
 W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; S=$'\e[38;2;92;255;224m'; G=$'\e[38;2;212;170;90m'; A=$'\e[38;2;255;138;61m'; Z=$'\e[0m'
@@ -165,7 +165,8 @@ fix_splash() {
   # needs a splash theme set, the hook in the initramfs and `splash` on the kernel line
   if [[ $1 == check ]]; then
     [[ -d /usr/share/plymouth/themes/shadow-niri ]] || return 0
-    grep -qE '^HOOKS=.*\bplymouth\b' /etc/mkinitcpio.conf 2>/dev/null || return 0
+    # Arch: the plymouth hook in mkinitcpio (Fedora's dracut includes plymouth by itself)
+    if [[ -f /etc/mkinitcpio.conf ]]; then grep -qE '^HOOKS=.*\bplymouth\b' /etc/mkinitcpio.conf || return 0; fi
     grep -qw splash /proc/cmdline || return 0
     # another theme (Arch's bgrt / spinner, with the Arch logo) or the Arch logo still in plymouth's files
     [[ $(plymouth-set-default-theme 2>/dev/null) == shadow-niri ]] || return 0
@@ -531,7 +532,7 @@ caches() {
 }
 
 triage() {
-  # Shadow rule: repairs come after updates, never during. Only runs when pacman's db changed.
+  # Shadow rule: repairs come after updates, never during. Only runs when the package db (pacman / rpm) changed.
   local stamp="$STATE/pacman-db.stamp" now; now=$(stat -c %Y /var/lib/pacman/local /usr/lib/sysimage/rpm /var/lib/rpm 2>/dev/null | head -1); now=${now:-0}
   [[ -f $stamp && $(cat "$stamp") == "$now" ]] && return 0
   echo "$now" > "$stamp"
@@ -554,7 +555,7 @@ login_checks() {
   local exp; exp=$(chage -l "$USER" 2>/dev/null | awk -F': ' '/Password expires/{print $2}')
   echo "  password expires ... ${exp:-unknown}"
   [[ -e /sys/class/leds/input0::capslock/brightness && $(cat /sys/class/leds/input0::capslock/brightness) == 1 ]] && echo "  ${A}CAPS LOCK is on$Z"
-  [[ -f /etc/pam.d/system-auth ]] || echo "  ${A}/etc/pam.d/system-auth missing$Z — reinstall: sudo pacman -S pambase"
+  [[ -f /etc/pam.d/system-auth ]] || echo "  ${A}/etc/pam.d/system-auth missing$Z — reinstall: sudo pacman -S pambase (Fedora: sudo dnf reinstall pam)"
   return 0
 }
 
