@@ -185,6 +185,15 @@ greetd() {
   [[ $DISTRO == fedora ]] && pkgi greetd-selinux
   # the greeter's account: "greeter" on Arch, "greetd" in Fedora's package
   local gu=greeter; id greeter >/dev/null 2>&1 || { id greetd >/dev/null 2>&1 && gu=greetd; }
+  # no greeter account at all (some packagings leave it to the admin): greetd can't start any login
+  if ! id "$gu" >/dev/null 2>&1; then
+    run $SUDO useradd -r -M -d /var/lib/greetd -s /sbin/nologin "$gu" || true
+  fi
+  # the login draws on the GPU itself (cage): give its account the graphics and input groups, in case
+  # logind doesn't hand it the seat (a PAM setup without pam_systemd for the greeter)
+  local g; for g in video render input; do
+    getent group "$g" >/dev/null && run $SUDO usermod -aG "$g" "$gu"
+  done
   if (( ! TUI_LOGIN )); then
     # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
     pkgi greetd-regreet cage papirus-icon-theme || true

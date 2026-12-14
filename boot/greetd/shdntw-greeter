@@ -2,7 +2,8 @@
 # shdntw//sakura — the greeter greetd starts (/etc/greetd/config.toml → command):
 # the login with the picture, ReGreet inside cage. It never drops to a text login: if the first
 # start fails right away (GPU / renderer trouble), it tries again with software rendering, which
-# works on any screen. Errors: /var/log/regreet/cage.log (shown by shadow-doctor).
+# works on any screen. If that fails too, the reason is shown on the screen (not a black screen) and
+# kept in /var/log/regreet/cage.log (also shown by shadow-doctor).
 LOG=/var/log/regreet/cage.log
 { mkdir -p "${LOG%/*}" && : >>"$LOG"; } 2>/dev/null || LOG=/tmp/shdntw-greeter.log
 [ -n "$(find "$LOG" -size +512k 2>/dev/null)" ] && : >"$LOG"
@@ -12,10 +13,26 @@ LOG=/var/log/regreet/cage.log
 # GTK's Vulkan renderer crashes in some kiosk / driver combinations: GL is the safe default
 export GSK_RENDERER="${GSK_RENDERER:-gl}"
 
+# shown on the console when the login can't start at all (the cursor is hidden by the quiet boot)
+show_error() {
+  printf '\033[?25h\033[H\033[2J'
+  printf '\n  shdntw//sakura — the login screen could not start\n\n  %s\n\n' "$1"
+  printf '  Last lines of %s:\n\n' "$LOG"
+  grep -v '^---' "$LOG" 2>/dev/null | tail -n 12 | sed 's/^/    /'
+  printf '\n  Ctrl+Alt+F3 for a text login, then: shadow-doctor --fix   (or ./boot/install-boot.sh --greetd --yes)\n'
+  echo "--- $(date '+%F %T') shdntw-greeter: $1" >>"$LOG"
+  # stay on screen instead of greetd restarting into a black screen over and over
+  sleep 600
+  exit 1
+}
+
+command -v cage >/dev/null 2>&1 || show_error "cage isn't installed"
+command -v regreet >/dev/null 2>&1 || show_error "regreet isn't installed (Fedora: boot/greetd/build-regreet.sh)"
+
 try() {
   echo "--- $(date '+%F %T') shdntw-greeter: $*" >>"$LOG"
   start=$(date +%s)
-  "$@" cage -s -m last -- regreet 2>>"$LOG"
+  "$@" cage -s -m last -- regreet >>"$LOG" 2>&1
   rc=$?
   echo "--- exit $rc after $(( $(date +%s) - start )) s" >>"$LOG"
   [ "$rc" -eq 0 ] && exit 0
@@ -26,4 +43,4 @@ try() {
 try env
 # failed straight away: software rendering for both cage (wlroots) and GTK
 try env WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
-exit 1
+show_error "cage / ReGreet stopped right away, with the GPU and with software rendering"
