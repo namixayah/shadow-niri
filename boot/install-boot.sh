@@ -51,6 +51,8 @@ grub() {
     echo "  GRUB isn't installed — skipping (systemd-boot can't be themed; Plymouth below still applies)."; return
   fi
   ask "Install the GRUB theme and set GRUB_THEME in /etc/default/grub?" || return 0
+  # Fedora: grub2-mkfont comes in grub2-tools-extra (not on Server)
+  [[ $DISTRO == fedora ]] && ! command -v $MKFONT >/dev/null && pkgi grub2-tools-extra
   local dest=/usr/share/grub/themes/shadow-niri font
   # Fedora: GRUB reads its theme from /boot (often its own partition), not /usr
   [[ $DISTRO == fedora ]] && dest=/boot/grub2/themes/shadow-niri
@@ -72,6 +74,14 @@ grub() {
   backup /etc/default/grub
   run $SUDO sed -i -E '/^#?GRUB_THEME=/d; /^#?GRUB_GFXMODE=/d; /^#?GRUB_GFXPAYLOAD_LINUX=/d' /etc/default/grub
   (( DRY )) || printf 'GRUB_THEME="%s/theme.txt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\n' "$dest" | $SUDO tee -a /etc/default/grub >/dev/null
+  # a text-mode menu never shows the theme (Fedora sets GRUB_TERMINAL_OUTPUT="console"): graphics instead
+  if grep -qE '^GRUB_TERMINAL(_OUTPUT)?="?console"?' /etc/default/grub; then
+    run $SUDO sed -i -E 's/^(GRUB_TERMINAL(_OUTPUT)?)="?console"?/\1="gfxterm"/' /etc/default/grub
+  fi
+  # Fedora hides the menu unless the last boot failed (menu_auto_hide in grubenv): show it
+  if [[ $DISTRO == fedora ]] && command -v grub2-editenv >/dev/null; then
+    run $SUDO grub2-editenv - unset menu_auto_hide
+  fi
   # a hidden menu (or a 0 s timeout) never shows the theme: show it for 3 s
   if grep -qE '^GRUB_TIMEOUT_STYLE=(hidden|countdown)' /etc/default/grub; then
     run $SUDO sed -i -E 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' /etc/default/grub
@@ -89,6 +99,11 @@ KPARAMS=(quiet splash loglevel=3 rd.udev.log_level=3 udev.log_level=3 vt.global_
          rd.systemd.show_status=auto systemd.show_status=auto)
 kernel_params() {
   local p f add done_any=0
+  # Fedora boots BLS entries and keeps the kernel line in them (GRUB_CMDLINE_LINUX_DEFAULT isn't used):
+  # grubby writes it into every installed kernel, and new kernels inherit it
+  if [[ $DISTRO == fedora ]] && command -v grubby >/dev/null; then
+    run $SUDO grubby --update-kernel=ALL --args="$*"; return 0
+  fi
   if [[ -f /etc/default/grub ]]; then
     add=""; for p in "$@"; do grep -qE "^GRUB_CMDLINE_LINUX_DEFAULT=\"(.* )?${p%%=*}(=|[\" ])" /etc/default/grub || add+=" $p"; done
     if [[ -n $add ]]; then
@@ -97,10 +112,6 @@ kernel_params() {
       run $SUDO $MKCONFIG -o $GRUBCFG
     fi
     done_any=1
-  fi
-  # Fedora boots BLS entries: grubby writes the kernel line into every installed kernel (and new ones)
-  if [[ $DISTRO == fedora ]] && command -v grubby >/dev/null; then
-    run $SUDO grubby --update-kernel=ALL --args="$*"; return 0
   fi
   for f in /boot/loader/entries/*.conf /efi/loader/entries/*.conf /boot/efi/loader/entries/*.conf; do
     [[ -f $f ]] || continue
