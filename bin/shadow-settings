@@ -23,6 +23,7 @@ marked `// @key`); niri reloads it by itself. A render that `niri validate` reje
 """
 import copy
 import json
+import shlex
 import os
 import re
 import shutil
@@ -42,6 +43,9 @@ CACHE = os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache")
 SETTINGS = os.path.join(CFG, "shadow-niri", "settings.json")
 EXTRA = os.path.join(CFG, "shadow-niri", "niri-extra.kdl")
 NIRI_OUT = os.path.join(CFG, "niri", "config.kdl")
+WF_TEMPLATE = os.path.join(REPO, "wayfire", "wayfire.ini")
+WF_OUT = os.path.join(CFG, "wayfire.ini")
+IN_WF = os.environ.get("SHDNTW_WAYFIRE") == "1"          # the Wayfire session (niri is only the fallback)
 WALL_DIRS = [os.path.join(SHARE, "shadow-niri", "wallpapers"),
              os.path.join(HOME, "Pictures", "Wallpapers"),
              os.path.join(HOME, "Pictures", "wallpapers")]
@@ -408,9 +412,189 @@ def render_niri(s):
     return text
 
 
-def apply_niri(s=None):
-    """Render + validate + write. Returns (ok, message)."""
+# ------------------------------------------------------------------ Wayfire render
+# The same settings for the Wayfire session: wayfire/wayfire.ini is the template, ~/.config/wayfire.ini
+# the result. Wayfire reloads the file by itself when it changes (so it's rewritten in place, not
+# replaced). Screens (scale, mode, rotation) aren't in the file: shadow-wfmsg applies them through
+# wlr-randr when Settings saves.
+WF_KEYS = {"return": "KEY_ENTER", "space": "KEY_SPACE", "escape": "KEY_ESC", "tab": "KEY_TAB",
+           "backspace": "KEY_BACKSPACE", "delete": "KEY_DELETE", "home": "KEY_HOME", "end": "KEY_END",
+           "print": "KEY_SYSRQ", "left": "KEY_LEFT", "right": "KEY_RIGHT", "up": "KEY_UP", "down": "KEY_DOWN",
+           "comma": "KEY_COMMA", "period": "KEY_DOT", "slash": "KEY_SLASH", "minus": "KEY_MINUS",
+           "equal": "KEY_EQUAL", "grave": "KEY_GRAVE", "bracketleft": "KEY_LEFTBRACE",
+           "bracketright": "KEY_RIGHTBRACE", "semicolon": "KEY_SEMICOLON", "apostrophe": "KEY_APOSTROPHE",
+           "backslash": "KEY_BACKSLASH", "insert": "KEY_INSERT", "page_up": "KEY_PAGEUP",
+           "page_down": "KEY_PAGEDOWN", "xf86audioraisevolume": "KEY_VOLUMEUP",
+           "xf86audiolowervolume": "KEY_VOLUMEDOWN", "xf86audiomute": "KEY_MUTE",
+           "xf86monbrightnessup": "KEY_BRIGHTNESSUP", "xf86monbrightnessdown": "KEY_BRIGHTNESSDOWN"}
+WF_MODS = {"mod": "<super>", "super": "<super>", "ctrl": "<ctrl>", "alt": "<alt>", "shift": "<shift>"}
+
+
+def wf_key(k):
+    """niri key (Mod+Shift+Z) → Wayfire binding (<super> <shift> KEY_Z). '' if it can't be written."""
+    n = norm_key(k)
+    if not n:
+        return ""
+    *mods, key = n.split("+")
+    out = []
+    for m in mods:
+        w = WF_MODS.get(m.lower())
+        if not w:
+            return ""
+        out.append(w)
+    kc = WF_KEYS.get(key.lower()) or ("KEY_" + key.upper() if re.fullmatch(r"[A-Za-z0-9]+", key) else "")
+    return " ".join(out + [kc]) if kc else ""
+
+
+def niri_key_of_wf(binding):
+    """Wayfire binding (<super> <shift> KEY_Z) → niri key id (mod+shift+z), to match disabled / remapped keys."""
+    rev_mods = {"<super>": "Mod", "<ctrl>": "Ctrl", "<alt>": "Alt", "<shift>": "Shift"}
+    rev_keys = {v: k for k, v in WF_KEYS.items()}
+    first = binding.split("|")[0].strip().split()
+    if not first or not first[-1].startswith("KEY_"):
+        return ""
+    mods = [rev_mods.get(m, "") for m in first[:-1]]
+    if "" in mods:
+        return ""
+    key = rev_keys.get(first[-1]) or first[-1][4:].lower()
+    return key_id("+".join(mods + [key]))
+
+
+def wf_command_of_bind(b):
+    if b.get("type") == "action":
+        act = b.get("action", "")
+        if act not in ACTION_KIND:
+            return ""
+        arg = str(b.get("arg", "")).strip()
+        return f"niri msg action {act}" + (f" {shlex.quote(arg)}" if arg else "")
+    return (b.get("command") or "").strip()
+
+
+def render_wayfire(s):
+    with open(WF_TEMPLATE) as f:
+        lines = f.read().splitlines()
+    kb, tp, ap = s["keyboard"], s["touchpad"], s["appearance"]
+    accent = _color(ap.get("accent"))[1:7].upper()
+    gaps = _num(ap.get("gaps"), 0, 64)
+    want = {
+        "input": {"xkb_layout": kb.get("layout") or "us", "xkb_variant": kb.get("variant") or "",
+                  "xkb_options": kb.get("options") or "",
+                  "kb_repeat_delay": _num(kb.get("repeat_delay"), 100, 2000),
+                  "kb_repeat_rate": _num(kb.get("repeat_rate"), 1, 100),
+                  "tap_to_click": "true" if tp.get("tap") else "false",
+                  "natural_scroll": "true" if tp.get("natural_scroll") else "false",
+                  "cursor_size": _num(ap.get("cursor_size"), 16, 96)},
+        "decoration": {"active_color": f"\\#{accent}FF", "border_size": max(1, _num(ap.get("ring_width"), 0, 8))},
+        "simple-tile": {"inner_gap_size": gaps // 2, "outer_horiz_gap_size": gaps, "outer_vert_gap_size": gaps},
+        "expo": {"toggle": "<super> KEY_O" + (" | hotspot top-left 10x10 400" if ap.get("hot_corner") else "")},
+    }
+    binds = s.get("binds") or {}
+    disabled = {key_id(k) for k in binds.get("disabled", [])}
+    remap = {key_id(k): norm_key(v) for k, v in binds.get("remap", {}).items() if valid_key(v)}
+    custom = [(wf_key(b.get("key")), wf_command_of_bind(b)) for b in binds.get("custom", [])]
+    custom = [(k, c) for k, c in custom if k and c]
+    out, section, seen = [], "", {}
+    def close_section():
+        tail = []           # blank lines and the next section's heading comment stay after what we add
+        while out and (not out[-1].strip() or out[-1].lstrip().startswith("#")) and not out[-1].startswith("["):
+            tail.insert(0, out.pop())
+        for k, v in want.get(section, {}).items():
+            if k not in seen.get(section, set()):
+                out.append(f"{k} = {v}")
+        if section == "command":
+            if custom:
+                out.append("# ---- your hotkeys (設定 SETTINGS → 鍵 KEYS)")
+            for i, (k, c) in enumerate(custom):
+                out.append(f"binding_mine{i} = {k}")
+                out.append(f"command_mine{i} = {c}")
+        out.extend(tail)
+    for ln in lines:
+        m = re.match(r"^\[([^\]]+)\]\s*$", ln)
+        if m:
+            close_section()
+            section = m.group(1)
+            out.append(ln)
+            continue
+        m = re.match(r"^([A-Za-z0-9_]+)\s*=\s*(.*)$", ln)
+        if m:
+            k, v = m.group(1), m.group(2)
+            if k in want.get(section, {}):
+                seen.setdefault(section, set()).add(k)
+                out.append(f"{k} = {want[section][k]}")
+                continue
+            if section == "command" and k.startswith("binding_"):
+                kid = niri_key_of_wf(v)
+                if kid in disabled:
+                    out.append(f"# off in 設定 SETTINGS: {ln}")
+                    continue
+                if kid in remap and wf_key(remap[kid]):
+                    out.append(f"{k} = {wf_key(remap[kid])}   # was {v}")
+                    continue
+                if kid and kid in {key_id(b.get('key')) for b in binds.get("custom", [])}:
+                    out.append(f"# replaced by your hotkey: {ln}")
+                    continue
+        out.append(ln)
+    close_section()
+    header = ["# shdntw//sakura — generated by 設定 SETTINGS from " + WF_TEMPLATE,
+              "# Change things in Settings (Mod+Comma) or in the template; edits here are overwritten."]
+    return "\n".join(header + out) + "\n"
+
+
+def apply_wayfire(s=None):
+    """Write ~/.config/wayfire.ini (in place, so Wayfire's file watcher reloads it) and apply the screens."""
     s = s or load_settings()
+    if not os.path.isfile(WF_TEMPLATE):
+        return False, "Wayfire template missing"
+    text = render_wayfire(s)
+    if os.path.islink(WF_OUT):
+        os.unlink(WF_OUT)
+    old = ""
+    try:
+        with open(WF_OUT, encoding="utf-8") as f:
+            old = f.read()
+    except OSError:
+        pass
+    if old and not old.startswith("# shdntw//sakura — generated by"):
+        # a hand-written wayfire.ini: keep it once before Settings takes over the file
+        shutil.copy2(WF_OUT, WF_OUT + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
+    if old != text:
+        with open(WF_OUT, "w", encoding="utf-8") as f:   # in place: Wayfire watches this file and reloads
+            f.write(text)
+    wfmsg = os.path.join(HERE, "shadow-wfmsg")
+    if os.environ.get("SHDNTW_WAYFIRE") == "1" and os.path.isfile(wfmsg):
+        try:
+            subprocess.run([sys.executable, wfmsg, "x-apply-outputs"], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return True, "Wayfire config updated"
+
+
+def real_niri():
+    """The real niri binary (in the Wayfire session `niri` on PATH is shadow-wfmsg answering niri msg)."""
+    me = os.path.realpath(os.path.join(HERE, "shadow-wfmsg"))
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        p = os.path.join(d, "niri")
+        if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.realpath(p) != me:
+            return p
+    return None
+
+
+def apply_niri(s=None):
+    """Render + validate + write niri's config, and Wayfire's. Returns (ok, message)."""
+    s = s or load_settings()
+    wf_ok, wf_msg = apply_wayfire(s)
+    if os.environ.get("SHDNTW_WAYFIRE") == "1":
+        # the Wayfire session: niri is only the fallback, its config is kept in step but can't block a save
+        try:
+            _apply_niri_only(s)
+        except Exception:      # noqa: BLE001 — the fallback's file must never stop Wayfire's settings
+            pass
+        return wf_ok, wf_msg
+    ok, msg = _apply_niri_only(s)
+    return ok, (wf_msg + " · " + msg) if wf_ok else msg
+
+
+def _apply_niri_only(s):
     try:
         text = render_niri(s)
     except OSError as e:
@@ -419,8 +603,9 @@ def apply_niri(s=None):
     tmp = NIRI_OUT + ".shadow-new"
     with open(tmp, "w") as f:
         f.write(text)
-    if shutil.which("niri"):
-        r = subprocess.run(["niri", "validate", "-c", tmp], capture_output=True, text=True)
+    niri_bin = real_niri()
+    if niri_bin:
+        r = subprocess.run([niri_bin, "validate", "-c", tmp], capture_output=True, text=True)
         if r.returncode != 0:
             os.unlink(tmp)
             return False, "niri rejected the new config — nothing written:\n" + (r.stderr or r.stdout).strip()[-800:]
@@ -434,7 +619,7 @@ def apply_niri(s=None):
         os.unlink(NIRI_OUT)
     os.replace(tmp, NIRI_OUT)
     # don't wait for niri's file watcher (it can miss a replaced file / an old symlink): load it now
-    if os.environ.get("NIRI_SOCKET") and shutil.which("niri"):
+    if os.environ.get("NIRI_SOCKET") and os.environ.get("SHDNTW_WAYFIRE") != "1" and shutil.which("niri"):
         try:
             subprocess.run(["niri", "msg", "action", "load-config-file"], capture_output=True, timeout=5)
         except (OSError, subprocess.SubprocessError):
@@ -502,6 +687,10 @@ def cli():
         return False
     if a[0] in ("-h", "--help"):
         print(__doc__.strip())
+    elif a[0] == "--apply-wayfire":      # the session, before Wayfire starts: only regenerate wayfire.ini
+        ok, msg = apply_wayfire()
+        print(("■ " if ok else "▲ ") + msg)
+        sys.exit(0 if ok else 1)
     elif a[0] == "--apply":
         ok, msg = apply_niri()
         print(("■ " if ok else "▲ ") + msg)
@@ -1115,15 +1304,17 @@ class Settings(Gtk.ApplicationWindow):
             section("WINDOWS"),
             card(setrow("GAPS", spin(ap.get("gaps", 18), 0, 64, 2, lambda v: setap("gaps", v)), "space between windows (px)"),
                  setrow("RING WIDTH", spin(ap.get("ring_width", 1), 0, 8, 1, lambda v: setap("ring_width", v)), "0 hides it"),
-                 setrow("INACTIVE OPACITY", self.opacity_scale(ap), "unfocused windows fade to this"),
+                 setrow("INACTIVE OPACITY", self.opacity_scale(ap),
+                        "niri only (Wayfire: Mod+Alt+scroll sets a window's opacity)" if IN_WF
+                        else "unfocused windows fade to this"),
                  setrow("CURSOR SIZE", spin(ap.get("cursor_size", 24), 16, 96, 8, lambda v: self.set_cursor(int(v))),
                         "every app, X11 ones too (24 · 32 · 48 for HiDPI)"),
                  setrow("HOT CORNER", switch(ap.get("hot_corner", False), lambda v: setap("hot_corner", v, bool)),
-                        "mouse into the top-left corner opens the overview")),
+                        "mouse into the top-left corner opens the overview" + (" (expo)" if IN_WF else ""))),
             section("APPS"),
             card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
                  setrow("DESKTOP", button("RELOAD EVERYTHING", self.reload_desktop),
-                        "niri config, bar, notifications, wallpaper, idle — Mod+Ctrl+Shift+R"),
+                        ("Wayfire config" if IN_WF else "niri config") + ", bar, notifications, wallpaper, idle — Mod+Ctrl+Shift+R"),
                  setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the top bar"),
                  setrow("NOTIFICATIONS", button("RELOAD SWAYNC", lambda: spawn(["swaync-client", "-R", "-rs"])),
                         "re-read swaync config + style")),
@@ -1182,7 +1373,9 @@ class Settings(Gtk.ApplicationWindow):
         self.disp_box = vbox(spacing=4)
         self.disp_box.append(label("reading outputs…", "dim"))
         bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
-        note = "Changes are written to the niri config and applied at once."
+        note = ("Changes apply at once: Wayfire gets the new scale, resolution and rotation straight away"
+                " (and keeps them across logins)." if os.environ.get("SHDNTW_WAYFIRE") == "1"
+                else "Changes are written to the niri config and applied at once.")
         note += (" PRIMARY is the screen the desktop starts on and where new windows go first; a screen's"
                  " windows move to it when that screen is unplugged.")
         if os.environ.get("SAKURA_NATIVE") == "1":
@@ -1199,7 +1392,8 @@ class Settings(Gtk.ApplicationWindow):
         except ValueError:
             outs = {}
         if not outs:
-            self.disp_box.append(label("niri isn't answering (not in a niri session?) — saved overrides:", "dim"))
+            self.disp_box.append(label(("Wayfire isn't answering (is wlr-randr installed?)" if IN_WF else
+                                        "niri isn't answering (not in a niri session?)") + " — saved overrides:", "dim"))
             for name in self.s["outputs"]:
                 self.disp_box.append(self.output_card(name, {}))
             return
@@ -1317,7 +1511,8 @@ class Settings(Gtk.ApplicationWindow):
             card(setrow("TAP TO CLICK", switch(tp.get("tap"), lambda v: sett("tap", v))),
                  setrow("NATURAL SCROLL", switch(tp.get("natural_scroll"), lambda v: sett("natural_scroll", v))),
                  setrow("FOCUS FOLLOWS MOUSE", switch(self.s.get("focus_follows_mouse"), setffm),
-                        "hovering a window focuses it (never scrolls the strip)")),
+                        "niri only — Wayfire focuses on click" if IN_WF
+                        else "hovering a window focuses it (never scrolls the strip)")),
             section("KEYS"),
             card(setrow("HOTKEYS", button("鍵 KEYS PAGE", lambda: self.show_page("keys")), "change, turn off or add hotkeys"),
                  setrow("EXTRA RULES", button("EDIT", self.edit_extra), "your own window-rules / outputs, kept across updates")),
@@ -1348,7 +1543,9 @@ class Settings(Gtk.ApplicationWindow):
         tools = hbox(button("SHOW ALL  Mod+F1", lambda: spawn(["niri", "msg", "action", "show-hotkey-overlay"])),
                      button("RESET TO DEFAULTS", self.reset_keys))
         self.fill_keys()
-        return vbox(label("Hotkeys are niri binds. Yours win over a built-in one on the same key; the config is "
+        return vbox(label("Hotkeys work in Wayfire (and niri, the fallback). Yours win over a built-in one on the same"
+                          " key; a niri action (e.g. toggle-overview) is translated for Wayfire." if IN_WF else
+                          "Hotkeys are niri binds. Yours win over a built-in one on the same key; the config is "
                           "checked by niri before it is used.", "dim", wrap=True),
                     tools, head, card(self.keys_mine),
                     section("BUILT-IN"), self.keys_filter, card(self.keys_builtin), spacing=6)
@@ -1995,7 +2192,7 @@ class Settings(Gtk.ApplicationWindow):
                     card(setrow("SUSPEND", button("SUSPEND", lambda: spawn(["systemctl", "suspend"]))),
                          setrow("RESTART", button("REBOOT", lambda: self.confirm("Reboot now?", ["systemctl", "reboot"]))),
                          setrow("SHUT DOWN", button("POWER OFF", lambda: self.confirm("Power off now?", ["systemctl", "poweroff"]))),
-                         setrow("LOG OUT", button("退出 LOG OUT", lambda: self.confirm("Leave niri?", ["niri", "msg", "action", "quit", "-s"])))),
+                         setrow("LOG OUT", button("退出 LOG OUT", lambda: self.confirm("Log out of shdntw//sakura?", ["niri", "msg", "action", "quit", "-s"])))),
                     spacing=4)
 
     def set_profile(self, v):
@@ -2025,7 +2222,8 @@ class Settings(Gtk.ApplicationWindow):
             gpu = sh("lspci 2>/dev/null | grep -iE 'vga|3d' | head -n1 | cut -d: -f3-")
             cpu = sh("awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo")
             return [("HOST", os.uname().nodename), ("OS", os_name), ("KERNEL", os.uname().release),
-                    ("NIRI", sh(["niri", "--version"])), ("CPU", cpu), ("GPU", gpu.strip()), ("MEMORY", mem),
+                    (("WAYFIRE", sh(["wayfire", "--version"])) if os.environ.get("SHDNTW_WAYFIRE") == "1"
+                     else ("NIRI", sh(["niri", "--version"]))), ("CPU", cpu), ("GPU", gpu.strip()), ("MEMORY", mem),
                     ("PACKAGES", pk), ("UPTIME", sh(["uptime", "-p"]).replace("up ", "")),
                     ("shdntw//sakura", sh(["git", "-C", REPO, "log", "-1", "--format=%h %cs"]) or REPO)]
 

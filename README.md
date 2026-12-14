@@ -38,8 +38,10 @@ curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh |
 
 ## 桜 Wayfire — the shdntw//sakura desktop
 
-The login entry **shdntw//sakura** starts Wayfire with `wayfire/wayfire.ini` (linked to
-`~/.config/wayfire.ini`). Windows float at the size each app asks for, which avoids the resize quirks the
+The login entry **shdntw//sakura** starts Wayfire with `~/.config/wayfire.ini`, generated from the template
+`wayfire/wayfire.ini` plus your 設定 SETTINGS (keyboard, touchpad, cursor, accent, gaps, hot corner, hotkeys;
+screens through wlr-randr). Settings rewrites it on every change and Wayfire reloads it at once; the session
+regenerates it at each login, so a `git pull` is picked up. Edit the template, not the generated file. Windows float at the size each app asks for, which avoids the resize quirks the
 ArtCraft apps, Electron apps and games have under tiling, and Wayfire adds what niri can't do:
 
 | Keys | |

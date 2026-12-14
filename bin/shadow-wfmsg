@@ -233,7 +233,8 @@ def niri_outputs(outs):
             "physical_size": [r["physical_size"]["width"], r["physical_size"]["height"]] if r.get("physical_size") else None,
             "modes": modes, "current_mode": cur, "vrr_supported": False, "vrr_enabled": False,
             "logical": {"x": g["x"], "y": g["y"], "width": g["width"], "height": g["height"],
-                        "scale": float(r.get("scale", 1.0)), "transform": "Normal"},
+                        "scale": float(r.get("scale", 1.0)),
+                        "transform": str(r.get("transform") or "normal").capitalize()},
         }
     return res
 
@@ -708,6 +709,9 @@ ACTIONS = {
     "focus-workspace-previous": a_focus_ws_prev, "focus-monitor": a_focus_monitor,
     "spawn": a_spawn, "spawn-sh": a_spawn_sh, "toggle-overview": a_overview, "open-overview": a_overview,
     "quit": a_quit, "power-off-monitors": a_power_off,
+    # niri's key overlay → the KEYS page of Settings (what Mod+F1 opens under Wayfire)
+    "show-hotkey-overlay": lambda a: a_spawn([os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-settings"),
+                                             "--page", "keys"]),
     "screenshot": a_shot_area, "screenshot-screen": a_shot_screen, "screenshot-window": a_shot_window,
     # shdntw//sakura's own, used by shadow-hybrid under Wayfire
     "x-tui-enter": a_tui_enter, "x-tui-leave": a_tui_leave, "x-float-on-top": a_float_on_top,

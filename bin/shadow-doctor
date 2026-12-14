@@ -154,7 +154,7 @@ if command -v wayfire >/dev/null; then
   [[ -x /usr/local/lib/shdntw/wayfire-bin/niri ]] && ok "niri msg answered from Wayfire (shadow-wfmsg)" \
     || { bad "the shdntw tools can't talk to Wayfire (shadow-wfmsg link missing)"; FIXES+=("rootrun install -d /usr/local/lib/shdntw/wayfire-bin" "rootrun ln -sfn '$REPO/bin/shadow-wfmsg' /usr/local/lib/shdntw/wayfire-bin/niri"); }
   [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini ]] && ok "config: ~/.config/wayfire.ini" \
-    || { bad "no ~/.config/wayfire.ini"; FIXES+=("ln -sfn '$REPO/wayfire/wayfire.ini' '${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini'"); }
+    || { bad "no ~/.config/wayfire.ini"; FIXES+=("'$REPO/bin/shadow-settings' --apply"); }
   if [[ ${SHDNTW_WAYFIRE:-} == 1 ]]; then
     "$REPO/bin/shadow-wfmsg" msg version >/dev/null 2>&1 && ok "this session runs on Wayfire, IPC answering" \
       || bad "Wayfire session but its IPC doesn't answer (plugins ipc + ipc-rules in ~/.config/wayfire.ini)"
