@@ -271,7 +271,7 @@
 <text x="116" y="320" font-size="100" fill="#ECECE8" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="2">shdntw</text>
 <text x="116" y="425" font-size="100" fill="#E8491D" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="2">sakura</text>
 <text x="116" y="530" font-size="100" fill="none" stroke="#ECECE8" stroke-opacity=".5" stroke-width="2" font-family="shdntw sakura, JetBrains Mono, monospace" letter-spacing="2">sakura</text>
-<g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3" fill="#8E8E8A"><text x="120" y="690">LOADER  GRUB 2 // EFI</text><text x="120" y="716">TARGET  ARCH LINUX // ROLLING</text><text x="120" y="742">SESSION NIRI · OR TUI</text></g>
+<g font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3" fill="#8E8E8A"><text x="120" y="690">LOADER  GRUB 2 // EFI</text><text x="120" y="716">TARGET  @DISTRO@</text><text x="120" y="742">SESSION WAYFIRE // NIRI FALLBACK</text></g>
 <ellipse cx="1520" cy="920" rx="220" ry="46" fill="#FF2E88" opacity=".2" filter="url(#soft)"/>
 <ellipse cx="1640" cy="920" rx="220" ry="46" fill="#2EE86B" opacity=".2" filter="url(#soft)"/>
 <ellipse cx="1760" cy="920" rx="220" ry="46" fill="#22E5F0" opacity=".2" filter="url(#soft)"/>

@@ -1,0 +1,19 @@
+#! /bin/sh
+# shdntw//sakura (boot/install-boot.sh): the GRUB console's background. With a theme, 00_header skips
+# GRUB_BACKGROUND, and the console (what GRUB shows the moment an entry boots, and the C / E keys) is
+# drawn on black — a black square over the menu. This gives it the dimmed wallpaper the theme ships.
+set -e
+for lib in /usr/share/grub/grub-mkconfig_lib /usr/share/grub2/grub-mkconfig_lib; do
+  [ -f "$lib" ] && . "$lib" && break
+done
+[ -n "${GRUB_THEME:-}" ] || exit 0
+bg="$(dirname "$GRUB_THEME")/terminal-bg.png"
+[ -f "$bg" ] || exit 0
+command -v is_path_readable_by_grub >/dev/null 2>&1 && ! is_path_readable_by_grub "$bg" && exit 0
+echo "Found console background: $bg" >&2
+prepare_grub_to_access_device "$(${grub_probe} --target=device "$bg")"
+cat <<GRUB
+insmod png
+background_color "#141414"
+background_image -m stretch $(make_system_path_relative_to_its_root "$bg")
+GRUB

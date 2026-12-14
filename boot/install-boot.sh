@@ -58,8 +58,19 @@ grub() {
   [[ $DISTRO == fedora ]] && dest=/boot/grub2/themes/shadow-niri
   mkdir -p "$TMP/grub"
   cp "$HERE/grub/theme.txt" "$TMP/grub/"
-  rsvg-convert -w 1920 -h 1080 -o "$TMP/grub/background.png" "$HERE/grub/background.svg"
+  # the wallpaper names this system: "FEDORA LINUX 45", "ARCH LINUX // ROLLING"
+  local target; target=$( . /etc/os-release 2>/dev/null; echo "${NAME:-Linux} ${VERSION_ID:-// ROLLING}" | tr '[:lower:]' '[:upper:]')
+  sed "s|@DISTRO@|${target//&/and}|" "$HERE/grub/background.svg" > "$TMP/grub/background.svg"
+  rsvg-convert -w 1920 -h 1080 -o "$TMP/grub/background.png" "$TMP/grub/background.svg"
+  rm -f "$TMP/grub/background.svg"
   bash "$HERE/grub/pieces.sh" "$TMP/grub"
+  # the console's background (what shows the moment an entry boots, and behind C / E): the wallpaper, dimmed
+  printf '%s\n' '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080">' \
+    '<image width="1920" height="1080" xlink:href="background.png"/>' \
+    '<rect width="1920" height="1080" fill="#0E0E0E" fill-opacity=".62"/></svg>' > "$TMP/grub/terminal-bg.svg"
+  rsvg-convert -w 1920 -h 1080 -o "$TMP/grub/terminal-bg.png" "$TMP/grub/terminal-bg.svg" \
+    || cp "$TMP/grub/background.png" "$TMP/grub/terminal-bg.png"
+  rm -f "$TMP/grub/terminal-bg.svg"
   font=$(fc-match -f '%{file}' 'JetBrains Mono:style=Regular')
   for s in 12 16 18; do $MKFONT -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
   # the shdntw sakura face for the menu (Latin + arrows/shapes only: GRUB loads the whole font into memory)
@@ -70,7 +81,10 @@ grub() {
       || $MKFONT -n Shdntw -s "$s" -o "$TMP/grub/shdntw-$s.pf2" "$font"    # same name, JetBrains Mono
   done
   run $SUDO mkdir -p "$dest"
+  run $SUDO rm -f "$dest"/terminal_{c,n,s,e,w,ne,nw,se,sw}.png      # the old console box (the black square)
   run $SUDO cp -r "$TMP/grub/." "$dest/"
+  # GRUB skips GRUB_BACKGROUND when there's a theme: this sets the console's background after the theme
+  run $SUDO install -Dm755 "$HERE/grub/06_shdntw_background" /etc/grub.d/06_shdntw_background
   backup /etc/default/grub
   run $SUDO sed -i -E '/^#?GRUB_THEME=/d; /^#?GRUB_GFXMODE=/d; /^#?GRUB_GFXPAYLOAD_LINUX=/d' /etc/default/grub
   (( DRY )) || printf 'GRUB_THEME="%s/theme.txt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\n' "$dest" | $SUDO tee -a /etc/default/grub >/dev/null

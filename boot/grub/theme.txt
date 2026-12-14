@@ -8,11 +8,12 @@ desktop-image: "background.png"
 desktop-image-scale-method: "stretch"
 desktop-color: "#141414"
 terminal-font: "ShadowMono Regular 16"
-terminal-box: "terminal_*.png"
-terminal-left: "10%"
-terminal-top: "20%"
-terminal-width: "80%"
-terminal-height: "60%"
+# the console fills the screen with no box: its background is the dimmed wallpaper (terminal-bg.png, set by
+# /etc/grub.d/06_shdntw_background), so pressing Enter on an entry shows that, never a black square
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
 terminal-border: "0"
 
 + boot_menu {
