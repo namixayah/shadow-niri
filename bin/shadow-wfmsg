@@ -617,6 +617,89 @@ def ok(args):
     return None
 
 
+# ---------------------------------------------------------------- screens: scale, mode, rotation
+# Wayfire doesn't read niri's config, so the DISPLAY settings (~/.config/shadow-niri/settings.json →
+# "outputs") are applied with wlr-randr: at login, when a screen is plugged in, and whenever Settings
+# saves (it calls `niri msg action load-config-file`). A screen with no saved scale gets one from its
+# pixel density, like sakura: a 14" 2560×1600 laptop panel 1.5, a 27" 4K monitor 1.5, 24" 1080p 1.
+SETTINGS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                        "shadow-niri", "settings.json")
+
+
+def auto_scale(name, px_w, mm_w, mm_h):
+    if px_w <= 0 or mm_w < 180 or mm_h < 100:         # no size, or EDID nonsense (16×9 cm as "160×90 mm")
+        return 1.0
+    dpi = px_w / (mm_w / 25.4)
+    laptop = name.startswith(("eDP", "LVDS", "DSI"))
+    s = round((dpi / (135.0 if laptop else 110.0)) * 4) / 4
+    s = min(3.0, max(1.0, s))
+    while s > 1.0 and px_w / s < 1024:
+        s -= 0.25
+    return s
+
+
+def apply_outputs():
+    if not shutil.which("wlr-randr"):
+        print("wlr-randr isn't installed — screens keep Wayfire's defaults", file=sys.stderr)
+        return 1
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            want_all = json.load(f).get("outputs") or {}
+    except (OSError, ValueError):
+        want_all = {}
+    import re
+    rc = 0
+    for name, o in randr().items():
+        want = want_all.get(name) or {}
+        cmd = ["wlr-randr", "--output", name]
+        if want.get("off"):
+            cmd.append("--off")
+        else:
+            modes = o.get("modes") or []
+            cur = next((m for m in modes if m.get("current")), None) or \
+                next((m for m in modes if m.get("preferred")), None) or (modes[0] if modes else {})
+            m = re.fullmatch(r"\s*(\d+)\s*[x×]\s*(\d+)(?:\s*@\s*([\d.]+))?.*", str(want.get("mode") or ""))
+            if m:
+                cmd += ["--mode", f"{m[1]}x{m[2]}" + (f"@{float(m[3]):.3f}Hz" if m[3] else "")]
+                px_w = int(m[1])
+            else:
+                px_w = int(cur.get("width") or 0)
+            tf = str(want.get("transform") or "normal")
+            if tf in ("90", "270", "flipped-90", "flipped-270") and cur.get("height"):
+                px_w = int(m[2]) if m else int(cur["height"])   # turned: the short side goes across
+            ps = o.get("physical_size") or {}
+            scale = want.get("scale") or auto_scale(name, px_w, ps.get("width") or 0, ps.get("height") or 0)
+            if tf in ("90", "270", "flipped-90", "flipped-270") and not want.get("scale"):
+                scale = auto_scale(name, int(cur.get("width") or 0), ps.get("width") or 0, ps.get("height") or 0)
+            cmd += ["--on", "--scale", f"{float(scale):g}", "--transform", tf]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        if r.returncode:
+            print(f"{name}: {r.stderr.strip() or 'wlr-randr failed'}", file=sys.stderr)
+            rc = 1
+    return rc
+
+
+def a_load_config(args):
+    """Settings saved: apply the screen settings (the rest of niri's config has no meaning here)."""
+    apply_outputs()
+
+
+def outputs_daemon():
+    """At login and whenever a screen is plugged in: give every screen its scale / mode / rotation."""
+    apply_outputs()
+    while True:
+        try:
+            ev = Wf()
+            ev.send("window-rules/events/watch")
+            ev.recv()
+            while True:
+                if ev.recv().get("event") == "output-added":
+                    time.sleep(0.5)                       # let Wayfire finish setting the screen up
+                    apply_outputs()
+        except (WfError, OSError):
+            time.sleep(3)
+
+
 ACTIONS = {
     "focus-window": a_focus_window, "close-window": a_close_window,
     "minimize-window": a_minimize, "restore-window": a_restore,
@@ -633,7 +716,7 @@ ACTIONS = {
     "set-workspace-name": ok, "unset-workspace-name": ok, "move-column-to-index": ok,
     "consume-or-expel-window-left": ok, "consume-or-expel-window-right": ok, "expel-window-from-column": ok,
     "set-column-width": ok, "set-window-height": ok, "move-column-left": ok, "move-column-right": ok,
-    "load-config-file": ok, "center-column": ok,
+    "load-config-file": a_load_config, "center-column": ok,
 }
 
 
@@ -694,6 +777,10 @@ def real_niri(argv):
 
 
 def main(argv):
+    if argv[:1] == ["x-apply-outputs"]:
+        return apply_outputs()
+    if argv[:1] == ["x-outputs-daemon"]:
+        return outputs_daemon()
     if not argv or argv[0] != "msg":
         return real_niri(argv)
     args = argv[1:]

@@ -237,14 +237,10 @@ greetd() {
   run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/bin/shdntw-greeter
   # (it used to live in /usr/local/lib, where SELinux may refuse to run it as a program)
   [[ -e /usr/local/lib/shdntw-sakura/shdntw-greeter ]] && run $SUDO rm -f /usr/local/lib/shdntw-sakura/shdntw-greeter
-  # 端 the terminal session (shadow-tui on the console, no niri), listed by both greeters
-  run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
-  # 端窓 the hybrid session (niri + shadow-hybrid); plain niri stays in the list as the fallback
-  run $SUDO install -Dm644 "$HERE/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
-  # 桜 the Wayfire session (niri is its fallback)
+  # 桜 the Wayfire session, the only entry in the login list (niri stays installed, hidden, as its fallback)
   run $SUDO install -Dm755 "$HERE/../wayfire/shdntw-wayfire-session" /usr/local/bin/shdntw-wayfire-session
   run $SUDO install -Dm644 "$HERE/../wayfire/shdntw-wayfire.desktop" /usr/share/wayland-sessions/shdntw-wayfire.desktop
-  if [[ -e /usr/local/share/shdntw-sessions ]]; then run $SUDO rm -rf /usr/local/share/shdntw-sessions; fi
+  run $SUDO sh "$HERE/only-wayfire.sh"
   # the login comes after the splash, not on top of it (greetd on tty1 used to cut the splash short)
   run $SUDO install -d /etc/systemd/system/greetd.service.d
   # Fedora's console is kmscon (a userspace console that holds the GPU, logins show "pts/0"): on tty1 it
@@ -269,7 +265,7 @@ greetd() {
   fi
   # SELinux (Fedora): files copied into place keep the wrong label and greetd may not run them
   if command -v restorecon >/dev/null && [[ $(getenforce 2>/dev/null) != Disabled ]]; then
-    run $SUDO restorecon -RF /etc/greetd /usr/local/lib/shdntw-sakura /usr/local/bin /usr/share/wayland-sessions 2>/dev/null || true
+    run $SUDO restorecon -RF /etc/greetd /usr/local/lib/shdntw-sakura /usr/local/bin /usr/share/wayland-sessions /usr/local/share/wayland-sessions /usr/local/share/shdntw-sessions 2>/dev/null || true
     [[ -d /var/lib/regreet ]] && run $SUDO restorecon -RF /var/lib/regreet /var/log/regreet
   fi
   if (( ! DRY )); then

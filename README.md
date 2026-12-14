@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh |
 
 ## 桜 Wayfire — the shdntw//sakura desktop
 
-The login entry **shdntw//sakura — Wayfire** starts Wayfire with `wayfire/wayfire.ini` (linked to
+The login entry **shdntw//sakura** starts Wayfire with `wayfire/wayfire.ini` (linked to
 `~/.config/wayfire.ini`). Windows float at the size each app asks for, which avoids the resize quirks the
 ArtCraft apps, Electron apps and games have under tiling, and Wayfire adds what niri can't do:
 
@@ -55,9 +55,15 @@ Everything else (the bar, ✦ drawer, 箱 shelf with Mod+Z, Mod+X flip, Mod+P pa
 screenshots, settings) works as on niri: the shdntw tools speak `niri msg`, and in this session a `niri` on
 PATH (`bin/shadow-wfmsg`) answers them from Wayfire's IPC. Minimized windows are the 箱 shelf.
 
-**Fallback:** if Wayfire isn't installed or stops within 30 s of starting (no GPU access, a driver problem),
-the session starts niri instead and notes it in `~/.local/state/shadow-niri/wayfire.log`. niri, sakura-wm and
-sakura stay in the login list. `shadow-doctor` has a WAYFIRE section.
+**Only Wayfire:** it's the one entry on the login screen. niri stays installed, hidden, as the fallback: if
+Wayfire isn't installed or stops within 30 s of starting (no GPU access, a driver problem), the session starts
+niri instead and notes it in `~/.local/state/shadow-niri/wayfire.log`. The older sakura / sakura-wm compositors
+and the niri hybrid and terminal-only sessions are gone; `./install.sh` (or `sudo sh boot/only-wayfire.sh`)
+removes them from machines that had them. `shadow-doctor` has a WAYFIRE section.
+
+**Scaling:** every screen gets a scale from its pixel density (a 14" 2560×1600 laptop panel 1.5, a 27" 4K
+monitor 1.5, a 24" 1080p one 1), at login and when a screen is plugged in. Settings → DISPLAY overrides it per
+screen (scale, resolution, rotation, off) and applies at once (`shadow-wfmsg x-apply-outputs`, via wlr-randr).
 
 **Fedora:** the same installer and boot chain; package names are translated by `bin/shadow-pkg`. The kernel
 line goes through grubby, the splash through dracut, and the login is ReGreet with the picture (built from
@@ -139,7 +145,7 @@ ArtCraft app, on any Wayland desktop, is in [docs/artcraft-apps.txt](docs/artcra
   silently never opened without it. Log: `~/.local/state/shadow-niri/filechooser.log`.
 - **撮影 screenshots** (`shadow-shot`): Mod+Shift+S opens the panel (範 area, 画 screen, 窓 window, with a 3,
   5 or 10 s timer). Print drags an area on a frozen screen, Ctrl+Print takes the screen, Alt+Print the window.
-  Shots go to `~/Pictures/Screenshots` and the clipboard, with a notification. Works on niri, sakura-wm and sakura.
+  Shots go to `~/Pictures/Screenshots` and the clipboard, with a notification. Works on Wayfire (and niri, the fallback).
 
 ```sh
 shadow-files ~/Downloads     # open a folder
@@ -173,86 +179,11 @@ shadow-open settings         # what the hotkeys run: the GTK window or the TUI, 
 
 Keys: ←/→ or Tab change page, ↑/↓ or j/k move, ↵ runs, r refreshes, Esc goes back, q quits, ? help.
 
-## 桜 sakura-wm — the shdntw//sakura compositor
-
-**shdntw//sakura** on the login screen is **sakura-wm**, a Wayland compositor built from niri's source
-(`compositor/`): niri at a pinned release plus patches, compiled on your machine by `install.sh`
-(~15 min the first time; skip with `--no-compositor`, build later with `./compositor/build.sh`).
-Because it *is* niri underneath, your config, keys, window rules, portals, screen sharing, password
-prompts, notifications and the keyring work exactly as in niri, and every niri fix applies.
-
-What the patches add natively: **minimize** — `sakura-wm msg action minimize-window [--id N]` puts a
-window on the 箱 shelf (a workspace at the end of the monitor that Mod+Up/Down skip) and
-`restore-window [--id N]` brings the newest (or that one) back, focused, into the workspace you're on.
-Mod+Z / Mod+Shift+Z use these under sakura-wm. Flip, the palette, TUI mode and the text bar come from
-the hybrid layer below, which starts by itself in a sakura-wm session.
-
-**Fallback:** if sakura-wm isn't built or stops within 10 s of starting, the session starts plain niri
-instead; *niri* and *shdntw//sakura hybrid* also stay in the login list. The config stays valid for
-plain niri (the new actions are only called through `shadow-hybrid`). `./compositor/build.sh --check`
-shows what's installed, `--remove` takes it out again.
-
-## 桜 sakura — the compositor written from scratch
-
-**shdntw//sakura — native** on the login screen is **sakura** (`sakura/`), a Wayland compositor written
-from scratch on [smithay](https://github.com/Smithay/smithay), the toolkit niri itself is built on. It
-doesn't contain niri's code; it reads the same `~/.config/niri/config.kdl` and speaks niri's socket
-protocol, so your keys, waybar, `niri msg` and every `shadow-*` tool keep working.
-
-- **Scrolling columns** like niri: focus/move columns and windows, consume/expel, preset widths,
-  maximize, center, floating windows (dialogs float by themselves), full screen.
-- **Title bars drawn by sakura** on every window: 端 TUI in cyan for terminals, 窓 GUI in amber for the
-  rest, the prism strip and ember edge on the focused one. Drag a floating window by its bar or with Mod held.
-- **箱 shelf**: Mod+Z puts a window on the shelf, Mod+Shift+Z brings it back; the hybrid layer's cubes use it.
-- **Lock screen built in**: Mod+Alt+L (or `lock` in a bind) — the clock in the shdntw face, the
-  password checked through PAM (`/etc/pam.d/sakura`, same rules as the console login). swaylock and
-  hyprlock work too.
-- **Password prompts built in**: when an app asks for admin rights, sakura itself draws the
-  認証 AUTHENTICATION box; polkit's own helper checks the password. If that can't register, the standalone
-  shadow-polkit box takes over (and polkit-gnome after it), with a notice.
-- **Hover to focus**: with 設定 SETTINGS → INPUT → FOCUS FOLLOWS MOUSE on (the default), the window under the
-  pointer becomes the active one, as in niri. A column only partly on screen isn't taken (that would slide the
-  strip), and nothing changes while you drag, with a menu open, over the bar or shelf, or on the lock screen.
-- **Display settings live**: 設定 SETTINGS → DISPLAY works as under niri: scale (1.0, 1.25, 1.5, 2.0 …),
-  rotation and resolution apply at once, and apps that support fractional scaling (GTK 4, Qt 6, Firefox,
-  kitty, foot) redraw sharp at it; sakura's own title bars, lock screen and cursor too. `niri msg output
-  <name> scale 1.5` works for a change that lasts until the next config load.
-- **Config reload**: when Settings rewrites the config (or on `niri msg action load-config-file`), keys,
-  gaps and widths, keyboard layout, touchpad, window rules and the screen settings apply within a second.
-- **Every connected screen**: a laptop panel and monitors side by side (left to right by connector name, or
-  `position x= y=` in the config), each with its own workspaces. Plugging a screen in or out works while
-  running; windows of a removed screen move to the one you're on. Mod+Alt+←/→ focuses the next screen,
-  niri's `move-column-to-monitor-*` / `move-window-to-monitor-*` move windows across, clicking a screen
-  focuses it. The lock screen covers all of them.
-- **Primary screen**: 設定 SETTINGS → DISPLAY → PRIMARY on one screen (niri's `focus-at-startup`, so it works
-  in plain niri too). The desktop starts on it, switches to it when it's plugged back in, and an unplugged
-  screen's windows move to it.
-- **Scale that fits each screen**: without a `scale` in the config, sakura picks one from the screen's size
-  and resolution (about 135 dpi on laptop panels, 110 on monitors, in steps of 0.25). The Dell 14 Plus panel
-  gets 1.5 (2560×1600) or 1.25 (1920×1200); a 27″ 4K monitor 1.5, a 24″ 1080p one 1.0. Settings → DISPLAY overrides it.
-- **Screenshots**: `niri msg action screenshot-screen` / `screenshot-window` (with `--path`) and the
-  Print keys work, so `shadow-shot` does too.
-- **Pointer**: clicks and hover land exactly where the cursor is drawn, at any scale (apps with a drawn
-  shadow, like GTK ones, used to get it a shadow's width up and to the left). Games and apps that lock or
-  confine the pointer get it, and the pointer can't wander off past the edge of the screens.
-- **A broken config doesn't reset the screen**: if `config.kdl` has an error, sakura keeps the settings
-  in use (scale included) and says so, as niri does.
-- Waybar, notifications and launchers (layer-shell), clipboard, drag and drop, X11 apps through
-  xwayland-satellite, VT switching (Ctrl+Alt+F*).
-
-Not in sakura yet: variable refresh, screen sharing (no screencast portal yet), the overview, tabbed
-columns, animations. For those, use *shdntw//sakura* (sakura-wm) or *niri*.
-
-Build: `install.sh` builds it after sakura-wm; on its own `./sakura/build.sh` (`--check`, `--remove`).
-**Fallback:** if sakura isn't built or stops within 10 s, the session starts sakura-wm, or plain niri.
-Try it without logging out: `sakura --winit` opens it in a window.
-
 ## 端窓 Hybrid — TUI and GUI side by side
 
-Pick **shdntw//sakura hybrid** on the login screen. It is niri with a layer on top (`shadow-hybrid`), not a
-new compositor, so every niri key, window rule, portal, password prompt, notification and the keyring work
-exactly as in plain niri. **Plain *niri* stays in the login list as the fallback**, and `shadow-hybrid stop`
-turns the layer off in a running session. If the layer ever fails, niri keeps running underneath.
+Built into the **shdntw//sakura (Wayfire)** session: a layer on top of Wayfire (`shadow-hybrid`), so
+Wayfire's keys, portals, password prompts, notifications and the keyring work as usual. `shadow-hybrid stop`
+turns the layer off in a running session; if it ever fails, Wayfire keeps running underneath.
 
 | Key | What it does |
 |---|---|

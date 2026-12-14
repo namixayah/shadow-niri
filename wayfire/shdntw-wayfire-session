@@ -1,5 +1,5 @@
 #!/bin/sh
-# shdntw-wayfire-session — the login entry "shdntw//sakura — Wayfire" starts this: Wayfire with the
+# shdntw-wayfire-session — the login entry "shdntw//sakura" starts this: Wayfire with the
 # shdntw//sakura config (~/.config/wayfire.ini → wayfire/wayfire.ini in the repo). The shdntw tools speak
 # `niri msg`; here a `niri` on PATH (shadow-wfmsg) answers them from Wayfire, so the shelf, flip, palette,
 # screenshots and settings work unchanged. If Wayfire isn't installed or stops right away (no GPU access,

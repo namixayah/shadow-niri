@@ -12,6 +12,8 @@ LOG=/var/log/regreet/cage.log
 [ -d /sys/module/nvidia_drm ] && export WLR_NO_HARDWARE_CURSORS=1
 # GTK's Vulkan renderer crashes in some kiosk / driver combinations: GL is the safe default
 export GSK_RENDERER="${GSK_RENDERER:-gl}"
+# session list: /usr/local/share first, where niri's entry is hidden (it's only Wayfire's fallback)
+export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 # shown on the console when the login can't start at all (the cursor is hidden by the quiet boot)
 show_error() {

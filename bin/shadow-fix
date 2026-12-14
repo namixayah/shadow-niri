@@ -51,7 +51,7 @@ issue icons    APPS   "Icons look mixed / missing in the drawer, dock and settin
 issue walls    APPS   "Black screen instead of a wallpaper → render the bundled ones, restart swaybg" "fix_walls check" "fix_walls apply" n
 issue splash   SYSTEM "No boot splash, Arch logo or text at boot → Plymouth theme + quiet splash + early KMS" "fix_splash check" "fix_splash apply" y
 issue greeter  SYSTEM "No shdntw//sakura login screen (greetd not set up / not enabled)" "fix_greeter check" "fix_greeter apply" y
-issue hybrid   SYSTEM "No 端窓 shdntw//sakura hybrid entry on the login screen" "fix_hybrid check" "fix_hybrid apply" y
+issue hybrid   SYSTEM "Login list isn't just shdntw//sakura (Wayfire)" "fix_hybrid check" "fix_hybrid apply" y
 issue services SYSTEM "No notifications / password prompts in this session (swaync, polkit agent not running)" "fix_services check" "fix_services apply" n
 issue wifi     SYSTEM "Wi-Fi keeps cutting out: two network managers / Wi-Fi power saving" "fix_wifi check" "fix_wifi apply" y
 issue preload  SYSTEM "Apps never open: GTK4 / layer-shell preloaded into everything (LD_PRELOAD)" "fix_preload check" "fix_preload apply" n
@@ -197,13 +197,20 @@ fix_greeter() {
 }
 
 fix_hybrid() {
-  # the 端窓 hybrid login entry (and the terminal one) in the login screen's session list
+  # the login list: only shdntw//sakura (Wayfire); old entries gone, niri hidden (it's the fallback)
   if [[ $1 == check ]]; then
-    [[ -f /usr/share/wayland-sessions/shdntw-hybrid.desktop ]] || return 0
+    [[ -f /usr/share/wayland-sessions/shdntw-wayfire.desktop ]] || return 0
+    local f; for f in sakura sakura-wm shdntw-hybrid shdntw-tui; do
+      [[ -e /usr/share/wayland-sessions/$f.desktop ]] && return 0
+    done
+    for f in /usr/share/wayland-sessions/*.desktop; do
+      [[ $f == */shdntw-wayfire.desktop || -e /usr/local/share/wayland-sessions/${f##*/} ]] || return 0
+    done
     return 1
   fi
-  rootrun sh -c 'install -Dm644 "$1/boot/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
-    install -Dm644 "$1/boot/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop' sh "$REPO"
+  rootrun sh -c 'install -Dm755 "$1/wayfire/shdntw-wayfire-session" /usr/local/bin/shdntw-wayfire-session
+    install -Dm644 "$1/wayfire/shdntw-wayfire.desktop" /usr/share/wayland-sessions/shdntw-wayfire.desktop
+    sh "$1/boot/only-wayfire.sh"' sh "$REPO"
 }
 
 fix_services() {

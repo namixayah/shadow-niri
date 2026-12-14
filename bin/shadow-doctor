@@ -137,29 +137,19 @@ fi
 
 # ------------------------------------------------------------------ 4c. 端窓 hybrid layer
 head_ "HYBRID"
-if [[ -f /usr/share/wayland-sessions/shdntw-hybrid.desktop ]]; then ok "login entry: shdntw//sakura hybrid (plain niri stays as the fallback)"
-else bad "no hybrid login entry"; FIXES+=("rootrun install -Dm644 '$REPO/boot/greetd/shdntw-hybrid.desktop' /usr/share/wayland-sessions/shdntw-hybrid.desktop"); fi
-if [[ -x /usr/local/bin/sakura-wm ]]; then
-  ok "compositor: $(/usr/local/bin/sakura-wm --version 2>/dev/null | head -n1) — login entry “shdntw//sakura”"
-  [[ -f /usr/share/wayland-sessions/sakura-wm.desktop ]] || { bad "sakura-wm login entry missing"; FIXES+=("bash '$REPO/compositor/build.sh'"); }
-  [[ ${SAKURA_WM:-} == 1 ]] && ok "this session runs on sakura-wm (native 箱 shelf)"
-else note "sakura-wm (the shdntw//sakura compositor) isn't built — ./compositor/build.sh; niri + hybrid work without it"; fi
-if [[ -x /usr/local/bin/sakura ]]; then
-  ok "compositor: $(/usr/local/bin/sakura --version 2>/dev/null) — login entry “shdntw//sakura — native”"
-  for f in /usr/share/wayland-sessions/sakura.desktop /etc/pam.d/sakura /usr/lib/systemd/user/sakura.service; do
-    [[ -e $f ]] || { bad "sakura: $f missing"; FIXES+=("bash '$REPO/sakura/build.sh'"); break; }
-  done
-  [[ ${SAKURA_NATIVE:-} == 1 ]] && ok "this session runs on sakura (built-in lock screen and password prompts)"
-  if journalctl --user -u sakura -n 40 --no-pager 2>/dev/null | grep -q "can't start"; then
-    note "sakura couldn't start last time (journalctl --user -u sakura) — the login fell back to sakura-wm / niri"
-  fi
-else note "sakura (from scratch) isn't built — ./sakura/build.sh; sakura-wm and niri work without it"; fi
+for f in sakura sakura-wm shdntw-hybrid shdntw-tui; do
+  [[ -e /usr/share/wayland-sessions/$f.desktop ]] && { bad "old login entry $f still listed (only Wayfire now)"; FIXES+=("rootrun sh '$REPO/boot/only-wayfire.sh'"); break; }
+done
+for f in /usr/share/wayland-sessions/*.desktop; do
+  [[ $f == */shdntw-wayfire.desktop || -e /usr/local/share/wayland-sessions/${f##*/} ]] && continue
+  note "${f##*/} is listed on the login screen (only shdntw//sakura should be)"; FIXES+=("rootrun sh '$REPO/boot/only-wayfire.sh'"); break
+done
 # 桜 Wayfire: the main shdntw//sakura session (niri behind it as the fallback)
 head_ "WAYFIRE"
 if command -v wayfire >/dev/null; then
   ok "wayfire $(wayfire --version 2>/dev/null | head -n1)"
   [[ -f /usr/share/wayland-sessions/shdntw-wayfire.desktop && -x /usr/local/bin/shdntw-wayfire-session ]] \
-    && ok "login entry: shdntw//sakura — Wayfire" \
+    && ok "login entry: shdntw//sakura" \
     || { bad "no Wayfire login entry"; FIXES+=("rootrun install -Dm755 '$REPO/wayfire/shdntw-wayfire-session' /usr/local/bin/shdntw-wayfire-session" "rootrun install -Dm644 '$REPO/wayfire/shdntw-wayfire.desktop' /usr/share/wayland-sessions/shdntw-wayfire.desktop"); }
   [[ -x /usr/local/lib/shdntw/wayfire-bin/niri ]] && ok "niri msg answered from Wayfire (shadow-wfmsg)" \
     || { bad "the shdntw tools can't talk to Wayfire (shadow-wfmsg link missing)"; FIXES+=("rootrun install -d /usr/local/lib/shdntw/wayfire-bin" "rootrun ln -sfn '$REPO/bin/shadow-wfmsg' /usr/local/lib/shdntw/wayfire-bin/niri"); }

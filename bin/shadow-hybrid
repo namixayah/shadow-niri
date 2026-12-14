@@ -1610,11 +1610,12 @@ def cmd_palette(_args):
 def cmd_check(_args):
     ok = lambda b: "✓" if b else "✗"   # noqa: E731
     rows = [
-        ("niri", bool(shutil.which("niri"))),
-        ("inside niri (NIRI_SOCKET)", bool(os.environ.get("NIRI_SOCKET"))),
+        ("wayfire", bool(shutil.which("wayfire"))),
+        ("inside the Wayfire session", wayfire()),
         ("hybrid session", hybrid_session()),
-        ("login entry /usr/share/wayland-sessions/shdntw-hybrid.desktop",
-         os.path.exists("/usr/share/wayland-sessions/shdntw-hybrid.desktop")),
+        ("login entry /usr/share/wayland-sessions/shdntw-wayfire.desktop",
+         os.path.exists("/usr/share/wayland-sessions/shdntw-wayfire.desktop")),
+        ("niri (the fallback)", bool(shutil.which("niri"))),
         ("kitty (TUI faces, text bar)", bool(shutil.which("kitty"))),
         ("gtk4-layer-shell (shelf, palette)", bool(LAYER_LIB)),
         ("notify-send", bool(shutil.which("notify-send"))),
