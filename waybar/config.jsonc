@@ -1,6 +1,6 @@
 // shdntw//sakura — waybar   (~/.config/waybar/config.jsonc)
-// The top HUD holds every readout (each shown once), settings and the tray. The start button and the open
-// windows are on the taskbar at the bottom (shadow-taskbar), like a Windows / RHEL desktop.
+// No taskbar, no dock: one top HUD holds every readout (each shown once), the drawer, settings and the tray.
+// Windows are reached with Mod+Space (drawer), Mod+Tab and the overview (Mod+O).
 [
   {
     "name": "hud",
@@ -8,9 +8,20 @@
     "position": "top",
     "height": 40,
     "spacing": 0,
-    "modules-left": ["niri/workspaces", "niri/window"],
+    "modules-left": ["custom/start", "niri/workspaces", "custom/mode", "niri/window"],
     "modules-center": ["clock#hud", "custom/date"],
     "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update", "custom/settings"],
+
+    // 窓 GUI · 端窓 HYBRID · 端 TUI (+ 箱N cubes on the shelf). Click: next mode · right-click: ◆ palette.
+    // In plain niri it is the old 端 / 窓 switch (which face the Shadow tools open).
+    "custom/mode": {
+      "exec": "shadow-hybrid status --waybar",
+      "return-type": "json",
+      "interval": 5,
+      "signal": 10,
+      "on-click": "shadow-hybrid mode cycle; pkill -RTMIN+10 waybar",
+      "on-click-right": "shadow-hybrid palette"
+    },
 
     "niri/workspaces": {
       "format": "{icon}",

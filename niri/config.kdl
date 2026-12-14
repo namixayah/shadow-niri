@@ -118,8 +118,6 @@ environment {
 spawn-at-startup "sh" "-c" "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY CRAFT_WAYLAND WORDCRAFT_WAYLAND LIGHTCRAFT_WAYLAND DESIGNCRAFT_WAYLAND SOUNDCRAFT_WAYLAND DECKCRAFT_WAYLAND; dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NIRI_SOCKET DISPLAY CRAFT_WAYLAND WORDCRAFT_WAYLAND LIGHTCRAFT_WAYLAND DESIGNCRAFT_WAYLAND SOUNDCRAFT_WAYLAND DECKCRAFT_WAYLAND; systemctl --user unset-environment LD_PRELOAD"
 spawn-at-startup "waybar"
 spawn-at-startup "swaync"
-// 始 the bottom taskbar: start button + one button per open window (like Windows / GNOME Classic)
-spawn-at-startup "shadow-taskbar"
 // X11 apps (Steam, games, some Electron builds): niri 25.08+ starts xwayland-satellite on demand and
 // sets DISPLAY itself. 設定 SETTINGS adds the spawn + DISPLAY here only for an older niri.
 // @xwayland
@@ -238,49 +236,32 @@ window-rule {
     match app-id="^(mpv|vlc|steam_app_.*|gamescope)$"
     opacity 1.0
 }
-// shdntw apps (設定 settings, 修理 fix, 網 network, 更新 update, ファイル files) open as normal tiled
-// windows, like any other app: a new column next to the one you're on
+// Shadow tools (網 network, 修理 fix, 更新 update, 卓 widgets, 端 shadow-tui) open as floating HUD panels
 window-rule {
     match app-id="^shadow-"
     match app-id="^shadow\\.niri\\."
-    match app-id="^org\\.shdntw\\.sakura\\.Files$"
-    default-column-width { proportion 0.5; }
+    open-floating true
+    default-column-width { fixed 980; }
+    default-window-height { fixed 640; }
     border { active-color "#E8491D"; }
 }
 window-rule {
-    match app-id="^shadow\\.niri\\.Settings$"
-    match app-id="^shadow\\.niri\\.Fix$"
-    default-column-width { proportion 0.66667; }
-}
-// only the small pop-up kinds float: widgets, the open/save picker, and the start menu / taskbar
-// when gtk4-layer-shell is missing (they open as windows then)
-window-rule {
     match app-id="^shadow-widgets$"
-    open-floating true
     default-column-width { fixed 560; }
     default-window-height { fixed 520; }
     default-floating-position x=24 y=24 relative-to="bottom-left"
 }
+// 設定 SETTINGS and the 始 app drawer (when gtk4-layer-shell is missing it opens as a window)
 window-rule {
-    match app-id="^org\\.shdntw\\.sakura\\.Files\\.Picker$"
-    open-floating true
-    default-column-width { fixed 980; }
-    default-window-height { fixed 640; }
+    match app-id="^shadow\\.niri\\.Settings$"
+    default-column-width { fixed 1080; }
+    default-window-height { fixed 720; }
 }
 window-rule {
     match app-id="^shadow\\.niri\\.Apps$"
-    open-floating true
-    default-column-width { fixed 760; }
-    default-window-height { fixed 660; }
-    default-floating-position x=8 y=50 relative-to="bottom-left"
+    default-column-width { fixed 1120; }
+    default-window-height { fixed 760; }
     opacity 1.0
-}
-window-rule {
-    match app-id="^shadow\\.niri\\.Taskbar$"
-    open-floating true
-    default-column-width { fixed 1200; }
-    default-window-height { fixed 42; }
-    default-floating-position x=0 y=0 relative-to="bottom-left"
 }
 
 // swaync's popups: keep them out of screencasts
@@ -297,20 +278,28 @@ binds {
     Mod+Shift+Slash { show-hotkey-overlay; }
     Mod+F1          { show-hotkey-overlay; }
 
-    // Launch
+    // Launch — Shadow TUI key map
     Mod+Return hotkey-overlay-title="端末 TERMINAL"        { spawn "kitty"; }
-    Mod+Space  hotkey-overlay-title="始 START MENU"        { spawn "shadow-open" "apps"; }
+    Mod+Space  hotkey-overlay-title="始 START — APP DRAWER" { spawn "shadow-open" "apps"; }
     Mod+D      hotkey-overlay-title="起動 LAUNCH"          { spawn "fuzzel"; }
-    Mod+E      hotkey-overlay-title="ファイル FILES"        { spawn "shadow-files"; }
+    Mod+E      hotkey-overlay-title="書類 FILES"           { spawn "kitty" "--class" "yazi" "-e" "yazi"; }
     Mod+N      hotkey-overlay-title="網 NETWORK"           { spawn "kitty" "--class" "shadow-net" "-e" "shadow-net"; }
     Mod+A      hotkey-overlay-title="速 QUICK SETTINGS"    { spawn "swaync-client" "-t" "-sw"; }
     Mod+W      hotkey-overlay-title="卓 WIDGETS"           { spawn "kitty" "--class" "shadow-widgets" "-e" "shadow-widgets"; }
     Mod+U      hotkey-overlay-title="更新 UPDATE"          { spawn "kitty" "--class" "shadow-update" "-e" "shadow-update"; }
     Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "shadow-open" "fix"; }
     Mod+Comma  hotkey-overlay-title="設定 SETTINGS"        { spawn "shadow-open" "settings"; }
-    // minimize like any desktop: the window leaves the layout and waits on the taskbar (click it to bring it back)
-    Mod+Z      hotkey-overlay-title="最小化 MINIMIZE"        { spawn "shadow-hybrid" "cube" "--quiet"; }
-    Mod+Shift+Z hotkey-overlay-title="最小化 RESTORE THE LAST" { spawn "shadow-hybrid" "restore"; }
+    // 端 TERMINAL UI: Mod+Shift+T always opens shadow-tui; Mod+Ctrl+T switches what the keys above open
+    Mod+Shift+T hotkey-overlay-title="端 TERMINAL UI"      { spawn "kitty" "--class" "shadow-tui" "-e" "shadow-tui"; }
+    Mod+Ctrl+T hotkey-overlay-title="端窓 MODE GUI → HYBRID → TUI" { spawn "shadow-hybrid" "mode" "cycle"; }
+    // 端窓 HYBRID: one window, two faces · the 箱 shelf · the palette (Mod+F stays niri's maximize)
+    Mod+X      hotkey-overlay-title="⇄ FLIP GUI / TUI FACE"  { spawn "shadow-hybrid" "flip"; }
+    Mod+Alt+X  hotkey-overlay-title="⇄ FLIP THE COLUMN"      { spawn "shadow-hybrid" "flip" "--column"; }
+    Mod+Ctrl+X hotkey-overlay-title="⇄ FLIP THE WORKSPACE"   { spawn "shadow-hybrid" "flip" "--workspace"; }
+    Mod+Z      hotkey-overlay-title="箱 TO THE SHELF"        { spawn "shadow-hybrid" "cube"; }
+    Mod+Shift+Z hotkey-overlay-title="箱 BACK FROM THE SHELF" { spawn "shadow-hybrid" "restore"; }
+    Mod+Alt+Z  hotkey-overlay-title="箱 PULL UP / PUT AWAY THE SHELF" { spawn "shadow-hybrid" "shelf" "--toggle"; }
+    Mod+P      hotkey-overlay-title="◆ PALETTE"              { spawn "shadow-hybrid" "palette"; }
     Mod+Shift+W hotkey-overlay-title="壁紙 NEXT WALLPAPER" { spawn "shadow-wallpaper" "next"; }
     Ctrl+Shift+Escape hotkey-overlay-title="処理 TASKS"    { spawn "kitty" "--class" "shadow-tasks" "-e" "btop"; }
     Mod+Alt+L  hotkey-overlay-title="施錠 LOCK"            { spawn "shadow-lock"; }

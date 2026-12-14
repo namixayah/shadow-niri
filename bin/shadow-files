@@ -1682,7 +1682,7 @@ class FilesApp(Gtk.Application):
 
     def tui_open(self, folder, select=None):
         """TUI mode (settings.json "ui": "tui"): folders open in yazi inside kitty instead of a FILES window"""
-        if True or self.pick or self.force_gui:     # TUI mode is off for now: always the FILES window
+        if self.pick or self.force_gui:
             return False
         try:
             import json

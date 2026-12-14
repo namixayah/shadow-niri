@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""shadow-apps — 始 START, the shdntw//sakura start menu (Mod+Space, the 始 START button on the taskbar).
+"""shadow-apps — 始 START, the shdntw//sakura app drawer (Mod+Space, ✦ in the top bar).
 
     shadow-apps            open the drawer (run it again to close it)
     shadow-apps --window   open as a normal window even when gtk4-layer-shell is installed
 
 Type to search (name, keywords, description, command) · ↵ launch the first / selected app ·
 ←↑↓→ move · Tab next category · right-click or Ctrl+P pin / unpin · Esc close.
-A menu above the start button through gtk4-layer-shell (click outside or Esc closes it), a floating window
-otherwise. Along the bottom: who is logged in, and lock / log out / restart / shut down.
+Full-screen overlay through gtk4-layer-shell when it is installed, a floating niri window otherwise.
 Pinned apps are kept in ~/.config/shadow-niri/settings.json (drawer.pinned).
 """
 import json
@@ -100,8 +99,6 @@ if WANT_LAYER:
         LayerShell = None
 
 HOME = os.path.expanduser("~")
-HERE = os.path.dirname(os.path.realpath(__file__))
-TASKBAR_H = 42                                   # shadow-taskbar's height: the menu sits just above it
 CFG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 SETTINGS = os.path.join(CFG, "shadow-niri", "settings.json")
 TERMINAL = ["kitty", "-e"]
@@ -133,24 +130,21 @@ SHADOW_TOOLS = [
      ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "pacman upgrade"),
     ("卓 WIDGETS", "shadow-widgets preferences-desktop",
      ["kitty", "--class", "shadow-widgets", "-e", "shadow-widgets"], "clock calendar"),
+    ("端 TERMINAL UI", "shadow-tui utilities-terminal", ["kitty", "--class", "shadow-tui", "-e", "shadow-tui"],
+     "tui terminal text console keyboard ui mode cli"),
     ("芸 ARTCRAFT", "applications-graphics krita", ["shadow-settings", "--page", "artcraft"],
      "art krita gimp inkscape blender paint draw install"),
     ("処理 TASKS", "utilities-system-monitor org.gnome.SystemMonitor",
      ["kitty", "--class", "shadow-tasks", "-e", "btop"], "btop processes"),
-    ("ファイル FILES", "system-file-manager folder", ["shadow-files"], "files folders file manager explorer"),
+    ("書類 FILES", "system-file-manager folder", ["kitty", "--class", "yazi", "-e", "yazi"], "yazi files"),
     ("端末 TERMINAL", "kitty utilities-terminal", ["kitty"], "kitty shell"),
 ]
 
 CSS = """
 window.drawer { background: transparent; }
 window.drawer.as-window { background: #141414; }
-.backdrop { background: alpha(#0C0C0C, 0.30); }
-.panel { background: alpha(#1A1A1A, 0.98); border: 1px solid #3D3D3D; border-bottom: 2px solid #E8491D; }
-.powerrow { border-top: 1px solid #2C2C2C; padding-top: 10px; }
-.who { color: #ECECE8; font-size: 12px; }
-button.pw { background: transparent; border: 1px solid #2C2C2C; border-radius: 0; color: #B8B8B4; padding: 4px 10px;
-            box-shadow: none; min-height: 0; font-size: 11px; }
-button.pw:hover { color: #141414; background: #E8491D; border-color: #E8491D; }
+.backdrop { background: alpha(#0C0C0C, 0.80); }
+.panel { background: alpha(#1A1A1A, 0.97); border: 1px solid #3D3D3D; }
 .drawer * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; letter-spacing: 1px; }
 .title { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; color: #ECECE8; font-weight: 800; font-size: 15px; letter-spacing: 4px; }
 .sub { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; }
@@ -167,7 +161,7 @@ button.cat:nth-child(4n+2) { border-left-color: #2EE86B; }
 button.cat:nth-child(4n+3) { border-left-color: #22E5F0; }
 button.cat:nth-child(4n+4) { border-left-color: #FFB31A; }
 flowbox { background: transparent; }
-flowboxchild { padding: 8px 2px 6px 2px; border: 1px solid transparent; border-radius: 0; background: transparent; }
+flowboxchild { padding: 10px 4px 8px 4px; border: 1px solid transparent; border-radius: 0; background: transparent; }
 flowboxchild:hover { border-color: #3D3D3D; background: alpha(#ECECE8, 0.04); }
 flowboxchild:selected, flowboxchild:focus { border-color: #E8491D; background: alpha(#E8491D, 0.08); outline: none; }
 .app-name { color: #ECECE8; font-size: 11px; }
@@ -323,7 +317,7 @@ class Drawer(Gtk.ApplicationWindow):
             LayerShell.set_exclusive_zone(self, -1)
         else:
             self.add_css_class("as-window")
-            self.set_default_size(760, 660)
+            self.set_default_size(1120, 760)
 
         # ---- panel
         self.search = Gtk.Entry(placeholder_text="始 ❯  search apps, keywords, commands…")
@@ -361,7 +355,7 @@ class Drawer(Gtk.ApplicationWindow):
         cats_sc.set_child(cats)
 
         self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, homogeneous=True,
-                                min_children_per_line=5, max_children_per_line=5,
+                                min_children_per_line=4, max_children_per_line=8,
                                 column_spacing=6, row_spacing=6, activate_on_single_click=True)
         self.flow.set_valign(Gtk.Align.START)
         self.flow.connect("child-activated", lambda _f, ch: self.run(ch.entry))
@@ -379,23 +373,8 @@ class Drawer(Gtk.ApplicationWindow):
         grid_box.append(self.empty)
         grid_sc.set_child(grid_box)
 
-        # the bottom row, as in a Windows / GNOME start menu: who you are, and the power buttons
-        foot = Gtk.Box(spacing=6)
-        foot.add_css_class("powerrow")
-        who = Gtk.Label(label="◉ " + (os.environ.get("USER") or os.path.basename(HOME)), xalign=0, hexpand=True)
-        who.add_css_class("who")
-        who.set_tooltip_text("↵ launch · ←↑↓→ move · Tab category · right-click / Ctrl+P pin · Esc close")
-        foot.append(who)
-        for text, tip, cmd in (("施錠 LOCK", "lock the screen (Mod+Alt+L)", [os.path.join(HERE, "shadow-lock")]),
-                               ("退出 LOG OUT", "end the session", ["niri", "msg", "action", "quit", "--skip-confirmation"]),
-                               ("再起動 RESTART", "restart the computer", ["systemctl", "reboot"]),
-                               ("電源 SHUT DOWN", "turn the computer off", ["systemctl", "poweroff"])):
-            b = Gtk.Button(label=text)
-            b.add_css_class("pw")
-            b.set_tooltip_text(tip)
-            b.set_can_focus(False)
-            b.connect("clicked", lambda _b, c=cmd: self.power(c))
-            foot.append(b)
+        foot = Gtk.Label(label="↵ LAUNCH · ←↑↓→ MOVE · TAB CATEGORY · RIGHT-CLICK / CTRL+P PIN · ESC CLOSE", xalign=0)
+        foot.add_css_class("foot")
 
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         panel.add_css_class("panel")
@@ -410,12 +389,9 @@ class Drawer(Gtk.ApplicationWindow):
         panel.append(pad)
 
         if self.layer:
-            # rises from the 始 START button at the bottom-left, above the taskbar
-            panel.set_size_request(720, 640)
-            panel.set_halign(Gtk.Align.START)
-            panel.set_valign(Gtk.Align.END)
-            panel.set_margin_start(8)
-            panel.set_margin_bottom(TASKBAR_H + 8)
+            panel.set_size_request(1040, 700)
+            panel.set_halign(Gtk.Align.CENTER)
+            panel.set_valign(Gtk.Align.CENTER)
             back = Gtk.Box()
             back.add_css_class("backdrop")
             overlay = Gtk.Overlay()
@@ -560,10 +536,6 @@ class Drawer(Gtk.ApplicationWindow):
 
     def run(self, e):
         e.launch()
-        self.get_application().quit()
-
-    def power(self, cmd):
-        spawn(cmd)
         self.get_application().quit()
 
     def on_backdrop_click(self, gesture, _n, x, y, panel):
