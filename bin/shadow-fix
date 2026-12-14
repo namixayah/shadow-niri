@@ -59,7 +59,7 @@ issue session  SYSTEM "Apps from the drawer / D-Bus never open: session env not 
 issue polkit   SYSTEM "No polkit agent — password prompts fail"              "! pkg polkit-gnome"   "pac polkit-gnome" y
 issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-satellite" "! has xwayland-satellite" "pac xwayland-satellite" y
 issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
-issue pipewire SYSTEM "No sound / no screen share — PipeWire isn't running"  "! systemctl --user is-active -q pipewire 2>/dev/null" "fix_pipewire" n
+issue audio    SYSTEM "No sound / only \"Dummy Output\" / no speakers or mic (Intel audio firmware, PipeWire)" "\"\$HERE_FIX/shadow-audio\" --check" "\"\$HERE_FIX/shadow-audio\" --fix" y
 issue dark     SYSTEM "Light GTK apps → dark colour scheme"                  "[[ \$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) != \"'prefer-dark'\" ]]" "gsettings set org.gnome.desktop.interface color-scheme prefer-dark" n
 issue qtwl     APPS   "Qt apps (OBS, VLC, KeePassXC) blurry through X11 → qt-wayland" "(pkg qt6-base && ! pkg qt6-wayland) || (pkg qt5-base && ! pkg qt5-wayland)" "fix_qtwl" y
 issue gtk3     APPS   "GTK3 windows light / mismatched (pavucontrol, dialogs) → adw-gtk3-dark" "! pkg adw-gtk-theme || [[ \$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null) != \"'adw-gtk3-dark'\" ]]" "fix_gtk3" y
@@ -284,7 +284,7 @@ fix_session() {
   echo "  session environment imported (niri now does this at every login too)"
 }
 
-fix_pipewire() { systemctl --user enable --now pipewire pipewire-pulse wireplumber; }
+fix_pipewire() { "$HERE_FIX/shadow-audio" --user; }
 
 fix_picker() {
   # file pickers (Firefox / Discord uploads, "save as") go to the shdntw chooser: ファイル FILES, or yazi in TUI

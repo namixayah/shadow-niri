@@ -65,6 +65,8 @@ PKGS=(
   kitty zsh starship btop yazi fastfetch
   # network (UC-Secure / eduroam), audio, power, brightness, Bluetooth
   networkmanager network-manager-applet iw curl pipewire pipewire-pulse wireplumber libpulse pavucontrol
+  # sound on Intel Core Ultra laptops (Dell 14 Plus…): the DSP firmware, ALSA's speaker / mic config, ALSA apps
+  pipewire-alsa rtkit alsa-utils alsa-ucm-conf sof-firmware alsa-firmware
   power-profiles-daemon brightnessctl bluez bluez-utils
   # helpers the Shadow tools use
   pacman-contrib jq librsvg git pciutils
@@ -79,6 +81,8 @@ PKGS=(
 # ------------------------------------------------------------------ system part (root)
 system_part() {
   echo "■ shdntw//sakura // installing packages ($DISTRO)"
+  # PulseAudio would block PipeWire's PulseAudio server (pacman / dnf refuse the conflict unattended)
+  $SUDO bash "$HERE/bin/shadow-audio" --swap-pulse || true
   # Arch names everywhere; shadow-pkg turns them into Fedora's and skips what a distro doesn't ship
   "$HERE/bin/shadow-pkg" install $( ((YES)) && echo --yes ) "${PKGS[@]}" \
     || echo "  ▲ some packages didn't install — the rest goes on; later: shadow-need --core"
@@ -92,6 +96,9 @@ system_part() {
       libglvnd-egl xorg-x11-server-Xwayland libinput xkeyboard-config dbus-daemon \
       google-noto-sans-jp-fonts || true
   fi
+
+  echo "■ sound (Intel audio firmware, speaker / mic config, kernel driver choice)"
+  bash "$HERE/bin/shadow-audio" --system | sed 's/^/  /' || true
 
   echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
@@ -247,6 +254,9 @@ EOF
 
   echo "■ Wayfire + niri config (rendered from wayfire/wayfire.ini, niri/config.kdl and your 設定 SETTINGS)"
   "$HERE/bin/shadow-settings" --apply || echo "  ▲ config not written — see above"
+
+  echo "■ sound for this user (PipeWire on, a real output, unmuted)"
+  bash "$HERE/bin/shadow-audio" --user </dev/null | sed 's/^/  /' || true
 
   echo "■ app fixes (file pickers, Electron / Discord Wayland flags, default browser)"
   "$HERE/bin/shadow-fix" apply picker electron bundled browser </dev/null | sed 's/^/  /' || true

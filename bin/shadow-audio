@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# shadow-audio — 音 SOUND: finds why there's no sound and fixes it (Arch and Fedora).
+#
+#   shadow-audio            report what's wrong (nothing changes)
+#   shadow-audio --check    exit 0 when something needs fixing (for the fix center / doctor)
+#   shadow-audio --fix      fix it: packages and kernel settings (asks for your password), then the
+#                           PipeWire session; says when a reboot is needed
+#   shadow-audio --user     only the session part (no password): PipeWire on, a real output, unmuted
+#   shadow-audio --system   only the packages / firmware / kernel part (the installer)
+#   shadow-audio --swap-pulse   (root) replace PulseAudio with PipeWire's PulseAudio server
+#
+# Intel Core Ultra laptops (Lunar Lake / Arrow Lake / Meteor Lake, e.g. the Dell 14 Plus) play sound
+# through Intel's audio DSP: without Sound Open Firmware (sof-firmware / alsa-sof-firmware) the speakers,
+# headphones and microphone don't exist, and without the ALSA use-case files (alsa-ucm-conf / alsa-ucm)
+# they exist but stay silent. Fedora Server and minimal Arch installs have neither, nor PipeWire.
+set -uo pipefail
+HERE="$(dirname "$(readlink -f "$0")")"
+PKG="$HERE/shadow-pkg"
+has() { command -v "$1" >/dev/null 2>&1; }
+rootrun() {
+  if [[ $EUID -eq 0 ]]; then "$@"
+  elif has sudo && { [[ -t 0 ]] || sudo -n true 2>/dev/null; }; then sudo "$@"
+  elif has pkexec; then pkexec "$@"
+  else sudo "$@"; fi
+}
+if [[ -t 1 ]]; then A=$'\e[38;5;202m'; G=$'\e[38;5;114m'; D=$'\e[2m'; Z=$'\e[0m'; else A='' G='' D='' Z=''; fi
+
+# Arch names (shadow-pkg turns them into Fedora's): the sound server, ALSA's config + tools, the firmware
+AUDIO_PKGS=(pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils alsa-ucm-conf sof-firmware alsa-firmware)
+MODCONF=${SHADOW_AUDIO_MODCONF:-/etc/modprobe.d/shdntw-audio.conf}
+STAMP=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri/audio-reboot
+
+klog() { journalctl -k -b 0 --no-pager -q 2>/dev/null || dmesg 2>/dev/null; }
+cards() { grep -E '^ ?[0-9]+ \[' "${SHADOW_ASOUND:-/proc/asound/cards}" 2>/dev/null; }
+analog_card() { cards | grep -viq 'hdmi'; }                    # a card that isn't only HDMI / DisplayPort
+intel_audio() { lspci -nn 2>/dev/null | grep -iE '(audio|multimedia).*intel|intel.*(audio|multimedia)' | head -n1; }
+missing_pkgs() { local p; for p in "${AUDIO_PKGS[@]}"; do "$PKG" has "$p" || [[ -z $("$PKG" name "$p") ]] || echo "$p"; done; }
+pulse_installed() { case $("$PKG" distro) in arch) pacman -Q pulseaudio >/dev/null 2>&1 ;; fedora) rpm -q pulseaudio >/dev/null 2>&1 ;; *) false ;; esac; }
+sof_errors() { klog | grep -iE 'sof.*(firmware.*(not found|failed)|boot failed|error: failed to load)|Direct firmware load for intel/sof.*failed|sof-audio.*-2$' | tail -n3; }
+cirrus_needed() { klog | grep -qiE 'cs35l|cs42l'; }
+cirrus_missing() { klog | grep -iE 'cs35l|cs42l' | grep -qiE 'firmware.*(not found|failed)|Direct firmware load.*failed'; }
+pw_up() { systemctl --user is-active -q pipewire 2>/dev/null && systemctl --user is-active -q wireplumber 2>/dev/null; }
+default_sink() { has wpctl && wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk -F'"' '/node.description|node.nick/ {print $2; exit}'; }
+dummy_only() {   # PipeWire runs but has no real output: no sinks, or only its fallback "Dummy Output"
+  has wpctl || return 1
+  local st real
+  st=$(wpctl status 2>/dev/null) || return 1
+  # the Audio section's sinks: from the first "Sinks:" to the next "Sources:"
+  real=$(awk '/Sinks:/{on=1; next} on && /Sources:/{exit} on' <<<"$st" | grep -E '[0-9]+\. ' | grep -viE 'dummy|auto_null')
+  [[ -z $real ]]
+}
+muted() { has wpctl && wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -qE 'MUTED|Volume: 0\.00'; }
+
+# a reboot clears the "reboot needed" note
+if [[ -f $STAMP ]] && boot=$(date -d "$(uptime -s 2>/dev/null)" +%s 2>/dev/null) && (( $(stat -c %Y "$STAMP") < boot )); then
+  rm -f "$STAMP"
+fi
+
+# every problem: "id|what's wrong|needs root (y/n)"
+problems() {
+  local m; m=$(missing_pkgs | tr '\n' ' ')
+  [[ -n ${m// } ]] && echo "pkgs|missing: ${m% }|y"
+  pulse_installed && echo "pulse|PulseAudio is installed and fights PipeWire|y"
+  [[ -n $(sof_errors) ]] && echo "sof|the kernel couldn't load Intel's audio firmware (SOF)|y"
+  cirrus_missing && echo "cirrus|the speaker amplifiers' firmware (Cirrus) is missing|y"
+  if [[ -n $(intel_audio) ]] && ! analog_card && [[ -z $(sof_errors) ]] && [[ ! -f $MODCONF ]] \
+     && "$PKG" has sof-firmware; then
+    echo "dsp|no speaker / headphone card: Intel's audio DSP isn't used (snd-intel-dspcfg)|y"
+  fi
+  if [[ $EUID -ne 0 ]]; then
+    pw_up || echo "pw|PipeWire isn't running in this session|n"
+    if pw_up; then
+      dummy_only && echo "dummy|only \"Dummy Output\": PipeWire sees no sound card|n"
+      muted && echo "mute|the speakers are muted or at 0 %|n"
+    fi
+  fi
+  [[ -f $STAMP ]] && echo "reboot|audio firmware / kernel settings changed: reboot to load them|n"
+  return 0
+}
+
+report() {
+  echo "${A}音 SOUND${Z}"
+  local ia; ia=$(intel_audio)
+  [[ -n $ia ]] && echo "  ${D}audio chip: ${ia#*: }${Z}"
+  if cards >/dev/null && [[ -n $(cards) ]]; then
+    cards | sed 's/^ */  card /'
+  else echo "  ${A}✗ the kernel found no sound card${Z}"; fi
+  pw_up && echo "  ${G}✓${Z} PipeWire running · output: $(default_sink || echo '?')"
+  local p any=0 id what
+  while IFS='|' read -r id what _; do
+    [[ -z $id ]] && continue
+    any=1; echo "  ${A}✗ $what${Z}"
+  done < <(problems)
+  if (( any )); then echo "  → shadow-audio --fix"; else echo "  ${G}✓ sound is set up${Z}"; fi
+}
+
+swap_pulse() {   # root
+  case $("$PKG" distro) in
+    arch)
+      local rm=(); for p in pulseaudio pulseaudio-bluetooth pulseaudio-alsa pulseaudio-zeroconf pulseaudio-jack; do
+        pacman -Q "$p" >/dev/null 2>&1 && rm+=("$p"); done
+      (( ${#rm[@]} )) && pacman -Rdd --noconfirm "${rm[@]}" ;;
+    fedora)
+      rpm -q pulseaudio >/dev/null 2>&1 && dnf swap -y --allowerasing pulseaudio pipewire-pulseaudio ;;
+  esac
+  return 0
+}
+
+fix_root() {
+  local need; need=$(problems | awk -F'|' '$3=="y"{print $1}')
+  [[ -z $need ]] && return 0
+  local args=()
+  grep -qx pulse <<<"$need" && args+=(--swap)
+  args+=(--pkgs "$(missing_pkgs | tr '\n' ' ')")
+  if grep -qx cirrus <<<"$need" || cirrus_needed; then args+=(--cirrus); fi
+  grep -qx dsp <<<"$need" && args+=(--dsp)
+  grep -qxE 'sof|cirrus|dsp' <<<"$need" && mkdir -p "${STAMP%/*}" && : > "$STAMP"
+  grep -qx pkgs <<<"$need" && grep -q 'sof-firmware\|alsa-ucm-conf' <<<"$(missing_pkgs)" && mkdir -p "${STAMP%/*}" && : > "$STAMP"
+  echo "■ installing audio packages / firmware (asks for your password)"
+  rootrun bash "$0" --root-part "${args[@]}"
+}
+
+root_part() {   # runs as root
+  local swap=0 cirrus=0 dsp=0 pkgs=""
+  while (( $# )); do case $1 in
+    --swap) swap=1 ;; --cirrus) cirrus=1 ;; --dsp) dsp=1 ;; --pkgs) pkgs=$2; shift ;; esac; shift; done
+  (( swap )) && { echo "  PulseAudio → PipeWire"; swap_pulse; }
+  # shellcheck disable=SC2086
+  [[ -n ${pkgs// } ]] && "$PKG" install --yes $pkgs
+  if (( cirrus )); then
+    case $("$PKG" distro) in
+      arch)   pacman -Si linux-firmware-cirrus >/dev/null 2>&1 && "$PKG" install --yes linux-firmware-cirrus ;;
+      fedora) "$PKG" install --yes cirrus-audio-firmware ;;
+    esac
+  fi
+  if (( dsp )); then
+    printf '%s\n' "# shdntw//sakura (shadow-audio): use Intel's audio DSP (Sound Open Firmware) — on Core Ultra" \
+      "# laptops the speakers, headphone jack and microphones are only there through it. Delete to undo." \
+      "options snd-intel-dspcfg dsp_driver=3" > "$MODCONF"
+    echo "  wrote $MODCONF (SOF driver)"
+    # Fedora loads sound modules from the initramfs on some machines: keep it in step
+    if has dracut && [[ $("$PKG" distro) == fedora ]]; then dracut -f >/dev/null 2>&1 || true; fi
+    if has mkinitcpio && [[ $("$PKG" distro) == arch ]]; then mkinitcpio -P >/dev/null 2>&1 || true; fi
+  fi
+  return 0
+}
+
+fix_user() {
+  [[ $EUID -eq 0 ]] && return 0
+  has systemctl || return 0
+  # a per-user PulseAudio left running grabs the sound card
+  systemctl --user disable --now pulseaudio.service pulseaudio.socket >/dev/null 2>&1 || true
+  systemctl --user enable pipewire.socket pipewire-pulse.socket >/dev/null 2>&1 || true
+  systemctl --user enable wireplumber.service >/dev/null 2>&1 || true
+  if ! pw_up; then
+    systemctl --user restart pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service 2>/dev/null
+    sleep 2
+  fi
+  if pw_up && dummy_only && analog_card; then
+    # the card exists but WirePlumber remembers a broken state from before the firmware: start it fresh
+    local st=${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber
+    [[ -d $st ]] && mv "$st" "$st.bak-$(date +%Y%m%d-%H%M%S)"
+    systemctl --user restart wireplumber pipewire pipewire-pulse 2>/dev/null
+    sleep 2
+  fi
+  if pw_up && has wpctl; then
+    wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null
+    wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -q 'Volume: 0\.00' && wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.5
+  fi
+  # ALSA's own switches: a speaker / master control left off at the hardware level
+  if has amixer; then
+    local c
+    for c in $(cards | awk '{print $1}'); do
+      for ctl in Master Speaker Headphone; do amixer -q -c "$c" sset "$ctl" unmute >/dev/null 2>&1 || true; done
+    done
+  fi
+  pw_up && echo "  PipeWire running · output: $(default_sink || echo '?')" || echo "  ▲ PipeWire still isn't running — journalctl --user -u pipewire -u wireplumber"
+}
+
+case ${1:-} in
+  --check)  [[ -n $(problems | grep -v '^reboot|') ]] ;;
+  --list)   problems ;;
+  --user)   fix_user ;;
+  --system) fix_root ;;
+  --fix)
+    fix_root || echo "  ▲ the package / firmware step failed — see above"
+    fix_user
+    rest=$(problems | grep -v '^reboot|')
+    if [[ -f $STAMP ]]; then
+      echo "${A}■ reboot to load the audio firmware / driver settings — sound starts after that${Z}"
+    elif [[ -z $rest ]]; then echo "${G}■ sound is set up${Z}"; rm -f "$STAMP"
+    else report; fi ;;
+  --root-part) shift; root_part "$@" ;;
+  --swap-pulse) swap_pulse ;;
+  --clear-reboot) rm -f "$STAMP" ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  "") report ;;
+  *) echo "shadow-audio: unknown option $1 (see --help)" >&2; exit 2 ;;
+esac

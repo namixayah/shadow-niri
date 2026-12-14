@@ -76,6 +76,22 @@ SELinux labels for greetd, and builds ReGreet from source (`boot/greetd/build-re
 Fedora 41+) when the repos don't carry it. Already installed and still at a text login? Run
 `./boot/install-boot.sh --greetd --yes` (or `shadow-doctor --fix`) and reboot.
 
+
+## 音 Sound
+
+`shadow-audio` finds out why there's no sound and fixes it, on Arch and Fedora. Fedora Server and minimal
+Arch installs come without PipeWire, and Intel Core Ultra laptops (Lunar Lake / Arrow Lake / Meteor Lake,
+e.g. the Dell 14 Plus) only have speakers, a headphone jack and microphones through Intel's audio DSP, which
+needs Sound Open Firmware (`sof-firmware` / `alsa-sof-firmware`) and ALSA's use-case files
+(`alsa-ucm-conf` / `alsa-ucm`). `./install.sh` installs all of it; for an existing install:
+
+| | |
+|---|---|
+| `shadow-audio` | what's wrong (nothing changes) |
+| `shadow-audio --fix` | packages + firmware, PulseAudio → PipeWire, the DSP driver if the kernel picked the old one, then PipeWire on, a real output, unmuted |
+| 修理 FIX CENTER | "No sound / only Dummy Output" does the same |
+
+After new firmware or a driver change it says to reboot once; `shadow-doctor` shows a SOUND section.
 ## Palette — prism
 
 Charcoal, one ember accent, and the four glass panels of the prism mockup. Default wallpaper:

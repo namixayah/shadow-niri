@@ -42,6 +42,7 @@ declare -A FEDORA=(
   [seatd]=libseat-devel [systemd-libs]=systemd-devel [pam]=pam-devel [rust]=cargo
   [fuse2]=fuse-libs [intel-media-driver]=intel-media-driver [gtk-update-icon-cache]=gtk-update-icon-cache
   [polkit-gnome]=polkit-gnome [plymouth]=plymouth [ai.storyteller.craft-launcher]=-
+  [sof-firmware]=alsa-sof-firmware [alsa-ucm-conf]=alsa-ucm [linux-firmware-cirrus]=cirrus-audio-firmware
 )
 
 name() {
