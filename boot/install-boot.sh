@@ -245,7 +245,9 @@ greetd() {
   if [[ -e /usr/local/share/shdntw-sessions ]]; then run $SUDO rm -rf /usr/local/share/shdntw-sessions; fi
   # the login comes after the splash, not on top of it (greetd on tty1 used to cut the splash short)
   run $SUDO install -d /etc/systemd/system/greetd.service.d
-  (( DRY )) || printf '[Unit]\nAfter=plymouth-quit-wait.service\nConflicts=getty@tty1.service\nAfter=getty@tty1.service\n' \
+  # Fedora's console is kmscon (a userspace console that holds the GPU, logins show "pts/0"): on tty1 it
+  # keeps /dev/dri/card0 busy and the login screen gets a black screen. greetd takes tty1 from it.
+  (( DRY )) || printf '[Unit]\nAfter=plymouth-quit-wait.service\nConflicts=getty@tty1.service autovt@tty1.service kmsconvt@tty1.service kmscon@tty1.service\nAfter=getty@tty1.service autovt@tty1.service kmsconvt@tty1.service kmscon@tty1.service\n' \
     | $SUDO tee /etc/systemd/system/greetd.service.d/shadow-splash.conf >/dev/null
   # switch off the current display manager. `systemctl show display-manager.service` names the unit
   # itself when there is none (a fresh Arch install), so read the alias link instead.

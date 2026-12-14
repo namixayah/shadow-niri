@@ -104,6 +104,10 @@ fi
 
 # ------------------------------------------------------------------ 4b. login screen (greetd)
 head_ "LOGIN SCREEN"
+if systemctl is-active --quiet kmsconvt@tty1.service kmscon@tty1.service 2>/dev/null \
+   && ! grep -qs kmsconvt /etc/systemd/system/greetd.service.d/shadow-splash.conf; then
+  bad "kmscon runs the console on tty1 and holds the screen — the login screen stays black"; FIXES+=("greeter")
+fi
 if [[ $(systemctl get-default 2>/dev/null) != graphical.target ]]; then
   bad "the system boots to $(systemctl get-default 2>/dev/null) — a text login, the login screen never starts"
   FIXES+=("rootrun systemctl set-default graphical.target")

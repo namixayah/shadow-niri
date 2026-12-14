@@ -20,6 +20,9 @@ echo "-- cage.log"
 $S tail -n 10 /var/log/regreet/cage.log 2>/dev/null || echo "(none — the greeter never ran)"
 echo "-- SELinux denials (this boot)"
 $S ausearch -m avc -ts boot 2>/dev/null | grep -oE 'denied .*comm="[^"]+".*tcontext=[^ ]+' | sort -u | tail -n 8 || echo "(ausearch not available)"
+echo "-- who holds the screen (a console like kmscon here = black login)"
+$S fuser -v /dev/dri/card* 2>&1 | tail -n +2 | cut -c1-110
+systemctl list-units --no-legend 'kmscon*' 'autovt@*' 'getty@tty1*' 2>/dev/null | cut -c1-90
 echo "-- GPU"
 lspci -k 2>/dev/null | grep -A3 -E 'VGA|3D|Display' | grep -E 'VGA|3D|Display|driver in use' | cut -c1-110
 ls /dev/dri 2>&1 | tr '\n' ' '; echo

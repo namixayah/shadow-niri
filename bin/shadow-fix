@@ -185,6 +185,9 @@ fix_greeter() {
     [[ -z $dm || $dm == greetd.service ]] || return 0
     grep -qs 'shdntw//sakura' /etc/greetd/config.toml || return 0
     [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] || return 0   # Fedora Server: text boot
+    if systemctl cat kmsconvt@.service >/dev/null 2>&1; then          # Fedora's kmscon console on tty1
+      grep -qs kmsconvt /etc/systemd/system/greetd.service.d/shadow-splash.conf || return 0
+    fi
     return 1
   fi
   rootrun "$REPO/boot/install-boot.sh" --greetd --yes
