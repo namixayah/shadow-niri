@@ -184,6 +184,7 @@ fix_greeter() {
     systemctl is-enabled --quiet greetd.service 2>/dev/null || return 0
     [[ -z $dm || $dm == greetd.service ]] || return 0
     grep -qs 'shdntw//sakura' /etc/greetd/config.toml || return 0
+    [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] || return 0   # Fedora Server: text boot
     return 1
   fi
   rootrun "$REPO/boot/install-boot.sh" --greetd --yes

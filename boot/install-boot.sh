@@ -170,11 +170,20 @@ greetd() {
   ask "Use greetd as the login screen (disables your current display manager)?" || return 0
   backup /etc/greetd/config.toml
   pkgi greetd
+  # Fedora: greetd's SELinux policy (without it greetd can't start sessions with SELinux enforcing)
+  [[ $DISTRO == fedora ]] && pkgi greetd-selinux
   # the greeter's account: "greeter" on Arch, "greetd" in Fedora's package
   local gu=greeter; id greeter >/dev/null 2>&1 || { id greetd >/dev/null 2>&1 && gu=greetd; }
   if (( ! TUI_LOGIN )); then
     # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
-    if pkgi greetd-regreet cage papirus-icon-theme && command -v regreet >/dev/null && command -v cage >/dev/null; then
+    pkgi greetd-regreet cage papirus-icon-theme || true
+    # Fedora's repos may not carry ReGreet: build it from source instead of giving up the picture
+    if ! command -v regreet >/dev/null && (( ! DRY )); then
+      echo "  ReGreet isn't packaged here — building it from source"
+      if [[ $EUID -eq 0 && -n ${SUDO_USER:-} ]]; then sudo -u "$SUDO_USER" bash "$HERE/greetd/build-regreet.sh" || true
+      else bash "$HERE/greetd/build-regreet.sh" || true; fi
+    fi
+    if (( DRY )) || { command -v regreet >/dev/null && command -v cage >/dev/null; }; then
       mkdir -p "$TMP/login"
       if rsvg-convert -w 1920 -h 1080 -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"; then
         run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
@@ -192,10 +201,6 @@ greetd() {
       # greeter user owns both, or ReGreet can't start
       run $SUDO install -d -o "$gu" -g "$gu" -m 755 /var/lib/regreet /var/log/regreet
       echo "  login: ReGreet with the shdntw//sakura picture (retries with software rendering, never a text login)"
-    elif [[ $DISTRO == fedora ]]; then
-      # Fedora's repos may not carry ReGreet: the console login is the only greetd login left there
-      echo "  ▲ ReGreet isn't available on Fedora here — using the console login (tuigreet) instead"
-      TUI_LOGIN=1
     else
       echo "  ▲ ReGreet / cage couldn't be installed — the login screen is left as it was"
       return 1
@@ -231,9 +236,19 @@ greetd() {
   fi
   # --force: take over the display-manager.service alias even if another one still holds it
   run $SUDO systemctl enable --force greetd.service
+  # Fedora Server (and minimal installs) boot to multi-user.target: no display manager ever starts there,
+  # so the machine stops at a text login. The login screen needs graphical.target as the default.
+  if [[ $(systemctl get-default 2>/dev/null) != graphical.target ]]; then
+    run $SUDO systemctl set-default graphical.target
+  fi
+  # SELinux (Fedora): files copied into place keep the wrong label and greetd may not run them
+  if command -v restorecon >/dev/null && [[ $(getenforce 2>/dev/null) != Disabled ]]; then
+    run $SUDO restorecon -RF /etc/greetd /usr/local/lib/shdntw-sakura /usr/local/bin /usr/share/wayland-sessions 2>/dev/null || true
+    [[ -d /var/lib/regreet ]] && run $SUDO restorecon -RF /var/lib/regreet /var/log/regreet
+  fi
   if (( ! DRY )); then
     if systemctl is-enabled --quiet greetd.service 2>/dev/null; then
-      echo "  ✓ greetd is enabled — the login screen shows from the next boot"
+      echo "  ✓ greetd is enabled and the system boots to graphical.target — the login screen shows from the next boot"
     else
       echo "  ▲ greetd isn't enabled — run: sudo systemctl enable --force greetd.service"; return 1
     fi

@@ -84,6 +84,16 @@ system_part() {
   # Arch names everywhere; shadow-pkg turns them into Fedora's and skips what a distro doesn't ship
   "$HERE/bin/shadow-pkg" install $( ((YES)) && echo --yes ) "${PKGS[@]}" \
     || echo "  ▲ some packages didn't install — the rest goes on; later: shadow-need --core"
+  if [[ $DISTRO == fedora ]]; then
+    # Fedora Server / minimal: no graphics stack at all (Mesa drivers, Xwayland, input): the desktop
+    # couldn't draw anything. The base-graphical group (base-x before Fedora 40) plus the drivers.
+    echo "■ graphics stack (Fedora Server has none)"
+    $SUDO dnf group install -y base-graphical 2>/dev/null || $SUDO dnf group install -y base-x 2>/dev/null \
+      || echo "  ▲ the base-graphical group didn't install — installing the drivers on their own"
+    "$HERE/bin/shadow-pkg" install --yes mesa-dri-drivers mesa-vulkan-drivers mesa-libEGL mesa-libgbm \
+      libglvnd-egl xorg-x11-server-Xwayland libinput xkeyboard-config dbus-daemon \
+      google-noto-sans-jp-fonts || true
+  fi
 
   echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh

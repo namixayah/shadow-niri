@@ -62,6 +62,11 @@ sakura stay in the login list. `shadow-doctor` has a WAYFIRE section.
 **Fedora:** the same installer and boot chain; package names are translated by `bin/shadow-pkg`. The kernel
 line goes through grubby, the splash through dracut, and the login uses ReGreet if Fedora has it, otherwise
 the console login. starship, yazi and the ArtCraft packages aren't packaged there and are skipped.
+**Fedora Server** boots to a text console by default (`multi-user.target`) and has no graphics stack: the
+installer switches the default to `graphical.target`, installs the base-graphical group and the Mesa drivers,
+SELinux labels for greetd, and builds ReGreet from source (`boot/greetd/build-regreet.sh`, needs GTK 4.16,
+Fedora 41+) when the repos don't carry it. Already installed and still at a text login? Run
+`./boot/install-boot.sh --greetd --yes` (or `shadow-doctor --fix`) and reboot.
 
 ## Palette — prism
 

@@ -43,10 +43,10 @@ fi
 head_ "PACKAGES"
 NEED=(python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme jq swaybg swayidle libnotify librsvg)
 MISSING=()
-for p in "${NEED[@]}"; do shadow-pkg has "$p" || MISSING+=("$p"); done
+for p in "${NEED[@]}"; do "$REPO/bin/shadow-pkg" has "$p" || MISSING+=("$p"); done
 if (( ${#MISSING[@]} )); then
   bad "missing: ${MISSING[*]}"
-  FIXES+=("rootrun shadow-pkg install --yes ${MISSING[*]}")
+  FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes ${MISSING[*]}")
 else
   ok "all installed"
 fi
@@ -104,8 +104,12 @@ fi
 
 # ------------------------------------------------------------------ 4b. login screen (greetd)
 head_ "LOGIN SCREEN"
+if [[ $(systemctl get-default 2>/dev/null) != graphical.target ]]; then
+  bad "the system boots to $(systemctl get-default 2>/dev/null) — a text login, the login screen never starts"
+  FIXES+=("rootrun systemctl set-default graphical.target")
+fi
 DM=$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null)" 2>/dev/null)
-if ! shadow-pkg has greetd; then
+if ! "$REPO/bin/shadow-pkg" has greetd; then
   bad "greetd isn't installed — no shdntw//sakura login screen"; FIXES+=("greeter")
 elif ! systemctl is-enabled --quiet greetd.service 2>/dev/null || [[ -n $DM && $DM != greetd.service ]]; then
   bad "greetd is installed but not the login screen (display manager: ${DM:-none})"; FIXES+=("greeter")
