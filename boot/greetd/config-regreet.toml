@@ -8,4 +8,4 @@ vt = 1
 
 [default_session]
 user = "greeter"
-command = "/usr/local/lib/shdntw-sakura/shdntw-greeter"
+command = "/usr/local/bin/shdntw-greeter"

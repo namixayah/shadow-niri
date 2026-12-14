@@ -232,7 +232,9 @@ greetd() {
     [[ $gu == greeter ]] || run $SUDO sed -i "s/^user = \"greeter\"/user = \"$gu\"/" /etc/greetd/config.toml
     echo "  login: tuigreet on the console (no picture: a text console can't show one)"
   fi
-  run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/lib/shdntw-sakura/shdntw-greeter
+  run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/bin/shdntw-greeter
+  # (it used to live in /usr/local/lib, where SELinux may refuse to run it as a program)
+  [[ -e /usr/local/lib/shdntw-sakura/shdntw-greeter ]] && run $SUDO rm -f /usr/local/lib/shdntw-sakura/shdntw-greeter
   # 端 the terminal session (shadow-tui on the console, no niri), listed by both greeters
   run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
   # 端窓 the hybrid session (niri + shadow-hybrid); plain niri stays in the list as the fallback
