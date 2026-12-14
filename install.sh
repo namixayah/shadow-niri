@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# shdntw//sakura installer — Arch Linux.
+# shdntw//sakura installer — Arch Linux and Fedora. Runs from a plain text console on a fresh install:
+# no desktop, display or graphical login is needed (or used) at any point.
 #
 #   ./install.sh                  EVERYTHING, all in one: packages, tools, font, configs, wallpapers, services,
 #                                 the boot menu theme, the boot splash, the login screen with its picture and
 #                                 the silent boot / shutdown. One question at the start, then it runs through.
-#   --yes                         not even that question (pacman --noconfirm too)
+#   --yes                         not even that question (pacman --noconfirm / dnf -y too)
 #   --no-boot                     leave GRUB / Plymouth / the login screen / the kernel line alone
 #   --boot=grub,plymouth,greetd,quiet   only those boot parts
 #   --tui-login                   the console login (tuigreet) instead of the one with the picture (ReGreet)
@@ -13,7 +14,7 @@
 #   --system [--yes]              root part only: packages, tools in /usr/local/bin, font, services, boot chain
 #   --user                        user part only: configs into ~/.config, wallpapers, prompt (no sudo)
 #
-# One line, on a fresh Arch install, as your normal user:
+# One line, on a fresh Arch or Fedora install, as your normal user (a text console is enough):
 #   curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
 #
 # Safe inside archinstall's chroot: services are enabled without being started.
@@ -43,10 +44,17 @@ for a in "$@"; do
 done
 
 SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
+chmod +x "$HERE/bin/shadow-pkg" 2>/dev/null || true
+DISTRO=$("$HERE/bin/shadow-pkg" distro)
+DISTRO_NAME=$( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-$DISTRO}" )
+if [[ $DISTRO == unknown ]]; then
+  echo "shdntw//sakura installs on Arch Linux or Fedora (found: $DISTRO_NAME)" >&2; exit 1
+fi
 in_chroot() { systemd-detect-virt --chroot >/dev/null 2>&1; }
 
 PKGS=(
-  # compositor + session
+  # compositors + session: Wayfire (the shdntw//sakura desktop) and niri (the fallback)
+  wayfire xdg-desktop-portal-wlr wlr-randr slurp
   niri xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-portal-gtk polkit-gnome
   gnome-keyring xdg-utils
   # shell: bars, launcher, notifications + quick settings, lock, idle, wallpaper
@@ -72,18 +80,10 @@ PKGS=(
 
 # ------------------------------------------------------------------ system part (root)
 system_part() {
-  echo "■ shdntw//sakura // installing packages"
-  local flags=(--needed); (( YES )) && flags+=(--noconfirm)
-  if ! $SUDO pacman -S "${flags[@]}" "${PKGS[@]}"; then
-    # one renamed / dropped package must not cost all the others: install what the repos still have
-    echo "  ▲ pacman refused the full list — retrying with only the packages the repos know"
-    local ok=() p
-    for p in "${PKGS[@]}"; do
-      if pacman -Si "$p" >/dev/null 2>&1 || pacman -Qi "$p" >/dev/null 2>&1; then ok+=("$p")
-      else echo "  ▲ not in the repos, skipped: $p"; fi
-    done
-    $SUDO pacman -S "${flags[@]}" "${ok[@]}"
-  fi
+  echo "■ shdntw//sakura // installing packages ($DISTRO)"
+  # Arch names everywhere; shadow-pkg turns them into Fedora's and skips what a distro doesn't ship
+  "$HERE/bin/shadow-pkg" install $( ((YES)) && echo --yes ) "${PKGS[@]}" \
+    || echo "  ▲ some packages didn't install — the rest goes on; later: shadow-need --core"
 
   echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
@@ -114,6 +114,14 @@ system_part() {
   echo "■ login sessions: shdntw//sakura hybrid · terminal (plain niri is the fallback)"
   $SUDO install -Dm644 "$HERE/boot/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
   $SUDO install -Dm644 "$HERE/boot/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
+  # 桜 the Wayfire session: Wayfire + the shdntw config; `niri msg` answered from Wayfire (shadow-wfmsg),
+  # so every shdntw tool works there unchanged. Falls back to niri if Wayfire can't start.
+  echo "■ login session: shdntw//sakura — Wayfire (falls back to niri)"
+  $SUDO install -Dm755 "$HERE/wayfire/shdntw-wayfire-session" /usr/local/bin/shdntw-wayfire-session
+  $SUDO install -Dm644 "$HERE/wayfire/shdntw-wayfire.desktop" /usr/share/wayland-sessions/shdntw-wayfire.desktop
+  $SUDO install -d /usr/local/lib/shdntw/wayfire-bin
+  $SUDO ln -sfn "$HERE/bin/shadow-wfmsg" /usr/local/lib/shdntw/wayfire-bin/niri
+  $SUDO install -Dm644 "$HERE/wayfire/wayfire.ini" /usr/local/lib/shdntw/wayfire.ini
 
   echo "■ services"
   local now=(--now); in_chroot && now=()
@@ -170,6 +178,8 @@ user_part() {
   link kitty/kitty.conf     "$CFG/kitty/kitty.conf"
   link hypr/hyprlock.conf   "$CFG/hypr/hyprlock.conf"
   link starship.toml        "$CFG/starship.toml"
+  link wayfire/wayfire.ini  "$CFG/wayfire.ini"
+  link wayfire/wayfire-portals.conf "$CFG/xdg-desktop-portal/wayfire-portals.conf"
   for d in "$HERE"/applications/*.desktop; do
     link "applications/$(basename "$d")" "$HOME/.local/share/applications/$(basename "$d")"
   done
@@ -289,7 +299,9 @@ confirm_plan() {
   cat <<PLAN
 
 ■ shdntw//sakura — all in one
-  desktop   niri · bar · drawer · settings · terminal UI · fix center · lock screen · wallpapers
+  on        $DISTRO_NAME
+  desktop   Wayfire (floating, snapping, cube, expo, scale) · niri as the fallback · bar · drawer · settings
+            terminal UI · fix center · lock screen · wallpapers
   font      shdntw sakura (Latin + Japanese) for the theme, boot and login
   system    packages · NetworkManager (Wi-Fi fixes) · Bluetooth · power profiles · keyring
   $( ((DO_SYSTEM)) && echo "boot      $boot_txt" || echo "boot      (not with --user)")
@@ -332,15 +344,17 @@ if (( DO_SYSTEM && DO_USER && COMPOSITOR )); then
   bash "$HERE/sakura/build.sh" || echo "  ▲ sakura didn't build — the other login entries work as before; retry: ./sakura/build.sh"
 fi
 # 芸 ArtCraft: the Crafting Apps (getartcraft.com/apps). Big downloads: only with --artcraft.
-if (( DO_USER && ARTCRAFT )) && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1; then
+if (( DO_USER && ARTCRAFT )) && [[ $DISTRO != arch ]]; then
+  echo "  ▲ ArtCraft's packages are built for Arch — on $DISTRO_NAME use the AppImages from getartcraft.com"
+elif (( DO_USER && ARTCRAFT )) && ! pacman -Q ai.storyteller.craft-launcher >/dev/null 2>&1; then
   echo "■ ArtCraft Launcher"
   "$HERE/bin/shadow-artcraft" install craft-launcher || echo "  ▲ ArtCraft didn't install — 設定 SETTINGS → 芸 ARTCRAFT"
 fi
 
 cat <<'EOF'
 ■ DONE — reboot to see all of it (boot menu, splash, login picture)
-  Log in:              pick "shdntw//sakura" (sakura-wm) on the login screen — "niri" is the fallback,
-                       "shdntw//sakura — terminal" the TUI only
+  Log in:              pick "shdntw//sakura — Wayfire" on the login screen (remembered after that);
+                       "niri" is the fallback, "shdntw//sakura — terminal" the TUI only
   Campus Wi-Fi:        shadow-wifi campus ucalgary     /  shadow-wifi campus eduroam
   Boot chain again:    ./boot/install-boot.sh   (one part: --grub --plymouth --greetd --quiet)
   Something won't open: shadow-doctor   (shadow-doctor --fix repairs it)

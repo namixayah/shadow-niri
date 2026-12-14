@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# shadow-pkg — one package step for Arch (pacman) and Fedora (dnf). Every shdntw//sakura script names
+# packages the Arch way; on Fedora they're translated (FEDORA below) and the ones Fedora doesn't ship
+# are skipped with a note, never a failure. Text only: works on a bare console with no desktop running.
+#
+#   shadow-pkg distro                  arch | fedora | unknown
+#   shadow-pkg install [--yes] PKG…    install what's missing (sudo; only packages the repos know)
+#   shadow-pkg has PKG                 exit 0 when installed
+#   shadow-pkg name PKG                the distro's name for it (empty: not packaged there)
+#   shadow-pkg version PKG             the installed version
+set -uo pipefail
+
+distro() {
+  local id="" like=""
+  local f=${SHADOW_OS_RELEASE:-/etc/os-release}    # (override for tests)
+  if [[ -r $f ]]; then
+    id=$(. "$f"; echo "${ID:-}"); like=$(. "$f"; echo "${ID_LIKE:-}")
+  fi
+  case " $id $like " in
+    *" arch "*|*" endeavouros "*|*" manjaro "*|*" cachyos "*) echo arch ;;
+    *" fedora "*|*" nobara "*|*" ultramarine "*) echo fedora ;;
+    *) if command -v pacman >/dev/null; then echo arch
+       elif command -v dnf >/dev/null; then echo fedora
+       else echo unknown; fi ;;
+  esac
+}
+D=$(distro)
+
+# Arch name → Fedora name. "-" = Fedora doesn't package it (skipped). Not listed = the same name.
+declare -A FEDORA=(
+  [python]=python3 [python-gobject]=python3-gobject [python-cairo]=python3-cairo
+  [qt5-wayland]=qt5-qtwayland [qt6-wayland]=qt6-qtwayland [qt5-base]=qt5-qtbase [qt6-base]=qt6-qtbase
+  [adw-gtk-theme]=adw-gtk3-theme [networkmanager]=NetworkManager [network-manager-applet]=network-manager-applet
+  [pipewire-pulse]=pipewire-pulseaudio [libpulse]=pulseaudio-libs [bluez-utils]=bluez
+  [pacman-contrib]=- [librsvg]=librsvg2-tools [swaync]=SwayNotificationCenter
+  [ttf-jetbrains-mono]=jetbrains-mono-fonts-all [ttf-jetbrains-mono-nerd]=-
+  [noto-fonts]=google-noto-sans-fonts [noto-fonts-cjk]=google-noto-sans-cjk-fonts
+  [noto-fonts-emoji]=google-noto-color-emoji-fonts
+  [starship]=- [yazi]=- [greetd-regreet]=regreet [greetd-tuigreet]=tuigreet
+  [pkgconf]=pkgconf-pkg-config [libdisplay-info]=libdisplay-info-devel [libinput]=libinput-devel
+  [libxkbcommon]=libxkbcommon-devel [mesa]=mesa-libgbm-devel [pango]=pango-devel [pipewire]=pipewire
+  [seatd]=libseat-devel [systemd-libs]=systemd-devel [pam]=pam-devel [rust]=cargo
+  [fuse2]=fuse-libs [intel-media-driver]=intel-media-driver [gtk-update-icon-cache]=gtk-update-icon-cache
+  [polkit-gnome]=polkit-gnome [plymouth]=plymouth [ai.storyteller.craft-launcher]=-
+)
+
+name() {
+  local p=$1
+  if [[ $D == fedora ]]; then
+    local f=${FEDORA[$p]-$p}
+    [[ $f == - ]] && return 0
+    echo "$f"
+  else
+    echo "$p"
+  fi
+}
+
+has() {
+  local n; n=$(name "$1"); [[ -n $n ]] || return 1
+  case $D in
+    arch)   pacman -Q "$n" >/dev/null 2>&1 ;;
+    fedora) rpm -q "$n" >/dev/null 2>&1 ;;
+    *)      return 1 ;;
+  esac
+}
+
+known() {   # in the repos (or already installed)
+  case $D in
+    arch)   pacman -Si "$1" >/dev/null 2>&1 || pacman -Qi "$1" >/dev/null 2>&1 ;;
+    fedora) rpm -q "$1" >/dev/null 2>&1 || dnf -q list --available "$1" >/dev/null 2>&1 \
+              || dnf -q repoquery "$1" 2>/dev/null | grep -q . ;;
+    *)      return 1 ;;
+  esac
+}
+
+root() { if [[ $EUID -eq 0 ]]; then "$@"; elif [[ -t 0 ]] || sudo -n true 2>/dev/null; then sudo "$@";
+         elif command -v pkexec >/dev/null; then pkexec "$@"; else sudo -n "$@"; fi; }
+
+install() {
+  local yes=0 want=() p n
+  for p in "$@"; do [[ $p == --yes || $p == --noconfirm ]] && yes=1 || want+=("$p"); done
+  local todo=() skipped=()
+  for p in "${want[@]}"; do
+    n=$(name "$p")
+    if [[ -z $n ]]; then skipped+=("$p"); continue; fi
+    has "$p" && continue
+    [[ " ${todo[*]} " == *" $n "* ]] || todo+=("$n")
+  done
+  (( ${#skipped[@]} )) && echo "  ▲ not packaged for $D, skipped: ${skipped[*]}" >&2
+  (( ${#todo[@]} )) || return 0
+  case $D in
+    arch)
+      local flags=(--needed); (( yes )) && flags+=(--noconfirm)
+      root pacman -S "${flags[@]}" "${todo[@]}" && return 0
+      echo "  ▲ pacman refused the full list — retrying with only the packages the repos know" >&2
+      local ok=(); for n in "${todo[@]}"; do known "$n" && ok+=("$n") || echo "  ▲ not in the repos, skipped: $n" >&2; done
+      (( ${#ok[@]} )) || return 1
+      root pacman -S "${flags[@]}" "${ok[@]}" ;;
+    fedora)
+      local flags=(); (( yes )) && flags+=(-y)
+      # --skip-unavailable (dnf5) / --skip-broken (dnf4): one missing name must not cost all the others
+      if dnf --version 2>/dev/null | grep -q '^dnf5\|dnf5'; then flags+=(--skip-unavailable); else flags+=(--setopt=strict=0); fi
+      root dnf install "${flags[@]}" "${todo[@]}" ;;
+    *)
+      echo "▲ unsupported system: install these yourself: ${todo[*]}" >&2; return 1 ;;
+  esac
+}
+
+case ${1:-} in
+  distro)  echo "$D" ;;
+  name)    shift; for p in "$@"; do name "$p"; done ;;
+  has)     shift; has "$1" ;;
+  version) shift; n=$(name "$1"); case $D in arch) pacman -Q "$n" 2>/dev/null | awk '{print $2}' ;;
+                                              fedora) rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$n" 2>/dev/null ;; esac ;;
+  install) shift; install "$@" ;;
+  -h|--help|"") sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "shadow-pkg: unknown command $1" >&2; exit 2 ;;
+esac

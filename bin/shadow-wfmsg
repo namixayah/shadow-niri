@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""shadow-wfmsg — `niri msg`, answered by Wayfire.
+
+Every shdntw//sakura tool (shelf, flip, palette, screenshots, settings, the fix center) talks to the
+compositor with `niri msg`. In the Wayfire session this script is on PATH as `niri` (see
+wayfire/shdntw-wayfire-session), so those tools work unchanged: it turns the requests into Wayfire's
+own IPC (the ipc + ipc-rules plugins, socket $WAYFIRE_SOCKET) and prints the answer in niri's shapes.
+
+  niri msg [--json] windows | workspaces | outputs | focused-window | focused-output | version
+  niri msg [--json] event-stream
+  niri msg action <niri action> [args]          (the subset the shdntw tools use, see ACTIONS)
+  niri <anything else>                           → the real niri binary (validate, --version, …)
+
+Wayfire is a floating desktop: every window reports is_floating, and the column actions (widths,
+consume/expel, column order) succeed without doing anything. Workspaces are Wayfire's grid (3×3 by
+default) numbered left to right, top to bottom. Minimized windows sit on a workspace named 箱 at the
+end, the way sakura and sakura-wm show their shelf, so the 箱 shelf works the same everywhere.
+"""
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+BOX = "箱"
+HERE = os.path.dirname(os.path.realpath(__file__))
+STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "shdntw-wayfire.json")
+
+
+class WfError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- Wayfire IPC
+class Wf:
+    def __init__(self):
+        path = os.environ.get("WAYFIRE_SOCKET")
+        if not path:
+            run = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+            cands = sorted((os.path.join(run, f) for f in os.listdir(run) if f.startswith("wayfire-") and f.endswith(".socket")),
+                           key=lambda p: -os.path.getmtime(p)) if os.path.isdir(run) else []
+            path = cands[0] if cands else ""
+        if not path:
+            raise WfError("not inside Wayfire (no WAYFIRE_SOCKET) — is the ipc plugin enabled?")
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self.s.connect(path)
+        except OSError as e:
+            raise WfError(f"Wayfire doesn't answer on {path}: {e}")
+
+    def _read(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.s.recv(n - len(buf))
+            if not chunk:
+                raise WfError("Wayfire closed the connection")
+            buf += chunk
+        return buf
+
+    def recv(self):
+        (n,) = struct.unpack("<I", self._read(4))
+        return json.loads(self._read(n))
+
+    def send(self, method, **data):
+        body = json.dumps({"method": method, "data": data}).encode()
+        self.s.sendall(struct.pack("<I", len(body)) + body)
+
+    def call(self, method, **data):
+        self.send(method, **data)
+        r = self.recv()
+        if isinstance(r, dict) and r.get("error"):
+            if r["error"] == "No such method found!":
+                raise WfError(f"{method}: the Wayfire plugin for it isn't enabled ({method.split('/')[0]})")
+            raise WfError(f"{method}: {r['error']}")
+        return r
+
+
+_wf = None
+
+
+def wf():
+    global _wf
+    if _wf is None:
+        _wf = Wf()
+    return _wf
+
+
+def call(method, **data):
+    return wf().call(method, **data)
+
+
+def try_call(method, **data):
+    try:
+        return call(method, **data)
+    except WfError:
+        return None
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, STATE)
+
+
+# ---------------------------------------------------------------- the model, in niri's shapes
+def outputs_raw():
+    outs = call("window-rules/list-outputs")
+    return sorted(outs, key=lambda o: (o["geometry"]["x"], o["geometry"]["y"], o["id"]))
+
+
+def grid(o):
+    w = o["workspace"]
+    return max(1, w.get("grid_width", 1)), max(1, w.get("grid_height", 1))
+
+
+def ws_id(o, idx):
+    return o["id"] * 1000 + idx
+
+
+def views_raw():
+    vs = call("window-rules/list-views")
+    return [v for v in vs if v.get("role") == "toplevel" and v.get("mapped", True) and v.get("type") != "unmanaged"
+            and v.get("layer") in (None, "workspace")]
+
+
+def view_ws(v, outs):
+    """The workspace a view is on: Wayfire keeps view geometry relative to the output's current workspace."""
+    o = next((o for o in outs if o["id"] == v.get("output-id")), None)
+    if o is None:
+        return None, None
+    if v.get("minimized"):
+        gw, gh = grid(o)
+        return o, gw * gh + 1                      # the 箱 shelf, after the grid
+    gw, gh = grid(o)
+    og = o["geometry"]
+    g = v.get("geometry") or v.get("base-geometry") or {"x": 0, "y": 0, "width": 0, "height": 0}
+    cx, cy = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
+    ox = o["workspace"]["x"] + int(cx // max(1, og["width"]))
+    oy = o["workspace"]["y"] + int(cy // max(1, og["height"]))
+    ox, oy = min(max(ox, 0), gw - 1), min(max(oy, 0), gh - 1)
+    return o, oy * gw + ox + 1
+
+
+def focused_id():
+    r = try_call("window-rules/get-focused-view") or {}
+    v = r.get("info") if isinstance(r, dict) else None
+    return v.get("id") if isinstance(v, dict) and v.get("role") == "toplevel" else None
+
+
+def niri_window(v, outs, fid):
+    o, idx = view_ws(v, outs)
+    g = v.get("geometry") or {"x": 0, "y": 0, "width": 0, "height": 0}
+    return {
+        "id": v["id"], "title": v.get("title") or "", "app_id": v.get("app-id") or "", "pid": v.get("pid"),
+        "workspace_id": ws_id(o, idx) if o else None, "is_focused": v["id"] == fid, "is_floating": True,
+        "is_urgent": False, "focus_timestamp": None,
+        "layout": {"pos_in_scrolling_layout": None, "tile_size": [float(g["width"]), float(g["height"])],
+                   "window_size": [g["width"], g["height"]],
+                   "tile_pos_in_workspace_view": [float(g["x"]), float(g["y"])], "window_offset_in_tile": [0.0, 0.0]},
+        "_minimized": bool(v.get("minimized")), "_fullscreen": bool(v.get("fullscreen")),
+    }
+
+
+def snapshot():
+    outs = outputs_raw()
+    vs = views_raw()
+    fid = focused_id()
+    wins = [niri_window(v, outs, fid) for v in vs]
+    fo = try_call("window-rules/get-focused-output") or {}
+    fo_id = (fo.get("info") or {}).get("id") if isinstance(fo, dict) else None
+    if fo_id is None and outs:
+        fo_id = outs[0]["id"]
+    last = {}
+    for v in sorted(vs, key=lambda v: v.get("last-focus-timestamp", 0)):
+        w = next(w for w in wins if w["id"] == v["id"])
+        last[w["workspace_id"]] = w["id"]
+    wss = []
+    for o in outs:
+        gw, gh = grid(o)
+        cur = o["workspace"]["y"] * gw + o["workspace"]["x"] + 1
+        for idx in range(1, gw * gh + 1):
+            wid = ws_id(o, idx)
+            wss.append({"id": wid, "idx": idx, "name": None, "output": o["name"],
+                        "is_urgent": False, "is_active": idx == cur, "is_focused": idx == cur and o["id"] == fo_id,
+                        "active_window_id": last.get(wid)})
+        box = ws_id(o, gw * gh + 1)
+        if any(w["workspace_id"] == box for w in wins):
+            wss.append({"id": box, "idx": gw * gh + 1, "name": BOX, "output": o["name"], "is_urgent": False,
+                        "is_active": False, "is_focused": False, "active_window_id": last.get(box)})
+    return outs, wins, wss, fo_id
+
+
+def clean(w):
+    return {k: v for k, v in w.items() if not k.startswith("_")}
+
+
+def randr():
+    """Modes and scale come from wlr-randr when it's installed (Wayfire's IPC only knows the geometry)."""
+    if not shutil.which("wlr-randr"):
+        return {}
+    try:
+        r = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=3)
+        return {o["name"]: o for o in json.loads(r.stdout)}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def niri_outputs(outs):
+    rr = randr()
+    res = {}
+    for o in outs:
+        g = o["geometry"]
+        r = rr.get(o["name"], {})
+        modes = [{"width": m["width"], "height": m["height"], "refresh_rate": int(round(m.get("refresh", 60) * 1000)),
+                  "is_preferred": bool(m.get("preferred"))} for m in r.get("modes", [])]
+        cur = next((i for i, m in enumerate(r.get("modes", [])) if m.get("current")), None)
+        if not modes:
+            modes, cur = [{"width": g["width"], "height": g["height"], "refresh_rate": 60000, "is_preferred": True}], 0
+        res[o["name"]] = {
+            "name": o["name"], "make": r.get("make") or "", "model": r.get("model") or "", "serial": r.get("serial"),
+            "physical_size": [r["physical_size"]["width"], r["physical_size"]["height"]] if r.get("physical_size") else None,
+            "modes": modes, "current_mode": cur, "vrr_supported": False, "vrr_enabled": False,
+            "logical": {"x": g["x"], "y": g["y"], "width": g["width"], "height": g["height"],
+                        "scale": float(r.get("scale", 1.0)), "transform": "Normal"},
+        }
+    return res
+
+
+# ---------------------------------------------------------------- requests
+def req_windows():
+    return [clean(w) for w in snapshot()[1]]
+
+
+def req_workspaces():
+    return snapshot()[2]
+
+
+def req_focused_window():
+    w = next((w for w in snapshot()[1] if w["is_focused"]), None)
+    return clean(w) if w else None
+
+
+def req_focused_output():
+    outs, _, _, fo = snapshot()
+    return niri_outputs([o for o in outs if o["id"] == fo]).popitem()[1] if outs else None
+
+
+REQUESTS = {
+    "windows": ("Windows", req_windows),
+    "workspaces": ("Workspaces", req_workspaces),
+    "outputs": ("Outputs", lambda: niri_outputs(outputs_raw())),
+    "focused-window": ("FocusedWindow", req_focused_window),
+    "focused-output": ("FocusedOutput", req_focused_output),
+    "version": ("Version", lambda: "wayfire (shdntw//sakura bridge)"),
+    "keyboard-layouts": ("KeyboardLayouts", lambda: kb_layouts()),
+}
+
+
+def kb_layouts():
+    r = try_call("wayfire/get-keyboard-state") or {}
+    names = r.get("possible-layouts") or [r.get("layout", "us")]
+    return {"names": names, "current_idx": r.get("layout-index", 0)}
+
+
+def human(kind, val):
+    if kind == "windows":
+        for w in val:
+            print(f'Window ID {w["id"]}:{" (focused)" if w["is_focused"] else ""}\n  Title: "{w["title"]}"\n'
+                  f'  App ID: "{w["app_id"]}"\n  Is floating: yes\n  PID: {w["pid"]}\n  Workspace ID: {w["workspace_id"]}\n')
+    elif kind == "workspaces":
+        by = {}
+        for w in val:
+            by.setdefault(w["output"], []).append(w)
+        for out, ws in by.items():
+            print(f'Output "{out}":')
+            for w in ws:
+                print(f'{"*" if w["is_active"] else " "} {w["idx"]}' + (f' "{w["name"]}"' if w.get("name") else ""))
+            print()
+    elif kind == "version":
+        print("Compositor version: wayfire (shdntw//sakura bridge)")
+    elif val is None:
+        print("No " + kind.replace("focused-", "focused "))
+    else:
+        print(json.dumps(val, indent=2, ensure_ascii=False))
+
+
+# ---------------------------------------------------------------- actions
+def opt(args, *names, flag=False, default=None):
+    """Pull `--name value` (or a bare flag) out of args."""
+    for n in names:
+        if n in args:
+            i = args.index(n)
+            if flag:
+                args.pop(i)
+                return True
+            if i + 1 < len(args):
+                v = args[i + 1]
+                del args[i:i + 2]
+                return v
+    for a in list(args):
+        for n in names:
+            if a.startswith(n + "="):
+                args.remove(a)
+                return True if flag else a.split("=", 1)[1]
+    return default
+
+
+def target_id(args, *names):
+    v = opt(args, *(names or ("--id",)))
+    if v is not None:
+        return int(v)
+    f = focused_id()
+    if f is None:
+        raise WfError("no window is focused")
+    return f
+
+
+def resolve_ws(ref, outs, fo_id, wss):
+    """A niri workspace reference (index or name) → (output, index)."""
+    o = next((o for o in outs if o["id"] == fo_id), outs[0])
+    if ref == BOX:
+        return o, None
+    try:
+        i = int(ref)
+    except ValueError:
+        w = next((w for w in wss if w.get("name") == ref), None)
+        if not w:
+            raise WfError(f"no workspace named {ref}")
+        return next(x for x in outs if x["name"] == w["output"]), w["idx"]
+    gw, gh = grid(o)
+    if i > 100:                            # a workspace id from our own listing (output id × 1000 + index)
+        o = next((x for x in outs if x["id"] == i // 1000), o)
+        i = i % 1000
+    return o, min(max(i, 1), gw * gh)
+
+
+def xy(o, idx):
+    gw, _ = grid(o)
+    return (idx - 1) % gw, (idx - 1) // gw
+
+
+def set_ws(o, idx, view=None):
+    x, y = xy(o, idx)
+    data = {"x": x, "y": y, "output-id": o["id"]}
+    if view is not None:
+        data["view-id"] = view
+    call("vswitch/set-workspace", **data)
+
+
+def a_focus_window(args):
+    vid = target_id(args)
+    v = call("window-rules/view-info", id=vid).get("info", {})
+    if v.get("minimized"):
+        call("wm-actions/set-minimized", view_id=vid, state=False)
+    outs, wins, _, _ = snapshot()
+    w = next((w for w in wins if w["id"] == vid), None)
+    o = next((o for o in outs if o["id"] == v.get("output-id")), None)
+    if w and o and w["workspace_id"]:
+        idx = w["workspace_id"] % 1000
+        gw, gh = grid(o)
+        if idx <= gw * gh:
+            cur = o["workspace"]["y"] * gw + o["workspace"]["x"] + 1
+            if idx != cur:
+                set_ws(o, idx)
+    call("window-rules/focus-view", id=vid)
+
+
+def a_close_window(args):
+    call("window-rules/close-view", id=target_id(args))
+
+
+def a_minimize(args):
+    call("wm-actions/set-minimized", view_id=target_id(args), state=True)
+
+
+def a_restore(args):
+    v = opt(args, "--id")
+    if v is None:
+        mins = [x for x in views_raw() if x.get("minimized")]
+        if not mins:
+            raise WfError("the 箱 shelf is empty")
+        v = max(mins, key=lambda x: x.get("last-focus-timestamp", 0))["id"]
+    vid = int(v)
+    call("wm-actions/set-minimized", view_id=vid, state=False)
+    outs, _, _, fo = snapshot()
+    o = next((o for o in outs if o["id"] == fo), None)
+    info = call("window-rules/view-info", id=vid).get("info", {})
+    if o and info.get("output-id") == o["id"]:
+        # back on the workspace in view (it may have been minimized on another one)
+        gw, _ = grid(o)
+        set_ws(o, o["workspace"]["y"] * gw + o["workspace"]["x"] + 1, view=vid)
+    call("window-rules/focus-view", id=vid)
+
+
+def a_fullscreen(args):
+    vid = target_id(args)
+    v = call("window-rules/view-info", id=vid).get("info", {})
+    call("wm-actions/set-fullscreen", view_id=vid, state=not v.get("fullscreen"))
+
+
+def a_maximize(args):
+    """Toggle: fill the work area (above the bar), or back to the size it had."""
+    vid = target_id(args, "--id")
+    v = call("window-rules/view-info", id=vid).get("info", {})
+    outs = outputs_raw()
+    o = next((o for o in outs if o["id"] == v.get("output-id")), outs[0])
+    st = load_state()
+    saved = st.setdefault("maximized", {})
+    wa = o.get("workarea") or {"x": 0, "y": 0, "width": o["geometry"]["width"], "height": o["geometry"]["height"]}
+    g = v["geometry"]
+    if str(vid) in saved and abs(g["width"] - wa["width"]) < 4 and abs(g["height"] - wa["height"]) < 4:
+        b = saved.pop(str(vid))
+        call("window-rules/configure-view", id=vid, geometry=b)
+    else:
+        saved[str(vid)] = g
+        call("window-rules/configure-view", id=vid, geometry=wa)
+    save_state(st)
+
+
+def a_move_to_ws(args):
+    vid = target_id(args, "--window-id", "--id")
+    focus = (opt(args, "--focus") or "true") != "false"
+    if not args:
+        raise WfError("move-window-to-workspace needs a workspace")
+    outs, _, wss, fo = snapshot()
+    o, idx = resolve_ws(args[0], outs, fo, wss)
+    if idx is None:                                   # to the 箱 shelf
+        call("wm-actions/set-minimized", view_id=vid, state=True)
+        return
+    info = call("window-rules/view-info", id=vid).get("info", {})
+    if info.get("minimized"):
+        call("wm-actions/set-minimized", view_id=vid, state=False)
+    x, y = xy(o, idx)
+    if info.get("output-id") != o["id"]:
+        call("window-rules/configure-view", id=vid, output_id=o["id"])
+    call("vswitch/send-view", **{"view-id": vid, "x": x, "y": y})
+    if focus:
+        set_ws(o, idx)
+        call("window-rules/focus-view", id=vid)
+
+
+def a_focus_ws(args):
+    outs, _, wss, fo = snapshot()
+    o, idx = resolve_ws(args[0], outs, fo, wss)
+    if idx is None:
+        return a_restore([])
+    st = load_state()
+    gw, _ = grid(o)
+    st["prev_ws"] = [o["id"], o["workspace"]["y"] * gw + o["workspace"]["x"] + 1]
+    save_state(st)
+    set_ws(o, idx)
+
+
+def a_focus_ws_prev(args):
+    st = load_state()
+    p = st.get("prev_ws")
+    if not p:
+        return
+    outs = outputs_raw()
+    o = next((o for o in outs if o["id"] == p[0]), None)
+    if o:
+        a_focus_ws([str(ws_id(o, p[1]))])
+
+
+def a_focus_monitor(args):
+    name = args[0] if args else ""
+    outs = outputs_raw()
+    o = next((o for o in outs if o["name"] == name), None)
+    if not o:
+        raise WfError(f"no screen named {name}")
+    vs = [v for v in views_raw() if v.get("output-id") == o["id"] and not v.get("minimized")]
+    if vs:
+        call("window-rules/focus-view", id=max(vs, key=lambda v: v.get("last-focus-timestamp", 0))["id"])
+
+
+def a_spawn(args):
+    if args and args[0] == "--":
+        args = args[1:]
+    if not args:
+        raise WfError("spawn needs a command")
+    subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def a_spawn_sh(args):
+    a_spawn(["sh", "-c", " ".join(args)])
+
+
+def a_overview(args):
+    call("expo/toggle")
+
+
+def a_quit(args):
+    subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "wayfire"])
+
+
+def _grim(args, geometry=None, output=None):
+    """niri's screenshot-screen / -window with --path: Wayfire has no capture action, grim does it."""
+    path = opt(args, "--path")
+    opt(args, "--write-to-disk"); opt(args, "--show-pointer"); opt(args, "-p")
+    if not shutil.which("grim"):
+        raise WfError("screenshots under Wayfire need grim")
+    if not path:
+        d = os.path.join(os.path.expanduser("~/Pictures/Screenshots"))
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, time.strftime("shadow_%Y-%m-%d_%H-%M-%S.png"))
+    cmd = ["grim"] + (["-g", geometry] if geometry else []) + (["-o", output] if output else []) + [path]
+    if subprocess.run(cmd, capture_output=True).returncode:
+        raise WfError("grim couldn't capture the screen")
+
+
+def a_shot_screen(args):
+    outs, _, _, fo = snapshot()
+    o = next((o for o in outs if o["id"] == fo), None)
+    _grim(args, output=o["name"] if o else None)
+
+
+def a_shot_window(args):
+    vid = target_id(args)
+    v = call("window-rules/view-info", id=vid).get("info", {})
+    o = next((o for o in outputs_raw() if o["id"] == v.get("output-id")), None)
+    g = v["geometry"]
+    ox, oy = (o["geometry"]["x"], o["geometry"]["y"]) if o else (0, 0)
+    _grim(args, geometry=f'{ox + g["x"]},{oy + g["y"]} {g["width"]}x{g["height"]}')
+
+
+def a_shot_area(args):
+    subprocess.Popen([os.path.join(HERE, "shadow-shot"), "area"], start_new_session=True)
+
+
+def a_power_off(args):
+    if shutil.which("wlopm"):
+        subprocess.run(["wlopm", "--off", "*"])
+    else:
+        raise WfError("needs wlopm to switch screens off under Wayfire")
+
+
+def _ids(v):
+    return [int(x) for x in (v or "").split(",") if x.strip().isdigit()]
+
+
+def a_tui_enter(args):
+    """TUI mode on Wayfire: the terminals on this workspace tile edge to edge in a grid (below the text bar),
+    GUI windows stay floating on top. Every window's old place is kept for x-tui-leave."""
+    terms, guis = _ids(opt(args, "--terms")), _ids(opt(args, "--gui"))
+    outs, wins, _, fo = snapshot()
+    o = next((o for o in outs if o["id"] == fo), outs[0])
+    wa = o.get("workarea") or {"x": 0, "y": 0, "width": o["geometry"]["width"], "height": o["geometry"]["height"]}
+    gw, _ = grid(o)
+    here = o["workspace"]["y"] * gw + o["workspace"]["x"] + 1
+    live = {w["id"]: w for w in wins if w["workspace_id"] == ws_id(o, here) and not w["_minimized"]}
+    terms = [t for t in terms if t in live]
+    st = load_state()
+    saved = st.setdefault("tui", {})
+    for i in terms + [g for g in guis if g in live]:
+        if str(i) not in saved:
+            v = call("window-rules/view-info", id=i).get("info", {})
+            saved[str(i)] = {"geometry": v["geometry"], "on_top": bool(v.get("always-on-top"))}
+    save_state(st)
+    if terms:
+        cols = 1
+        while cols * cols < len(terms):
+            cols += 1
+        rows = -(-len(terms) // cols)
+        gap = 6
+        cw = (wa["width"] - gap * (cols + 1)) // cols
+        rh = (wa["height"] - gap * (rows + 1)) // rows
+        for n, i in enumerate(terms):
+            c, r = n % cols, n // cols
+            last_row_cols = len(terms) - (rows - 1) * cols
+            w = cw if r < rows - 1 else (wa["width"] - gap * (last_row_cols + 1)) // last_row_cols
+            call("window-rules/configure-view", id=i, geometry={"x": wa["x"] + gap + c * (w + gap),
+                 "y": wa["y"] + gap + r * (rh + gap), "width": w, "height": rh})
+    for g in guis:
+        if g in live:
+            try_call("wm-actions/set-always-on-top", view_id=g, state=True)
+
+
+def a_tui_leave(args):
+    st = load_state()
+    saved = st.pop("tui", {})
+    for i, s in saved.items():
+        try:
+            call("window-rules/configure-view", id=int(i), geometry=s["geometry"])
+            if not s.get("on_top"):
+                call("wm-actions/set-always-on-top", view_id=int(i), state=False)
+        except WfError:
+            pass                                        # closed meanwhile
+    save_state(st)
+
+
+def a_float_on_top(args):
+    """A GUI window opened while TUI mode is on: keep it above the terminal grid."""
+    vid = target_id(args)
+    st = load_state()
+    if "tui" in st and str(vid) not in st["tui"]:
+        v = call("window-rules/view-info", id=vid).get("info", {})
+        st["tui"][str(vid)] = {"geometry": v["geometry"], "on_top": bool(v.get("always-on-top"))}
+        save_state(st)
+    call("wm-actions/set-always-on-top", view_id=vid, state=True)
+
+
+def ok(args):
+    """Column actions: Wayfire floats, so there is nothing to do."""
+    return None
+
+
+ACTIONS = {
+    "focus-window": a_focus_window, "close-window": a_close_window,
+    "minimize-window": a_minimize, "restore-window": a_restore,
+    "fullscreen-window": a_fullscreen, "maximize-column": a_maximize, "maximize-window-to-edges": a_maximize,
+    "move-window-to-workspace": a_move_to_ws, "focus-workspace": a_focus_ws,
+    "focus-workspace-previous": a_focus_ws_prev, "focus-monitor": a_focus_monitor,
+    "spawn": a_spawn, "spawn-sh": a_spawn_sh, "toggle-overview": a_overview, "open-overview": a_overview,
+    "quit": a_quit, "power-off-monitors": a_power_off,
+    "screenshot": a_shot_area, "screenshot-screen": a_shot_screen, "screenshot-window": a_shot_window,
+    # shdntw//sakura's own, used by shadow-hybrid under Wayfire
+    "x-tui-enter": a_tui_enter, "x-tui-leave": a_tui_leave, "x-float-on-top": a_float_on_top,
+    # floating desktop: these succeed and change nothing
+    "move-window-to-floating": ok, "move-window-to-tiling": ok, "toggle-window-floating": ok,
+    "set-workspace-name": ok, "unset-workspace-name": ok, "move-column-to-index": ok,
+    "consume-or-expel-window-left": ok, "consume-or-expel-window-right": ok, "expel-window-from-column": ok,
+    "set-column-width": ok, "set-window-height": ok, "move-column-left": ok, "move-column-right": ok,
+    "load-config-file": ok, "center-column": ok,
+}
+
+
+# ---------------------------------------------------------------- event stream
+def event_stream(as_json):
+    def out(ev):
+        print(json.dumps(ev, ensure_ascii=False) if as_json else next(iter(ev)), flush=True)
+    outs, wins, wss, _ = snapshot()
+    out({"WorkspacesChanged": {"workspaces": wss}})
+    out({"WindowsChanged": {"windows": [clean(w) for w in wins]}})
+    out({"KeyboardLayoutsChanged": {"keyboard_layouts": kb_layouts()}})
+    known = {w["id"] for w in wins}
+    ev = Wf()
+    ev.send("window-rules/events/watch")
+    ev.recv()
+    last_ws = None
+    while True:
+        e = ev.recv()
+        name = e.get("event", "")
+        v = e.get("view") or {}
+        try:
+            if name in ("view-unmapped",) and v.get("id") in known:
+                known.discard(v["id"])
+                out({"WindowClosed": {"id": v["id"]}})
+                continue
+            if name.startswith("view-") and v.get("role") == "toplevel" and name != "view-unmapped":
+                outs, wins, wss, _ = snapshot()
+                w = next((w for w in wins if w["id"] == v.get("id")), None)
+                if w:
+                    known.add(w["id"])
+                    out({"WindowOpenedOrChanged": {"window": clean(w)}})
+                    if name == "view-focused":
+                        out({"WindowFocusChanged": {"id": w["id"]}})
+                if name in ("view-minimized", "view-workspace-changed", "view-mapped", "view-wset-changed"):
+                    out({"WorkspacesChanged": {"workspaces": wss}})
+            elif name in ("wset-workspace-changed", "output-added", "output-removed", "output-gain-focus",
+                          "output-wset-changed"):
+                outs, wins, wss, _ = snapshot()
+                out({"WorkspacesChanged": {"workspaces": wss}})
+                act = next((w for w in wss if w["is_focused"]), None)
+                if act and act["id"] != last_ws:
+                    last_ws = act["id"]
+                    out({"WorkspaceActivated": {"id": act["id"], "focused": True}})
+        except WfError:
+            continue
+
+
+# ---------------------------------------------------------------- main
+def real_niri(argv):
+    """`niri validate`, `niri --version`, …: hand them to the real niri (the fallback is installed)."""
+    me = os.path.realpath(__file__)
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        p = os.path.join(d, "niri")
+        if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.realpath(p) != me:
+            os.execv(p, [p] + argv)
+    print("niri isn't installed (Wayfire session: only `niri msg` is answered)", file=sys.stderr)
+    return 1
+
+
+def main(argv):
+    if not argv or argv[0] != "msg":
+        return real_niri(argv)
+    args = argv[1:]
+    as_json = opt(args, "-j", "--json", flag=True)
+    if not args:
+        print(__doc__)
+        return 0
+    cmd, rest = args[0], args[1:]
+    try:
+        if cmd == "event-stream":
+            event_stream(as_json)
+            return 0
+        if cmd == "action":
+            if not rest:
+                raise WfError("which action?")
+            name = rest[0]
+            fn = ACTIONS.get(name)
+            if fn is None:
+                raise WfError(f"the action {name} isn't available under Wayfire")
+            fn(rest[1:])
+            return 0
+        if cmd in REQUESTS:
+            key, fn = REQUESTS[cmd]
+            val = fn()
+            if as_json:
+                print(json.dumps(val, ensure_ascii=False))
+            else:
+                human(cmd, val)
+            return 0
+        raise WfError(f"unknown request: {cmd}")
+    except WfError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

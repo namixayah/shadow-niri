@@ -1,0 +1,61 @@
+#!/bin/sh
+# shdntw-wayfire-session — the login entry "shdntw//sakura — Wayfire" starts this: Wayfire with the
+# shdntw//sakura config (~/.config/wayfire.ini → wayfire/wayfire.ini in the repo). The shdntw tools speak
+# `niri msg`; here a `niri` on PATH (shadow-wfmsg) answers them from Wayfire, so the shelf, flip, palette,
+# screenshots and settings work unchanged. If Wayfire isn't installed or stops right away (no GPU access,
+# a broken driver), plain niri starts instead: the fallback.
+if [ -n "$SHELL" ] && grep -q "$SHELL" /etc/shells 2>/dev/null && [ "$1" != '-l' ]; then
+  exec bash -c "exec -l '$SHELL' -c '$0 -l'"
+fi
+[ "$1" = '-l' ] && shift
+LIB=/usr/local/lib/shdntw
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri
+mkdir -p "$STATE"
+fallback() {
+  echo "$(date '+%F %T') fell back to niri: $1" >> "$STATE/wayfire.log"
+  [ -t 1 ] && printf '\033[H\033[2J'
+  echo "shdntw-wayfire-session: $1" >&2
+  logger -t shdntw-wayfire "$1" 2>/dev/null
+  unset SHDNTW_WAYFIRE NIRI_SOCKET
+  export XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri
+  if command -v systemd-cat >/dev/null 2>&1; then exec systemd-cat -t niri-session niri-session; fi
+  exec niri-session
+}
+command -v wayfire >/dev/null 2>&1 || fallback "Wayfire isn't installed (./install.sh) — niri instead"
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini
+[ -f "$CONF" ] || CONF=$LIB/wayfire.ini
+[ -f "$CONF" ] || fallback "no wayfire.ini (./install.sh) — niri instead"
+[ -t 1 ] && printf '\033[H\033[2J\033[?25l'
+
+export XDG_CURRENT_DESKTOP=wayfire XDG_SESSION_DESKTOP=wayfire XDG_SESSION_TYPE=wayland
+export SHDNTW_WAYFIRE=1
+export PATH="$LIB/wayfire-bin:$PATH"            # `niri` → shadow-wfmsg
+export NIRI_SOCKET="${XDG_RUNTIME_DIR:-/tmp}/shdntw-wayfire.session"   # the tools' "inside the desktop" marker
+: > "$NIRI_SOCKET"
+# the same app settings niri sets (Qt / Electron / Firefox on Wayland, ArtCraft apps on Wayland)
+export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=gtk3 QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto _JAVA_AWT_WM_NONREPARENTING=1
+export CRAFT_WAYLAND=1 WORDCRAFT_WAYLAND=1 LIGHTCRAFT_WAYLAND=1 DESIGNCRAFT_WAYLAND=1 SOUNDCRAFT_WAYLAND=1 DECKCRAFT_WAYLAND=1
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+# the bar: the same waybar config, with Wayfire's workspace and window modules in place of niri's
+WB=${XDG_CONFIG_HOME:-$HOME/.config}/waybar
+if [ -f "$WB/config.jsonc" ]; then
+  sed 's#"niri/#"wayfire/#g' "$WB/config.jsonc" > "${XDG_RUNTIME_DIR:-/tmp}/shdntw-waybar-wayfire.jsonc" 2>/dev/null
+fi
+
+tail -n 400 "$STATE/wayfire.log" > "$STATE/wayfire.log.tmp" 2>/dev/null && mv -f "$STATE/wayfire.log.tmp" "$STATE/wayfire.log"
+echo "$(date '+%F %T') starting wayfire -c $CONF" >> "$STATE/wayfire.log"
+start=$(date +%s)
+if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+  dbus-run-session wayfire -c "$CONF" >> "$STATE/wayfire.log" 2>&1
+else
+  wayfire -c "$CONF" >> "$STATE/wayfire.log" 2>&1
+fi
+rc=$?
+rm -f "$NIRI_SOCKET"
+systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY WAYFIRE_SOCKET NIRI_SOCKET SHDNTW_WAYFIRE 2>/dev/null
+# stopped within 30 s with an error (the seat lookup alone can take 10 s to give up): no GPU access or a driver problem → niri right away, not a black screen
+if [ "$rc" -ne 0 ] && [ $(( $(date +%s) - start )) -lt 30 ]; then
+  fallback "Wayfire stopped right away (exit $rc, see $STATE/wayfire.log) — niri instead"
+fi
+exit "$rc"

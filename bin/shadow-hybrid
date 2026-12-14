@@ -169,13 +169,18 @@ def native_sakura():
     return os.environ.get("SAKURA_NATIVE") == "1"
 
 
+def wayfire():
+    """Running under Wayfire: `niri msg` is answered by shadow-wfmsg, minimize is real (the 箱 shelf)."""
+    return os.environ.get("SHDNTW_WAYFIRE") == "1"
+
+
 def sakura_wm():
-    """Running under sakura-wm (the niri fork) or sakura: the 箱 shelf is built in."""
-    return native_sakura() or (os.environ.get("SAKURA_WM") == "1" and bool(shutil.which("sakura-wm")))
+    """Running under sakura-wm (the niri fork), sakura or Wayfire: the 箱 shelf is built in."""
+    return native_sakura() or wayfire() or (os.environ.get("SAKURA_WM") == "1" and bool(shutil.which("sakura-wm")))
 
 
 def nmsg(*args, js=True, timeout=5):
-    exe = "sakura-wm" if sakura_wm() and shutil.which("sakura-wm") else "niri"
+    exe = "sakura-wm" if os.environ.get("SAKURA_WM") == "1" and shutil.which("sakura-wm") else "niri"
     if not shutil.which(exe):
         raise NiriError("niri isn't installed")
     cmd = [exe, "msg"] + (["--json"] if js else []) + [str(a) for a in args]
@@ -271,7 +276,7 @@ def peek_state():
 
 
 def hybrid_session():
-    if os.environ.get("SAKURA_WM") == "1" or native_sakura():
+    if os.environ.get("SAKURA_WM") == "1" or native_sakura() or wayfire():
         return True
     try:
         with open(ACTIVE) as f:
@@ -809,6 +814,14 @@ def tiled_slots(ws_windows):
 def enter_tui():
     subprocess.run(["pkill", "-x", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start_textbar()
+    if wayfire():                      # floating desktop: terminals tile in a grid, GUI windows float on top
+        time.sleep(0.6)                # the text bar's space is reserved first
+        wins = windows()
+        here = next((w["id"] for w in workspaces() if w.get("is_focused")), None)
+        mine = [w for w in wins if w.get("workspace_id") == here and not never(w)]
+        act("x-tui-enter", "--terms", ",".join(str(w["id"]) for w in mine if is_term(w)),
+            "--gui", ",".join(str(w["id"]) for w in mine if not is_term(w)))
+        return
     b = box_ws()
     wins = windows()
     slots = tiled_slots(wins)          # the GUI layout, to rebuild it exactly when TUI mode ends
@@ -857,7 +870,13 @@ def rebuild_slot(i, slot):
 def leave_tui():
     stop_textbar()
     if subprocess.run(["pgrep", "-x", "waybar"], stdout=subprocess.DEVNULL).returncode != 0 and shutil.which("waybar"):
-        spawn(["waybar"])
+        wb = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "shdntw-waybar-wayfire.jsonc")
+        spawn(["waybar", "-c", wb] if wayfire() and os.path.exists(wb) else ["waybar"])
+    if wayfire():
+        act("x-tui-leave")
+        with State() as st:
+            st["floated"], st["slots"] = [], {}
+        return
     with State() as st:
         ids, st["floated"] = st["floated"], []
         slots, st["slots"] = st.get("slots", {}), {}
@@ -926,7 +945,7 @@ def cmd_status(args):
     if "--waybar" in args:
         print(json.dumps({"text": text, "class": m, "tooltip": tip}, ensure_ascii=False))
     else:
-        print(json.dumps({"session": (("sakura" if native_sakura() else "sakura-wm") if sakura_wm() else "hybrid") if hy else "niri", "mode": m, "cubes": n}))
+        print(json.dumps({"session": (("wayfire" if wayfire() else "sakura" if native_sakura() else "sakura-wm") if sakura_wm() else "hybrid") if hy else "niri", "mode": m, "cubes": n}))
 
 
 def cmd_stop(_args):
@@ -1011,7 +1030,7 @@ def claim_session():
             f.write(sock)
         os.chmod(ACTIVE, 0o600)
         return True
-    if os.environ.get("SAKURA_WM") == "1" or native_sakura():   # the sakura / sakura-wm login entry is always the hybrid session
+    if os.environ.get("SAKURA_WM") == "1" or native_sakura() or wayfire():   # the sakura / sakura-wm login entry is always the hybrid session
         with open(ACTIVE, "w") as f:
             f.write(sock)
         os.chmod(ACTIVE, 0o600)
@@ -1098,7 +1117,12 @@ def cmd_daemon(_args):
                 w = e["WindowOpenedOrChanged"]["window"]
                 if w["id"] not in known:
                     known.add(w["id"])
-                    if mode() == "tui" and not is_term(w) and not never(w) and not w.get("is_floating"):
+                    if mode() == "tui" and wayfire() and not is_term(w) and not never(w):
+                        try:
+                            act("x-float-on-top", "--id", str(w["id"]))
+                        except NiriError:
+                            pass
+                    elif mode() == "tui" and not is_term(w) and not never(w) and not w.get("is_floating"):
                         try:
                             act("move-window-to-floating", "--id", str(w["id"]))
                             with State() as st:

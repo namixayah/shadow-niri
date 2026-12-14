@@ -314,7 +314,7 @@ def check():
         print("  ▲ TUI mode wants kitty + yazi; using ファイル FILES until both are installed")
     portal = [p for p in ("/usr/share/xdg-desktop-portal/portals/shdntw.portal",) if os.path.exists(p)]
     print("portal file:", portal[0] if portal else "MISSING (./install.sh)")
-    for de in ("niri", "sakura"):
+    for de in ("niri", "sakura", "wayfire"):
         f = os.path.join(GLib.get_user_config_dir(), "xdg-desktop-portal", f"{de}-portals.conf")
         try:
             used = any(l.startswith("org.freedesktop.impl.portal.FileChooser=shdntw") for l in open(f))

@@ -1,10 +1,11 @@
 # shdntw//sakura
 
-A monochrome, terminal-first Arch Linux environment on the **niri** scrollable-tiling Wayland compositor, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar and no dock: one top HUD with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
+A monochrome, terminal-first Arch Linux and Fedora environment on the **Wayfire** Wayland compositor (floating windows, snapping, cube, expo, scale), with **niri** as the fallback, styled as a blueprint HUD, with the pieces of **Shadow TUI Restricted** that run on niri: bilingual labels (端末 TERMINAL), kanji workspaces (壱 … 玖), no taskbar and no dock: one top HUD with every readout shown once, the Vitruvian circle-in-square, UC-Secure / eduroam Wi-Fi setup with self-repair, the fix center, and a themed boot chain.
 
 ## One-line install
 
-On Arch (a fresh install with a normal user in `wheel` and a network connection is enough), as that user:
+On Arch or Fedora — a fresh install with a normal user in `wheel` and a network connection is enough, and a
+plain **text console** will do: no desktop, display or graphical login is needed at any point. As that user:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh | bash
@@ -34,6 +35,33 @@ curl -fsSL https://raw.githubusercontent.com/namixayah/shadow-niri/main/get.sh |
 ```
 
 `--tui-login` uses the console login instead of the one with the picture, `--boot=plymouth,greetd` picks boot parts, `--dir PATH` / `--branch B` / `--repo URL` change where it comes from. Running it again updates the clone (fast-forward only) and re-applies everything; your settings are kept. Run as root (e.g. in the archinstall chroot) it hands over to `archinstall/setup.sh`.
+
+## 桜 Wayfire — the shdntw//sakura desktop
+
+The login entry **shdntw//sakura — Wayfire** starts Wayfire with `wayfire/wayfire.ini` (linked to
+`~/.config/wayfire.ini`). Windows float at the size each app asks for, which avoids the resize quirks the
+ArtCraft apps, Electron apps and games have under tiling, and Wayfire adds what niri can't do:
+
+| Keys | |
+|---|---|
+| Mod+←/→/↑/↓, drag to an edge | snap to a half; Mod+↑ / Mod+F maximize |
+| Mod+T | tile the workspace (simple-tile), again to float |
+| Mod+O | expo: every workspace in a grid |
+| Mod+Tab | scale: every window side by side, type to filter |
+| Ctrl+Alt+drag, Mod+Ctrl+H/L | the desktop cube |
+| Mod+1…9, Mod+Shift+1…9 | workspace, send the window there |
+
+Everything else (the bar, ✦ drawer, 箱 shelf with Mod+Z, Mod+X flip, Mod+P palette, Mod+Ctrl+T TUI mode,
+screenshots, settings) works as on niri: the shdntw tools speak `niri msg`, and in this session a `niri` on
+PATH (`bin/shadow-wfmsg`) answers them from Wayfire's IPC. Minimized windows are the 箱 shelf.
+
+**Fallback:** if Wayfire isn't installed or stops within 30 s of starting (no GPU access, a driver problem),
+the session starts niri instead and notes it in `~/.local/state/shadow-niri/wayfire.log`. niri, sakura-wm and
+sakura stay in the login list. `shadow-doctor` has a WAYFIRE section.
+
+**Fedora:** the same installer and boot chain; package names are translated by `bin/shadow-pkg`. The kernel
+line goes through grubby, the splash through dracut, and the login uses ReGreet if Fedora has it, otherwise
+the console login. starship, yazi and the ArtCraft packages aren't packaged there and are skipped.
 
 ## Palette — prism
 

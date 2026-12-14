@@ -42,6 +42,12 @@ if command -v pacman >/dev/null; then
   command -v cargo >/dev/null || deps+=(rust)      # rustup users already have cargo
   say "build tools and libraries"
   $SUDO pacman -S --needed --noconfirm "${deps[@]}"
+elif command -v dnf >/dev/null; then
+  # Fedora: the -devel packages (niri's own Fedora build list)
+  deps=(gcc git clang systemd-devel mesa-libgbm-devel libxkbcommon-devel wayland-devel libinput-devel dbus-devel libseat-devel pipewire-devel pango-devel cairo-gobject-devel libdisplay-info-devel)
+  command -v cargo >/dev/null || deps+=(cargo rust)
+  say "build tools and libraries"
+  $SUDO dnf install -y "${deps[@]}"
 fi
 command -v cargo >/dev/null || { echo "▲ no cargo (Rust) — install rust or rustup"; exit 1; }
 
@@ -66,7 +72,7 @@ fetch() {   # $1 = tag → $SRC clean at that tag (kept build files in target/)
 tags=()
 if [[ -n ${NIRI_TAG:-} ]]; then tags=("$NIRI_TAG")
 else
-  inst=$( { pacman -Q niri 2>/dev/null || true; } | awk '{print $2}' | sed -E 's/-[0-9]+$//; s/^[0-9]+://')
+  inst=$( { "$(dirname "$0")/../bin/shadow-pkg" version niri 2>/dev/null || true; } | sed -E 's/-[^-]*$//; s/^[0-9]+://')
   [[ $inst =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ && v$inst != "$BASE_TAG" ]] && tags+=("v$inst")
   tags+=("$BASE_TAG")
 fi
@@ -96,7 +102,7 @@ $SUDO install -Dm755 "$HERE/sakura-wm-session" /usr/local/bin/sakura-wm-session
 $SUDO install -Dm644 "$HERE/sakura-wm.service" /usr/lib/systemd/user/sakura-wm.service
 $SUDO install -Dm644 "$HERE/sakura-wm.desktop" /usr/share/wayland-sessions/sakura-wm.desktop
 # niri-shutdown.target and the portal config come with the niri package (the fallback): make sure it's there
-command -v pacman >/dev/null && { pacman -Q niri >/dev/null 2>&1 || $SUDO pacman -S --needed --noconfirm niri; }
+command -v niri >/dev/null || { if command -v pacman >/dev/null; then $SUDO pacman -S --needed --noconfirm niri; else $SUDO dnf install -y niri; fi; }
 systemctl --user daemon-reload 2>/dev/null || true
 say "done: $(/usr/local/bin/sakura-wm --version 2>&1 | head -n1)"
 say "log out and pick “shdntw//sakura” on the login screen (plain “niri” is still there as the fallback)"

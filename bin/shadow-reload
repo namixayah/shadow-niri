@@ -63,7 +63,8 @@ pkill -u "$UID" -f 'bin/shadow-apps' 2>/dev/null
 if in_niri; then
   # 4. the top bar
   stop waybar
-  nspawn waybar; sleep 0.6
+  WBW="${XDG_RUNTIME_DIR:-/tmp}/shdntw-waybar-wayfire.jsonc"
+  if [[ ${SHDNTW_WAYFIRE:-} == 1 && -f $WBW ]]; then nspawn waybar -c "$WBW"; else nspawn waybar; fi; sleep 0.6
   pgrep -u "$UID" -x waybar >/dev/null && say "■ waybar restarted" || ERR+=("waybar didn't start (run: waybar)")
   # 5. notifications: reload in place if alive, else start
   if pgrep -u "$UID" -x swaync >/dev/null && swaync-client -R -rs >/dev/null 2>&1; then say "■ swaync reloaded"

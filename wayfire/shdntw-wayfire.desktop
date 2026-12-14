@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=shdntw//sakura — Wayfire
+Comment=The shdntw//sakura desktop on Wayfire: floating windows that snap, wobbly, cube, expo, scale, the 箱 shelf, flip and TUI mode. Falls back to niri.
+Exec=/usr/local/bin/shdntw-wayfire-session
+Type=Application
+DesktopNames=wayfire

@@ -24,10 +24,10 @@ mode=cmd
 for a in "$@"; do
   case $a in
     --pkg) mode=pkg ;;
-    --core) for p in "${CORE[@]}"; do pacman -Q "$p" >/dev/null 2>&1 || add "$p"; done ;;
+    --core) for p in "${CORE[@]}"; do "$(dirname "$(readlink -f "$0")")/shadow-pkg" has "$p" || add "$p"; done ;;
     -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)
-      if [[ $mode == pkg ]]; then pacman -Q "$a" >/dev/null 2>&1 || add "$a"
+      if [[ $mode == pkg ]]; then "$(dirname "$(readlink -f "$0")")/shadow-pkg" has "$a" || add "$a"
       else
         c=${a%%:*}; p=${a#*:}; [[ $p == "$a" ]] && p=${PKG_OF[$c]:-$c}
         command -v "$c" >/dev/null 2>&1 || add "$p"
@@ -35,7 +35,13 @@ for a in "$@"; do
   esac
 done
 (( ${#missing[@]} )) || exit 0
-command -v pacman >/dev/null || { echo "missing: ${missing[*]} (no pacman to install them)" >&2; exit 1; }
+PKGTOOL="$(dirname "$(readlink -f "$0")")/shadow-pkg"
+if ! command -v pacman >/dev/null; then
+  # Fedora and others: shadow-pkg maps the Arch names and installs with dnf (no GUI needed)
+  command -v dnf >/dev/null || { echo "missing: ${missing[*]} (no pacman or dnf to install them)" >&2; exit 1; }
+  if [[ $EUID -eq 0 || -t 0 ]]; then exec "$PKGTOOL" install --yes "${missing[@]}"
+  else exec pkexec "$PKGTOOL" install --yes "${missing[@]}"; fi
+fi
 
 # only what the repos know (a renamed package must not block the others)
 ok=()

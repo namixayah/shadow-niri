@@ -43,10 +43,10 @@ fi
 head_ "PACKAGES"
 NEED=(python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme jq swaybg swayidle libnotify librsvg)
 MISSING=()
-for p in "${NEED[@]}"; do pacman -Q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
+for p in "${NEED[@]}"; do shadow-pkg has "$p" || MISSING+=("$p"); done
 if (( ${#MISSING[@]} )); then
   bad "missing: ${MISSING[*]}"
-  FIXES+=("rootrun pacman -S --needed --noconfirm ${MISSING[*]}")
+  FIXES+=("rootrun shadow-pkg install --yes ${MISSING[*]}")
 else
   ok "all installed"
 fi
@@ -105,7 +105,7 @@ fi
 # ------------------------------------------------------------------ 4b. login screen (greetd)
 head_ "LOGIN SCREEN"
 DM=$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null)" 2>/dev/null)
-if ! pacman -Q greetd >/dev/null 2>&1; then
+if ! shadow-pkg has greetd; then
   bad "greetd isn't installed — no shdntw//sakura login screen"; FIXES+=("greeter")
 elif ! systemctl is-enabled --quiet greetd.service 2>/dev/null || [[ -n $DM && $DM != greetd.service ]]; then
   bad "greetd is installed but not the login screen (display manager: ${DM:-none})"; FIXES+=("greeter")
@@ -114,7 +114,7 @@ elif ! grep -qs 'shdntw//sakura' /etc/greetd/config.toml; then
 else
   if grep -qs shdntw-greeter /etc/greetd/config.toml; then
     ok "login: ReGreet with the picture"
-    pacman -Q greetd-regreet cage >/dev/null 2>&1 || { bad "ReGreet / cage missing"; FIXES+=("greeter"); }
+    { command -v regreet && command -v cage; } >/dev/null 2>&1 || { bad "ReGreet / cage missing"; FIXES+=("greeter"); }
     for l in /var/log/regreet/cage.log /tmp/shdntw-greeter.log; do
       [[ -r $l ]] || continue
       if tail -n1 "$l" | grep -q -- '--- exit [1-9]'; then
@@ -144,8 +144,28 @@ if [[ -x /usr/local/bin/sakura ]]; then
     note "sakura couldn't start last time (journalctl --user -u sakura) — the login fell back to sakura-wm / niri"
   fi
 else note "sakura (from scratch) isn't built — ./sakura/build.sh; sakura-wm and niri work without it"; fi
+# 桜 Wayfire: the main shdntw//sakura session (niri behind it as the fallback)
+head_ "WAYFIRE"
+if command -v wayfire >/dev/null; then
+  ok "wayfire $(wayfire --version 2>/dev/null | head -n1)"
+  [[ -f /usr/share/wayland-sessions/shdntw-wayfire.desktop && -x /usr/local/bin/shdntw-wayfire-session ]] \
+    && ok "login entry: shdntw//sakura — Wayfire" \
+    || { bad "no Wayfire login entry"; FIXES+=("rootrun install -Dm755 '$REPO/wayfire/shdntw-wayfire-session' /usr/local/bin/shdntw-wayfire-session" "rootrun install -Dm644 '$REPO/wayfire/shdntw-wayfire.desktop' /usr/share/wayland-sessions/shdntw-wayfire.desktop"); }
+  [[ -x /usr/local/lib/shdntw/wayfire-bin/niri ]] && ok "niri msg answered from Wayfire (shadow-wfmsg)" \
+    || { bad "the shdntw tools can't talk to Wayfire (shadow-wfmsg link missing)"; FIXES+=("rootrun install -d /usr/local/lib/shdntw/wayfire-bin" "rootrun ln -sfn '$REPO/bin/shadow-wfmsg' /usr/local/lib/shdntw/wayfire-bin/niri"); }
+  [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini ]] && ok "config: ~/.config/wayfire.ini" \
+    || { bad "no ~/.config/wayfire.ini"; FIXES+=("ln -sfn '$REPO/wayfire/wayfire.ini' '${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini'"); }
+  if [[ ${SHDNTW_WAYFIRE:-} == 1 ]]; then
+    "$REPO/bin/shadow-wfmsg" msg version >/dev/null 2>&1 && ok "this session runs on Wayfire, IPC answering" \
+      || bad "Wayfire session but its IPC doesn't answer (plugins ipc + ipc-rules in ~/.config/wayfire.ini)"
+  fi
+  if [[ -f $HOME/.local/state/shadow-niri/wayfire.log ]] && grep -q "fell back to niri" "$HOME/.local/state/shadow-niri/wayfire.log"; then
+    note "Wayfire couldn't start last time — the login fell back to niri (~/.local/state/shadow-niri/wayfire.log)"
+  fi
+else note "Wayfire isn't installed — ./install.sh installs it; niri works without it"; fi
+
 if [[ -n ${NIRI_SOCKET:-} ]]; then
-  if "$REPO/bin/shadow-hybrid" status | grep -q '"session": "\(hybrid\|sakura-wm\)"'; then
+  if "$REPO/bin/shadow-hybrid" status | grep -q '"session": "\(hybrid\|sakura-wm\|wayfire\)"'; then
     pgrep -u "$UID" -f "shadow-hybrid daemon" >/dev/null && ok "hybrid session, layer running" || bad "hybrid session but the layer isn't running (start: shadow-hybrid daemon &)"
   else note "plain niri session — log in to shdntw//sakura hybrid for the 端窓 layer"; fi
   pgrep -u "$UID" -x swaync >/dev/null && ok "notifications: swaync running" || { bad "no notification daemon"; FIXES+=("niri msg action spawn -- swaync"); }
@@ -160,7 +180,7 @@ if [[ -n ${NIRI_SOCKET:-} ]]; then
   if [[ -r /usr/share/polkit-1/actions/org.freedesktop.policykit.policy ]] && ! systemctl is-active --quiet polkit 2>/dev/null; then
     bad "the polkit service isn't running — no app can ask for admin rights"; FIXES+=("sudo systemctl enable --now polkit")
   fi
-  id -nG | grep -qw wheel || note "you're not in the wheel group: password boxes ask for root's password (sudo usermod -aG wheel $USER)"
+  id -nG | grep -qw wheel || note "you're not in the wheel group: password boxes ask for root's password (sudo usermod -aG wheel ${USER:-$(id -un)})"
   if /usr/bin/python3 -c "import gi; gi.require_version('Gtk4SessionLock','1.0'); from gi.repository import Gtk4SessionLock" 2>/dev/null; then
     ok "lock screen: 施錠 shadow-lock (session lock)"
   else note "lock screen: hyprlock (gtk4-layer-shell has no session lock here — update it for shadow-lock)"; fi

@@ -18,11 +18,23 @@ for a in "$@"; do case $a in --yes) YES=1 ;; --dry-run) DRY=1 ;; --tui-login) TU
 run() { echo "  \$ $*"; (( DRY )) || "$@"; }
 ask() { if (( YES )); then echo "■ $1 [yes]"; return 0; fi; read -rp "■ $1 [y/N] " r; [[ $r == y || $r == Y ]]; }
 SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
-PACFLAGS=(--needed); (( YES )) && PACFLAGS+=(--noconfirm)
+# Arch or Fedora (shadow-pkg maps the package names). Fedora: grub2-*, dracut, grubby, no pacman hooks.
+PKG="$HERE/../bin/shadow-pkg"; DISTRO=$(bash "$PKG" distro)
+pkgi() { run $SUDO bash "$PKG" install --yes "$@"; }
+if [[ $DISTRO == fedora ]]; then MKCONFIG=grub2-mkconfig; MKFONT=grub2-mkfont; GRUBCFG=/boot/grub2/grub.cfg
+else MKCONFIG=grub-mkconfig; MKFONT=grub-mkfont; GRUBCFG=/boot/grub/grub.cfg; fi
+# a package-manager hook that reruns a fix after an update (pacman hook on Arch, dnf5 action on Fedora)
+pkg_hook() {   # pkg_hook NAME.hook PACKAGE-GLOB SCRIPT
+  if [[ $DISTRO == arch ]]; then run $SUDO install -Dm644 "$1" "/etc/pacman.d/hooks/$(basename "$1")"
+  elif [[ -d /etc/dnf/libdnf5-plugins/actions.d ]]; then
+    (( DRY )) || printf 'post_transaction:%s:in::%s\n' "$2" "$3" \
+      | $SUDO tee "/etc/dnf/libdnf5-plugins/actions.d/shdntw-$(basename "$1" .hook).actions" >/dev/null
+  fi
+}
 backup() { if [[ -f $1 ]]; then run $SUDO cp -p "$1" "$1.shadow-bak-$STAMP"; fi; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
-run $SUDO pacman -S "${PACFLAGS[@]}" librsvg ttf-jetbrains-mono
+pkgi librsvg ttf-jetbrains-mono
 
 # the shdntw sakura face: the GRUB background and menu, the splash pictures and the login screen are
 # drawn with it, so it has to be installed system-wide before anything is rendered
@@ -35,23 +47,25 @@ fi
 
 # ---------------------------------------------------------------- GRUB
 grub() {
-  if ! command -v grub-mkconfig >/dev/null || [[ ! -f /etc/default/grub ]]; then
+  if ! command -v $MKCONFIG >/dev/null || [[ ! -f /etc/default/grub ]]; then
     echo "  GRUB isn't installed — skipping (systemd-boot can't be themed; Plymouth below still applies)."; return
   fi
   ask "Install the GRUB theme and set GRUB_THEME in /etc/default/grub?" || return 0
   local dest=/usr/share/grub/themes/shadow-niri font
+  # Fedora: GRUB reads its theme from /boot (often its own partition), not /usr
+  [[ $DISTRO == fedora ]] && dest=/boot/grub2/themes/shadow-niri
   mkdir -p "$TMP/grub"
   cp "$HERE/grub/theme.txt" "$TMP/grub/"
   rsvg-convert -w 1920 -h 1080 -o "$TMP/grub/background.png" "$HERE/grub/background.svg"
   bash "$HERE/grub/pieces.sh" "$TMP/grub"
   font=$(fc-match -f '%{file}' 'JetBrains Mono:style=Regular')
-  for s in 12 16 18; do grub-mkfont -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
+  for s in 12 16 18; do $MKFONT -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
   # the shdntw sakura face for the menu (Latin + arrows/shapes only: GRUB loads the whole font into memory)
   local face="$HERE/../fonts/shdntw-sakura/ShdntwSakura-Regular.ttf"
   for s in 12 16; do
-    grub-mkfont -n Shdntw -s "$s" -r 0x20-0x7E,0xA0-0x17F,0x2010-0x2027,0x2190-0x21FF,0x25A0-0x25FF \
+    $MKFONT -n Shdntw -s "$s" -r 0x20-0x7E,0xA0-0x17F,0x2010-0x2027,0x2190-0x21FF,0x25A0-0x25FF \
       -o "$TMP/grub/shdntw-$s.pf2" "$face" 2>/dev/null \
-      || grub-mkfont -n Shdntw -s "$s" -o "$TMP/grub/shdntw-$s.pf2" "$font"    # same name, JetBrains Mono
+      || $MKFONT -n Shdntw -s "$s" -o "$TMP/grub/shdntw-$s.pf2" "$font"    # same name, JetBrains Mono
   done
   run $SUDO mkdir -p "$dest"
   run $SUDO cp -r "$TMP/grub/." "$dest/"
@@ -65,7 +79,7 @@ grub() {
   if grep -qE '^GRUB_TIMEOUT=0*$' /etc/default/grub; then
     run $SUDO sed -i -E 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' /etc/default/grub
   fi
-  run $SUDO grub-mkconfig -o /boot/grub/grub.cfg
+  run $SUDO $MKCONFIG -o $GRUBCFG
 }
 
 # ---------------------------------------------------------------- kernel command line
@@ -80,9 +94,13 @@ kernel_params() {
     if [[ -n $add ]]; then
       backup /etc/default/grub
       run $SUDO sed -i -E "s|^(GRUB_CMDLINE_LINUX_DEFAULT=\"[^\"]*)\"|\1$add\"|" /etc/default/grub
-      run $SUDO grub-mkconfig -o /boot/grub/grub.cfg
+      run $SUDO $MKCONFIG -o $GRUBCFG
     fi
     done_any=1
+  fi
+  # Fedora boots BLS entries: grubby writes the kernel line into every installed kernel (and new ones)
+  if [[ $DISTRO == fedora ]] && command -v grubby >/dev/null; then
+    run $SUDO grubby --update-kernel=ALL --args="$*"; return 0
   fi
   for f in /boot/loader/entries/*.conf /efi/loader/entries/*.conf /boot/efi/loader/entries/*.conf; do
     [[ -f $f ]] || continue
@@ -101,7 +119,7 @@ kernel_params() {
 # ---------------------------------------------------------------- Plymouth
 plymouth() {
   ask "Install the Plymouth splash (adds the plymouth hook to mkinitcpio and 'quiet splash' to the kernel line)?" || return 0
-  run $SUDO pacman -S "${PACFLAGS[@]}" plymouth
+  pkgi plymouth
   local dest=/usr/share/plymouth/themes/shadow-niri
   mkdir -p "$TMP/ply"
   cp "$HERE/plymouth/shadow-niri.plymouth" "$HERE/plymouth/shadow-niri.script" "$TMP/ply/"
@@ -109,13 +127,15 @@ plymouth() {
   run $SUDO mkdir -p "$dest"
   run $SUDO cp -r "$TMP/ply/." "$dest/"
 
+  # Fedora: dracut already has plymouth and early KMS in the initramfs; only Arch's mkinitcpio needs edits
+  if [[ -f /etc/mkinitcpio.conf ]]; then
   backup /etc/mkinitcpio.conf
   # The splash only shows once the GPU driver is up. Without early KMS the screen stays black (or
   # shows text) until it is too late, so plymouth gives up: load the driver inside the initramfs.
   if ! grep -qE '^HOOKS=.*\bkms\b' /etc/mkinitcpio.conf; then
     run $SUDO sed -i -E '/^HOOKS=/ s/\bmodconf\b/modconf kms/' /etc/mkinitcpio.conf
   fi
-  if lspci 2>/dev/null | grep -qiE 'VGA.*NVIDIA|3D.*NVIDIA' && pacman -Q nvidia-utils >/dev/null 2>&1; then
+  if lspci 2>/dev/null | grep -qiE 'VGA.*NVIDIA|3D.*NVIDIA' && bash "$PKG" has nvidia-utils; then
     # the proprietary driver isn't covered by the kms hook: put its modules in the initramfs
     if ! grep -qE '^MODULES=.*nvidia_drm' /etc/mkinitcpio.conf; then
       run $SUDO sed -i -E '/^MODULES=/ s/\)$/ nvidia nvidia_modeset nvidia_uvm nvidia_drm)/; /^MODULES=/ s/\( /(/' /etc/mkinitcpio.conf
@@ -130,6 +150,9 @@ plymouth() {
       run $SUDO sed -i -E '/^HOOKS=/ s/\budev\b/udev plymouth/' /etc/mkinitcpio.conf
     fi
   fi
+  elif lspci 2>/dev/null | grep -qiE 'VGA.*NVIDIA|3D.*NVIDIA' && lsmod 2>/dev/null | grep -q '^nvidia'; then
+    KPARAMS+=(nvidia_drm.modeset=1 nvidia_drm.fbdev=1)
+  fi
   # kernel line: splash on, boot text off (otherwise kernel / udev messages draw over the splash);
   # logo.nologo: no Tux penguins in the corner before the splash starts
   KPARAMS+=(logo.nologo)
@@ -137,19 +160,21 @@ plymouth() {
   # no Arch logo anywhere in the boot: plymouth's own themes get the shdntw//sakura mark instead, and a
   # pacman hook keeps it that way after plymouth updates
   run $SUDO install -Dm755 "$HERE/plymouth/hide-arch-logo.sh" /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
-  run $SUDO install -Dm644 "$HERE/plymouth/85-shdntw-plymouth-logo.hook" /etc/pacman.d/hooks/85-shdntw-plymouth-logo.hook
+  pkg_hook "$HERE/plymouth/85-shdntw-plymouth-logo.hook" 'plymouth*' /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
   run $SUDO /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
-  run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs (with the mark in it)
+  run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs (mkinitcpio / dracut)
 }
 
 # ---------------------------------------------------------------- greetd
 greetd() {
   ask "Use greetd as the login screen (disables your current display manager)?" || return 0
   backup /etc/greetd/config.toml
-  run $SUDO pacman -S "${PACFLAGS[@]}" greetd
+  pkgi greetd
+  # the greeter's account: "greeter" on Arch, "greetd" in Fedora's package
+  local gu=greeter; id greeter >/dev/null 2>&1 || { id greetd >/dev/null 2>&1 && gu=greetd; }
   if (( ! TUI_LOGIN )); then
     # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
-    if run $SUDO pacman -S "${PACFLAGS[@]}" greetd-regreet cage papirus-icon-theme; then
+    if pkgi greetd-regreet cage papirus-icon-theme && command -v regreet >/dev/null && command -v cage >/dev/null; then
       mkdir -p "$TMP/login"
       if rsvg-convert -w 1920 -h 1080 -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"; then
         run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
@@ -160,20 +185,26 @@ greetd() {
       run $SUDO install -Dm644 "$HERE/greetd/regreet.toml" /etc/greetd/regreet.toml
       run $SUDO install -Dm644 "$HERE/greetd/regreet.css" /etc/greetd/regreet.css
       run $SUDO install -Dm644 "$HERE/greetd/config-regreet.toml" /etc/greetd/config.toml
+      [[ $gu == greeter ]] || run $SUDO sed -i "s/^user = \"greeter\"/user = \"$gu\"/" /etc/greetd/config.toml
       # ReGreet keeps the last user / session in /var/lib/regreet (the package's tmpfiles.d entry)
       (( DRY )) || $SUDO systemd-tmpfiles --create >/dev/null 2>&1 || true
       # …and writes its log (plus the greeter script's cage.log) to /var/log/regreet: make sure the
       # greeter user owns both, or ReGreet can't start
-      run $SUDO install -d -o greeter -g greeter -m 755 /var/lib/regreet /var/log/regreet
+      run $SUDO install -d -o "$gu" -g "$gu" -m 755 /var/lib/regreet /var/log/regreet
       echo "  login: ReGreet with the shdntw//sakura picture (retries with software rendering, never a text login)"
+    elif [[ $DISTRO == fedora ]]; then
+      # Fedora's repos may not carry ReGreet: the console login is the only greetd login left there
+      echo "  ▲ ReGreet isn't available on Fedora here — using the console login (tuigreet) instead"
+      TUI_LOGIN=1
     else
       echo "  ▲ ReGreet / cage couldn't be installed — the login screen is left as it was"
       return 1
     fi
   fi
   if (( TUI_LOGIN )); then
-    run $SUDO pacman -S "${PACFLAGS[@]}" greetd-tuigreet
+    pkgi greetd-tuigreet
     run $SUDO install -Dm644 "$HERE/greetd/config.toml" /etc/greetd/config.toml
+    [[ $gu == greeter ]] || run $SUDO sed -i "s/^user = \"greeter\"/user = \"$gu\"/" /etc/greetd/config.toml
     echo "  login: tuigreet on the console (no picture: a text console can't show one)"
   fi
   run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/lib/shdntw-sakura/shdntw-greeter
@@ -181,6 +212,9 @@ greetd() {
   run $SUDO install -Dm644 "$HERE/greetd/shdntw-tui.desktop" /usr/share/wayland-sessions/shdntw-tui.desktop
   # 端窓 the hybrid session (niri + shadow-hybrid); plain niri stays in the list as the fallback
   run $SUDO install -Dm644 "$HERE/greetd/shdntw-hybrid.desktop" /usr/share/wayland-sessions/shdntw-hybrid.desktop
+  # 桜 the Wayfire session (niri is its fallback)
+  run $SUDO install -Dm755 "$HERE/../wayfire/shdntw-wayfire-session" /usr/local/bin/shdntw-wayfire-session
+  run $SUDO install -Dm644 "$HERE/../wayfire/shdntw-wayfire.desktop" /usr/share/wayland-sessions/shdntw-wayfire.desktop
   if [[ -e /usr/local/share/shdntw-sessions ]]; then run $SUDO rm -rf /usr/local/share/shdntw-sessions; fi
   # the login comes after the splash, not on top of it (greetd on tty1 used to cut the splash short)
   run $SUDO install -d /etc/systemd/system/greetd.service.d
@@ -225,10 +259,10 @@ quiet() {
   run $SUDO install -Dm644 "$Q/system.conf" /etc/systemd/system.conf.d/shdntw-quiet.conf
   run $SUDO install -Dm644 "$Q/user.conf" /etc/systemd/user.conf.d/shdntw-quiet.conf
   # GRUB: no "Loading Linux … / Loading initial ramdisk …" over the theme, kept after grub updates
-  if [[ -f /etc/grub.d/10_linux ]]; then
+  if [[ -f /etc/grub.d/10_linux && $DISTRO == arch ]]; then   # Fedora's BLS menu prints no such lines
     backup /etc/grub.d/10_linux
     run $SUDO install -Dm755 "$Q/quiet-grub.sh" /usr/local/lib/shdntw-sakura/quiet-grub.sh
-    run $SUDO install -Dm644 "$Q/95-shdntw-quiet-grub.hook" /etc/pacman.d/hooks/95-shdntw-quiet-grub.hook
+    pkg_hook "$Q/95-shdntw-quiet-grub.hook" 'grub*' /usr/local/lib/shdntw-sakura/quiet-grub.sh
     run $SUDO /usr/local/lib/shdntw-sakura/quiet-grub.sh
   fi
   # the shutdown / reboot splash: plymouth ships these units; make sure they are wanted
@@ -254,4 +288,4 @@ if (( ${#FAILED[@]} )); then
   echo "■ done, except: ${FAILED[*]} — rerun just that: ./boot/install-boot.sh --yes${FAILED[*]/#/ --}"
   exit 1
 fi
-echo "■ DONE — reboot to see it. Undo: restore the *.shadow-bak-$STAMP files and rerun grub-mkconfig / mkinitcpio -P."
+echo "■ DONE — reboot to see it. Undo: restore the *.shadow-bak-$STAMP files and rerun grub-mkconfig / mkinitcpio -P (Fedora: grub2-mkconfig / dracut -f)."

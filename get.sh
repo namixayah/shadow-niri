@@ -41,11 +41,14 @@ main() {
   say() { printf '\n\e[1;38;2;232;236;236m■ shdntw//sakura\e[0m \e[38;2;139;147;147m//\e[0m %s\n' "$*"; }
   die() { printf '\e[38;2;255;138;61m▲ %s\e[0m\n' "$*" >&2; exit 1; }
 
-  [[ -f /etc/arch-release ]] || die "this is for Arch Linux (no /etc/arch-release found)"
-  command -v pacman >/dev/null || die "pacman not found"
+  # Arch or Fedora; a plain text console is enough (nothing here needs a desktop)
+  local distro=""
+  if [[ -f /etc/arch-release ]] && command -v pacman >/dev/null; then distro=arch
+  elif command -v dnf >/dev/null && grep -qiE '^(ID|ID_LIKE)=.*fedora' /etc/os-release 2>/dev/null; then distro=fedora
+  else die "this is for Arch Linux or Fedora (neither pacman on Arch nor dnf on Fedora found)"; fi
 
   # archinstall custom command / root shell in the new system: use the hook made for that
-  if [[ $EUID -eq 0 ]]; then
+  if [[ $EUID -eq 0 && $distro == arch ]]; then
     say "running as root — handing over to archinstall/setup.sh (sets it up for the first normal user)"
     local tmp; tmp=$(mktemp)
     curl -fsSL "${repo%.git}/raw/${branch}/archinstall/setup.sh" -o "$tmp" 2>/dev/null \
@@ -67,13 +70,15 @@ main() {
     fi
   fi
 
-  command -v sudo >/dev/null || die "sudo is missing: as root, pacman -S sudo and add yourself to wheel (visudo)"
+  [[ $EUID -eq 0 ]] && die "run this as your normal user, not root (on Fedora: the user made during install, in group wheel)"
+  command -v sudo >/dev/null || die "sudo is missing: as root, install sudo and add yourself to the wheel group"
   say "checking sudo (your password may be asked once)"
   sudo -v || die "sudo refused — is $USER in the wheel group with %wheel enabled in /etc/sudoers?"
 
   if ! command -v git >/dev/null; then
     say "installing git"
-    sudo pacman -S --needed --noconfirm git
+    if [[ $distro == arch ]]; then sudo pacman -S --needed --noconfirm git
+    else sudo dnf install -y git; fi
   fi
 
   if [[ -d $dir/.git ]]; then

@@ -40,6 +40,12 @@ if command -v pacman >/dev/null; then
   command -v cargo >/dev/null || deps+=(rust)
   say "build tools and libraries"
   $SUDO pacman -S --needed --noconfirm "${deps[@]}"
+elif command -v dnf >/dev/null; then
+  # Fedora: the -devel packages (niri's own Fedora build list)
+  deps=(gcc git clang systemd-devel mesa-libgbm-devel mesa-libEGL-devel libxkbcommon-devel wayland-devel libinput-devel libseat-devel pam-devel pkgconf-pkg-config)
+  command -v cargo >/dev/null || deps+=(cargo rust)
+  say "build tools and libraries"
+  $SUDO dnf install -y "${deps[@]}"
 fi
 command -v cargo >/dev/null || { echo "▲ no cargo (Rust) — install rust or rustup"; exit 1; }
 
@@ -58,7 +64,7 @@ $SUDO install -Dm644 "$HERE/session/sakura.desktop" /usr/share/wayland-sessions/
 $SUDO install -Dm644 "$HERE/session/pam.d-sakura" /etc/pam.d/sakura
 $SUDO install -Dm644 "$HERE/session/sakura-portals.conf" /usr/share/xdg-desktop-portal/sakura-portals.conf
 # the fallback, and niri-shutdown.target the session uses, come with the niri package
-command -v pacman >/dev/null && { pacman -Q niri >/dev/null 2>&1 || $SUDO pacman -S --needed --noconfirm niri; }
+command -v niri >/dev/null || { if command -v pacman >/dev/null; then $SUDO pacman -S --needed --noconfirm niri; else $SUDO dnf install -y niri; fi; }
 systemctl --user daemon-reload 2>/dev/null || true
 say "done: $(/usr/local/bin/sakura --version)"
 say "log out and pick “shdntw//sakura — native” on the login screen (sakura-wm and niri are still there)"
