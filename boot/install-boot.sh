@@ -196,7 +196,9 @@ greetd() {
   done
   if (( ! TUI_LOGIN )); then
     # graphical login with the picture: ReGreet (GTK4) inside cage (a one-window Wayland kiosk)
-    pkgi greetd-regreet cage papirus-icon-theme || true
+    # accountsservice: ReGreet lists the users through it and panics without it ("Couldn't read available
+    # users and sessions"). Arch's package pulls it in; Fedora Server doesn't have it, and a source build doesn't
+    pkgi greetd-regreet cage papirus-icon-theme accountsservice || true
     # Fedora's repos may not carry ReGreet: build it from source instead of giving up the picture
     if ! command -v regreet >/dev/null && (( ! DRY )); then
       echo "  ReGreet isn't packaged here — building it from source"

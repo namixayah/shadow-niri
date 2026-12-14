@@ -28,6 +28,11 @@ show_error() {
 
 command -v cage >/dev/null 2>&1 || show_error "cage isn't installed"
 command -v regreet >/dev/null 2>&1 || show_error "regreet isn't installed (Fedora: boot/greetd/build-regreet.sh)"
+# ReGreet reads the user list from AccountsService and panics without it
+if command -v busctl >/dev/null 2>&1 && ! busctl --system status org.freedesktop.Accounts >/dev/null 2>&1 \
+   && [ ! -e /usr/share/dbus-1/system-services/org.freedesktop.Accounts.service ]; then
+  show_error "AccountsService isn't installed — ReGreet can't list the users (sudo dnf install accountsservice)"
+fi
 
 try() {
   echo "--- $(date '+%F %T') shdntw-greeter: $*" >>"$LOG"

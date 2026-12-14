@@ -123,6 +123,8 @@ else
   if grep -qs shdntw-greeter /etc/greetd/config.toml; then
     ok "login: ReGreet with the picture"
     { command -v regreet && command -v cage; } >/dev/null 2>&1 || { bad "ReGreet / cage missing"; FIXES+=("greeter"); }
+    [[ -e /usr/share/dbus-1/system-services/org.freedesktop.Accounts.service ]] \
+      || { bad "AccountsService missing — ReGreet crashes listing the users"; FIXES+=("greeter"); }
     for l in /var/log/regreet/cage.log /tmp/shdntw-greeter.log; do
       [[ -r $l ]] || continue
       if tail -n1 "$l" | grep -q -- '--- exit [1-9]'; then
