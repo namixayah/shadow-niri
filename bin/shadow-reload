@@ -39,7 +39,7 @@ echo "再読込 SHADOW-RELOAD"
 
 # 1. niri config: render, validate, then make niri load it now (not "whenever the watcher notices")
 if (( RENDER )); then
-  if out=$("$HERE/shadow-settings" --apply 2>&1); then say "$out"
+  if out=$("$HERE/shadow-config" --apply 2>&1); then say "$out"
   else say "$out"; ERR+=("niri config rejected — kept the old one"); fi
 fi
 if in_niri; then

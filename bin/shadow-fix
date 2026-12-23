@@ -407,7 +407,7 @@ fix_craft() {
     [[ -n ${NIRI_SOCKET:-} && -z ${DECKCRAFT_WAYLAND:-} ]] && ! systemctl --user show-environment 2>/dev/null | grep -q '^DECKCRAFT_WAYLAND=' && return 0
     return 1
   fi
-  [[ -x $HERE/shadow-settings ]] && "$HERE/shadow-settings" --apply >/dev/null
+  [[ -x $HERE/shadow-config ]] && "$HERE/shadow-config" --apply >/dev/null
   # this session too, without logging out: apps started from now on (drawer, launcher, D-Bus) stay on Wayland
   local v=(CRAFT_WAYLAND WORDCRAFT_WAYLAND LIGHTCRAFT_WAYLAND DESIGNCRAFT_WAYLAND SOUNDCRAFT_WAYLAND DECKCRAFT_WAYLAND)
   systemctl --user set-environment "${v[@]/%/=1}" 2>/dev/null || true

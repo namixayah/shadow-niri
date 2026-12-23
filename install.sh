@@ -253,7 +253,7 @@ EOF
   fi
 
   echo "■ Wayfire + niri config (rendered from wayfire/wayfire.ini, niri/config.kdl and your 設定 SETTINGS)"
-  "$HERE/bin/shadow-settings" --apply || echo "  ▲ config not written — see above"
+  "$HERE/bin/shadow-config" --apply || echo "  ▲ config not written — see above"
 
   echo "■ sound for this user (PipeWire on, a real output, unmuted)"
   bash "$HERE/bin/shadow-audio" --user </dev/null | sed 's/^/  /' || true
@@ -262,7 +262,7 @@ EOF
   "$HERE/bin/shadow-fix" apply picker electron bundled browser </dev/null | sed 's/^/  /' || true
 
   echo "■ dark GTK3 + GTK4 + Qt, Papirus icons, Adwaita cursor"
-  local cur; cur=$("$HERE/bin/shadow-settings" --get appearance.cursor_size 2>/dev/null); cur=${cur:-24}
+  local cur; cur=$("$HERE/bin/shadow-config" --get appearance.cursor_size 2>/dev/null); cur=${cur:-24}
   if command -v gsettings >/dev/null; then
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null || true
     gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark 2>/dev/null || true

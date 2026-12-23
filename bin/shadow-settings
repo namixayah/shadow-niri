@@ -22,7 +22,7 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import binds, compositor, config_cli, gtkboot, paths, session, settings  # noqa: E402
+from shdntw import binds, compositor, config_cli, gtkboot, paths, runlog, session, settings, uimode  # noqa: E402
 from shdntw.binds import key_id, norm_key, valid_key  # noqa: E402
 
 if __name__ == "__main__" and config_cli.handles(sys.argv[1:]):
@@ -144,13 +144,17 @@ def term(app_class, *cmd):
     spawn(["kitty", "--class", app_class, "-e", *cmd])
 
 
-def bg(work, done=None):
-    """Run work() in a thread, then done(result) on the GTK main loop."""
+def bg(work, done=None, failed=None):
+    """Run work() in a thread; then, on the GTK main loop, done(result) — or failed(exception) if work
+    raised. Without failed, a failure is logged (shadow-settings.log) and done isn't called."""
     def runner():
         try:
             res = work()
-        except Exception as e:  # noqa: BLE001 — shown to the user, never fatal
-            res = e
+        except Exception as e:  # noqa: BLE001 — a page's helper must never take the window down
+            runlog.log("shadow-settings", f"background task failed: {e!r}")
+            if failed:
+                GLib.idle_add(lambda err=e: (failed(err), False)[1])
+            return
         if done:
             GLib.idle_add(lambda: (done(res), False)[1])
     threading.Thread(target=runner, daemon=True).start()
@@ -347,12 +351,25 @@ class Settings(Gtk.ApplicationWindow):
             self._apply_id = GLib.timeout_add(450, self._apply_now)
 
     def _apply_now(self):
+        """Render the compositor configs in a thread (niri validate can take a moment)."""
         self._apply_id = 0
-        r = compositor.apply_all(self.s)
+        snapshot = copy.deepcopy(self.s)
+        bg(lambda: compositor.apply_all(snapshot), self._applied,
+           lambda e: self._applied(compositor.Result(False, f"configs not written: {e}")))
+        return False
+
+    def _applied(self, r):
         self.notify(r.line(), bad=not r.ok)
         if not r.ok:
             print(r.message, file=sys.stderr)
-        return False
+
+    def set_value(self, keys, value):
+        """Set one setting (keys: the path, e.g. ("touchpad", "tap")), save it and re-render the configs."""
+        d = self.s
+        for k in keys[:-1]:
+            d = d.setdefault(k, {})
+        d[keys[-1]] = value
+        self.save(niri=True)
 
     def show_page(self, key):
         for i, (k, _, _) in enumerate(self.PAGES):
@@ -499,7 +516,7 @@ class Settings(Gtk.ApplicationWindow):
 
     @staticmethod
     def _set_pic(pic, res):
-        if isinstance(res, str):
+        if res:
             pic.set_filename(res)
 
     def refresh_wall_preview(self):
@@ -519,23 +536,27 @@ class Settings(Gtk.ApplicationWindow):
             ch = ch.get_next_sibling()
 
     def _wall_result(self, res):
-        ok, msg = res if isinstance(res, tuple) else (False, str(res))
+        ok, msg = res
         self.s["wallpaper"] = settings.load()["wallpaper"]
         self.base["wallpaper"] = copy.deepcopy(self.s["wallpaper"])
         self.refresh_wall_preview()
         self.notify("■ wallpaper applied" if ok else "▲ " + msg, bad=not ok)
 
+    def _wall_failed(self, e):
+        self._wall_result((False, str(e)))
+
     def set_wall(self, path):
         mode = self.s["wallpaper"].get("mode", "fill")
-        bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), "set", path, mode]), self._wall_result)
+        bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), "set", path, mode]), self._wall_result, self._wall_failed)
 
     def wall_cmd(self, cmd):
-        bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), cmd]), self._wall_result)
+        bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), cmd]), self._wall_result, self._wall_failed)
 
     def set_wall_mode(self, mode):
         self.s["wallpaper"]["mode"] = mode
         if self.s["wallpaper"].get("path"):
-            bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), "mode", mode]), self._wall_result)
+            bg(lambda: run_ok([os.path.join(HERE, "shadow-wallpaper"), "mode", mode]), self._wall_result,
+               self._wall_failed)
         else:
             self.save()
 
@@ -600,24 +621,20 @@ class Settings(Gtk.ApplicationWindow):
         self.accent_entry.connect("activate", lambda e: self.set_accent(e.get_text().strip()))
         self.mark_swatch()
 
-        def setap(k, v, cast=int):
-            self.s["appearance"][k] = cast(v)
-            self.save(niri=True)
-
         dark = sh(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"]) != "'prefer-light'"
         return vbox(
             section("ACCENT"),
             card(setrow("FOCUS RING", sw_box, "the 1px ring around the focused window"),
                  setrow("CUSTOM", self.accent_entry, "#RRGGBB, ↵ to apply")),
             section("WINDOWS"),
-            card(setrow("GAPS", spin(ap.get("gaps", 18), 0, 64, 2, lambda v: setap("gaps", v)), "space between windows (px)"),
-                 setrow("RING WIDTH", spin(ap.get("ring_width", 1), 0, 8, 1, lambda v: setap("ring_width", v)), "0 hides it"),
+            card(setrow("GAPS", spin(ap.get("gaps", 18), 0, 64, 2, lambda v: self.set_value(("appearance", "gaps"), int(v))), "space between windows (px)"),
+                 setrow("RING WIDTH", spin(ap.get("ring_width", 1), 0, 8, 1, lambda v: self.set_value(("appearance", "ring_width"), int(v))), "0 hides it"),
                  setrow("INACTIVE OPACITY", self.opacity_scale(ap),
                         "niri only (Wayfire: Mod+Alt+scroll sets a window's opacity)" if IN_WF
                         else "unfocused windows fade to this"),
                  setrow("CURSOR SIZE", spin(ap.get("cursor_size", 24), 16, 96, 8, lambda v: self.set_cursor(int(v))),
                         "every app, X11 ones too (24 · 32 · 48 for HiDPI)"),
-                 setrow("HOT CORNER", switch(ap.get("hot_corner", False), lambda v: setap("hot_corner", v, bool)),
+                 setrow("HOT CORNER", switch(ap.get("hot_corner", False), lambda v: self.set_value(("appearance", "hot_corner"), bool(v))),
                         "mouse into the top-left corner opens the overview" + (" (expo)" if IN_WF else ""))),
             section("APPS"),
             card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
@@ -680,9 +697,9 @@ class Settings(Gtk.ApplicationWindow):
     def page_display(self):
         self.disp_box = vbox(spacing=4)
         self.disp_box.append(label("reading outputs…", "dim"))
-        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
+        self.read_screens()
         note = ("Changes apply at once: Wayfire gets the new scale, resolution and rotation straight away"
-                " (and keeps them across logins)." if os.environ.get("SHDNTW_WAYFIRE") == "1"
+                " (and keeps them across logins)." if IN_WF
                 else "Changes are written to the niri config and applied at once.")
         note += (" PRIMARY is the screen the desktop starts on and where new windows go first; a screen's"
                  " windows move to it when that screen is unplugged.")
@@ -692,11 +709,14 @@ class Settings(Gtk.ApplicationWindow):
                      " refresh isn't in sakura yet.")
         return vbox(label(note, "dim", wrap=True), self.disp_box, spacing=4)
 
+    def read_screens(self):
+        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display, lambda _e: self.fill_display(""))
+
     def fill_display(self, raw):
         while (c := self.disp_box.get_first_child()):
             self.disp_box.remove(c)
         try:
-            outs = json.loads(raw) if isinstance(raw, str) and raw else {}
+            outs = json.loads(raw) if raw else {}
         except ValueError:
             outs = {}
         if not outs:
@@ -727,7 +747,8 @@ class Settings(Gtk.ApplicationWindow):
         transforms = [(t, t.upper()) for t in ("normal", "90", "180", "270", "flipped", "flipped-90",
                                                  "flipped-180", "flipped-270")]
 
-        def set_(k, v):
+        def set_screen(k, v):
+            """One field of this screen's saved settings; an empty value goes back to automatic."""
             if v in ("", None):
                 saved.pop(k, None)
             else:
@@ -744,12 +765,12 @@ class Settings(Gtk.ApplicationWindow):
         if saved.get("primary"):
             title.append(label("★ PRIMARY", "primary-tag"))
         rows = [title, label(desc + cur, "dim"),
-                setrow("MODE", dropdown(modes, cur_mode, lambda v: set_("mode", v))),
-                setrow("SCALE", spin(scale, 0.5, 4.0, 0.25, lambda v: set_("scale", round(v, 2)), digits=2),
+                setrow("MODE", dropdown(modes, cur_mode, lambda v: set_screen("mode", v))),
+                setrow("SCALE", spin(scale, 0.5, 4.0, 0.25, lambda v: set_screen("scale", round(v, 2)), digits=2),
                        "1.0 · 1.25 · 1.5 · 2.0 for HiDPI"),
-                setrow("ROTATION", dropdown(transforms, tf_cur, lambda v: set_("transform", v)))]
+                setrow("ROTATION", dropdown(transforms, tf_cur, lambda v: set_screen("transform", v)))]
         if vrr_ok:
-            rows.append(setrow("VARIABLE REFRESH", switch(saved.get("vrr"), lambda v: set_("vrr", v or None))))
+            rows.append(setrow("VARIABLE REFRESH", switch(saved.get("vrr"), lambda v: set_screen("vrr", v or None))))
         rows.append(setrow("PRIMARY", switch(bool(saved.get("primary")), lambda v: self.set_primary(name, v)),
                            "start here; new windows and an unplugged screen's windows go here"))
         rows.append(setrow("FORGET", button("RESET", lambda: self.reset_output(name)), "drop the overrides for this output"))
@@ -773,18 +794,18 @@ class Settings(Gtk.ApplicationWindow):
             bg(lambda: sh(["niri", "msg", "action", "focus-monitor", name]), lambda *_: None)
         self.notify(f"★ {name} is the primary screen" if on else f"■ {name} is no longer primary")
         # redraw the cards from the screen list: the tag moves, the other switches turn off
-        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
+        self.read_screens()
 
     def reset_output(self, name):
         self.s["outputs"].pop(name, None)
         self.save(niri=True)
-        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display)
+        self.read_screens()
 
     # ================================================================ 入力 INPUT
     def page_input(self):
         kb, tp = self.s["keyboard"], self.s["touchpad"]
 
-        def ent(key, placeholder):
+        def keyboard_entry(key, placeholder):
             e = Gtk.Entry(text=kb.get(key, ""), placeholder_text=placeholder, width_chars=18)
 
             def commit(w, *_):
@@ -796,29 +817,17 @@ class Settings(Gtk.ApplicationWindow):
             e.add_controller(fc)
             return e
 
-        def setk(k, v):
-            kb[k] = int(v)
-            self.save(niri=True)
-
-        def sett(k, v):
-            tp[k] = bool(v)
-            self.save(niri=True)
-
-        def setffm(v):
-            self.s["focus_follows_mouse"] = bool(v)
-            self.save(niri=True)
-
         return vbox(
             section("KEYBOARD"),
-            card(setrow("LAYOUT", ent("layout", "us"), "xkb layouts, comma separated: us,jp"),
-                 setrow("VARIANT", ent("variant", ""), "e.g. colemak, dvorak, intl"),
-                 setrow("OPTIONS", ent("options", ""), "e.g. grp:alt_shift_toggle,caps:escape"),
-                 setrow("REPEAT DELAY", spin(kb.get("repeat_delay", 250), 100, 2000, 10, lambda v: setk("repeat_delay", v)), "ms"),
-                 setrow("REPEAT RATE", spin(kb.get("repeat_rate", 40), 1, 100, 1, lambda v: setk("repeat_rate", v)), "keys / s")),
+            card(setrow("LAYOUT", keyboard_entry("layout", "us"), "xkb layouts, comma separated: us,jp"),
+                 setrow("VARIANT", keyboard_entry("variant", ""), "e.g. colemak, dvorak, intl"),
+                 setrow("OPTIONS", keyboard_entry("options", ""), "e.g. grp:alt_shift_toggle,caps:escape"),
+                 setrow("REPEAT DELAY", spin(kb.get("repeat_delay", 250), 100, 2000, 10, lambda v: self.set_value(("keyboard", "repeat_delay"), int(v))), "ms"),
+                 setrow("REPEAT RATE", spin(kb.get("repeat_rate", 40), 1, 100, 1, lambda v: self.set_value(("keyboard", "repeat_rate"), int(v))), "keys / s")),
             section("TOUCHPAD + MOUSE"),
-            card(setrow("TAP TO CLICK", switch(tp.get("tap"), lambda v: sett("tap", v))),
-                 setrow("NATURAL SCROLL", switch(tp.get("natural_scroll"), lambda v: sett("natural_scroll", v))),
-                 setrow("FOCUS FOLLOWS MOUSE", switch(self.s.get("focus_follows_mouse"), setffm),
+            card(setrow("TAP TO CLICK", switch(tp.get("tap"), lambda v: self.set_value(("touchpad", "tap"), bool(v)))),
+                 setrow("NATURAL SCROLL", switch(tp.get("natural_scroll"), lambda v: self.set_value(("touchpad", "natural_scroll"), bool(v)))),
+                 setrow("FOCUS FOLLOWS MOUSE", switch(self.s.get("focus_follows_mouse"), lambda v: self.set_value(("focus_follows_mouse",), bool(v))),
                         "niri only — Wayfire focuses on click" if IN_WF
                         else "hovering a window focuses it (never scrolls the strip)")),
             section("KEYS"),
@@ -834,7 +843,7 @@ class Settings(Gtk.ApplicationWindow):
                         "// window-rule {\n//     match app-id=\"^firefox$\"\n//     default-column-width { proportion 0.66667; }\n// }\n")
         editor = os.environ.get("EDITOR", "nano")
         spawn(["kitty", "--class", "shadow-edit", "-e", "sh", "-c",
-               f'{editor} "$1" && shadow-settings --apply; printf "↵ close"; read _', "sh", EXTRA])
+               f'{editor} "$1" && shadow-config --apply; printf "↵ close"; read _', "sh", EXTRA])
 
     # ================================================================ 鍵 KEYS
     def page_keys(self):
@@ -1183,8 +1192,6 @@ class Settings(Gtk.ApplicationWindow):
         bg(work, self._art_fill)
 
     def _art_fill(self, res):
-        if not isinstance(res, tuple):
-            return
         cat, mine = res
         names = {a["name"].lower() for a in mine}
         for box in (self.art_catalog, self.art_list):
@@ -1291,7 +1298,7 @@ class Settings(Gtk.ApplicationWindow):
         while (c := self.net_list.get_first_child()):
             self.net_list.remove(c)
         self.net_status.set_label(sh([os.path.join(HERE, "shadow-wifi"), "status"]) or "—")
-        if not isinstance(raw, str) or not raw:
+        if not raw:
             self.net_list.append(label("no networks (Wi-Fi off or no adapter)", "dim"))
             return
         nets = {}
@@ -1336,7 +1343,7 @@ class Settings(Gtk.ApplicationWindow):
         self.ask_password(ssid)
 
     def _connected(self, ssid, r):
-        ok, msg = r if isinstance(r, tuple) else (False, str(r))
+        ok, msg = r
         self.notify(f"■ connected to {ssid}" if ok else "▲ " + msg, bad=not ok)
         self.scan_wifi(False)
 
@@ -1410,7 +1417,7 @@ class Settings(Gtk.ApplicationWindow):
         def done(devs):
             while (c := self.bt_list.get_first_child()):
                 self.bt_list.remove(c)
-            if not isinstance(devs, list) or not devs:
+            if not devs:
                 self.bt_list.append(label("no devices — turn Bluetooth on and SCAN", "dim"))
                 return
             for mac, name, conn, paired in sorted(devs, key=lambda d: (not d[2], not d[3], d[1])):
@@ -1430,7 +1437,7 @@ class Settings(Gtk.ApplicationWindow):
                 r.add_css_class("netrow")
                 self.bt_list.append(r)
         self.bt_list.append(label("reading…", "dim"))
-        bg(work, done)
+        bg(work, done, lambda _e: done([]))
 
     def bt_do(self, args):
         bg(lambda: run_ok(["bluetoothctl", *args], timeout=25),
@@ -1494,7 +1501,7 @@ class Settings(Gtk.ApplicationWindow):
                                                              lambda v: set_idle("screen_off", v))),
                          setrow("SUSPEND AFTER", dropdown(DURATIONS, idle.get("suspend", 0), lambda v: set_idle("suspend", v)),
                                 "the screen always locks before sleep"),
-                         setrow("LOCK NOW", button("施錠 LOCK", lambda: spawn(["hyprlock"])))),
+                         setrow("LOCK NOW", button("施錠 LOCK", lambda: spawn([os.path.join(HERE, "shadow-lock")])))),
                     section("BATTERY"), card(*batt),
                     section("SESSION"),
                     card(setrow("SUSPEND", button("SUSPEND", lambda: spawn(["systemctl", "suspend"]))),
@@ -1530,7 +1537,7 @@ class Settings(Gtk.ApplicationWindow):
             gpu = sh("lspci 2>/dev/null | grep -iE 'vga|3d' | head -n1 | cut -d: -f3-")
             cpu = sh("awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo")
             return [("HOST", os.uname().nodename), ("OS", os_name), ("KERNEL", os.uname().release),
-                    (("WAYFIRE", sh(["wayfire", "--version"])) if os.environ.get("SHDNTW_WAYFIRE") == "1"
+                    (("WAYFIRE", sh(["wayfire", "--version"])) if IN_WF
                      else ("NIRI", sh(["niri", "--version"]))), ("CPU", cpu), ("GPU", gpu.strip()), ("MEMORY", mem),
                     ("PACKAGES", pk), ("UPTIME", sh(["uptime", "-p"]).replace("up ", "")),
                     ("shdntw//sakura", sh(["git", "-C", REPO, "log", "-1", "--format=%h %cs"]) or REPO)]
@@ -1538,21 +1545,27 @@ class Settings(Gtk.ApplicationWindow):
         def done(rows):
             while (c := info.get_first_child()):
                 info.remove(c)
-            if not isinstance(rows, list):
-                info.append(label(str(rows), "dim"))
-                return
             for k, v in rows:
                 info.append(setrow(k, label(v or "—", "dim", selectable=True)))
-        bg(work, done)
+
+        def failed(e):
+            while (c := info.get_first_child()):
+                info.remove(c)
+            info.append(label(f"couldn't read this machine's details: {e}", "dim"))
+        bg(work, done, failed)
 
         def rerender():
             r = compositor.apply_all(self.s)
             self.notify(r.line(), bad=not r.ok)
 
         def set_ui(on):
-            self.s["ui"] = "tui" if on else "gui"
-            self.save()
-            sh("pkill -RTMIN+10 waybar")    # the bar's 端 / 窓 mode button
+            mode = "tui" if on else "gui"
+            try:
+                uimode.set_ui(mode)
+            except settings.SettingsError as e:
+                self.notify(f"▲ {e}", bad=True)
+                return
+            self.s["ui"] = self.base["ui"] = mode
             self.notify("■ UI MODE " + ("TERMINAL — hotkeys open shadow-tui" if on else "DESKTOP — hotkeys open these windows"))
 
         return vbox(section("THIS MACHINE"), info,

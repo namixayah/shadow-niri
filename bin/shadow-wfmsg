@@ -13,8 +13,11 @@ own IPC (the ipc + ipc-rules plugins, socket $WAYFIRE_SOCKET) and prints the ans
 
 Wayfire is a floating desktop: every window reports is_floating, and the column actions (widths,
 consume/expel, column order) succeed without doing anything. Workspaces are Wayfire's grid (3×3 by
-default) numbered left to right, top to bottom. Minimized windows sit on a workspace named 箱 at the
-end, the way sakura and sakura-wm show their shelf, so the 箱 shelf works the same everywhere.
+default) numbered left to right, top to bottom. Minimized windows show as a workspace named 箱 at the
+end of each screen's list, which is where shadow-hybrid's 箱 shelf looks for them.
+
+Every failure — Wayfire not running, a plugin missing, the socket dropping, bad action arguments — ends
+as "Error: …" on stderr and exit status 1, never a traceback.
 """
 import json
 import os
@@ -25,9 +28,12 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import compositor, paths, screens  # noqa: E402
+
 BOX = "箱"
-HERE = os.path.dirname(os.path.realpath(__file__))
-STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "shdntw-wayfire.json")
+HERE = paths.bin_dir()
+STATE = os.path.join(paths.runtime_dir(), "shdntw-wayfire.json")
 
 
 class WfError(Exception):
@@ -54,7 +60,10 @@ class Wf:
     def _read(self, n):
         buf = b""
         while len(buf) < n:
-            chunk = self.s.recv(n - len(buf))
+            try:
+                chunk = self.s.recv(n - len(buf))
+            except OSError as e:
+                raise WfError(f"lost the connection to Wayfire: {e}") from e
             if not chunk:
                 raise WfError("Wayfire closed the connection")
             buf += chunk
@@ -62,11 +71,17 @@ class Wf:
 
     def recv(self):
         (n,) = struct.unpack("<I", self._read(4))
-        return json.loads(self._read(n))
+        try:
+            return json.loads(self._read(n))
+        except ValueError as e:
+            raise WfError(f"Wayfire sent something that isn't JSON: {e}") from e
 
     def send(self, method, **data):
         body = json.dumps({"method": method, "data": data}).encode()
-        self.s.sendall(struct.pack("<I", len(body)) + body)
+        try:
+            self.s.sendall(struct.pack("<I", len(body)) + body)
+        except OSError as e:
+            raise WfError(f"lost the connection to Wayfire: {e}") from e
 
     def call(self, method, **data):
         self.send(method, **data)
@@ -275,7 +290,8 @@ def kb_layouts():
     return {"names": names, "current_idx": r.get("layout-index", 0)}
 
 
-def human(kind, val):
+def print_plain(kind, val):
+    """niri msg's answers as text (without --json)."""
     if kind == "windows":
         for w in val:
             print(f'Window ID {w["id"]}:{" (focused)" if w["is_focused"] else ""}\n  Title: "{w["title"]}"\n'
@@ -613,7 +629,7 @@ def a_float_on_top(args):
     call("wm-actions/set-always-on-top", view_id=vid, state=True)
 
 
-def ok(args):
+def no_op_action(args):
     """Column actions: Wayfire floats, so there is nothing to do."""
     return None
 
@@ -623,56 +639,15 @@ def ok(args):
 # "outputs") are applied with wlr-randr: at login, when a screen is plugged in, and whenever Settings
 # saves (it calls `niri msg action load-config-file`). A screen with no saved scale gets one from its
 # pixel density, like sakura: a 14" 2560×1600 laptop panel 1.5, a 27" 4K monitor 1.5, 24" 1080p 1.
-SETTINGS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
-                        "shadow-niri", "settings.json")
-
-
-def auto_scale(name, px_w, mm_w, mm_h):
-    if px_w <= 0 or mm_w < 180 or mm_h < 100:         # no size, or EDID nonsense (16×9 cm as "160×90 mm")
-        return 1.0
-    dpi = px_w / (mm_w / 25.4)
-    laptop = name.startswith(("eDP", "LVDS", "DSI"))
-    s = round((dpi / (135.0 if laptop else 110.0)) * 4) / 4
-    s = min(3.0, max(1.0, s))
-    while s > 1.0 and px_w / s < 1024:
-        s -= 0.25
-    return s
-
-
 def apply_outputs():
+    """Give every screen its saved scale / mode / rotation (screens.configured), or an automatic scale."""
     if not shutil.which("wlr-randr"):
         print("wlr-randr isn't installed — screens keep Wayfire's defaults", file=sys.stderr)
         return 1
-    try:
-        with open(SETTINGS, encoding="utf-8") as f:
-            want_all = json.load(f).get("outputs") or {}
-    except (OSError, ValueError):
-        want_all = {}
-    import re
+    saved = screens.configured()
     rc = 0
     for name, o in randr().items():
-        want = want_all.get(name) or {}
-        cmd = ["wlr-randr", "--output", name]
-        if want.get("off"):
-            cmd.append("--off")
-        else:
-            modes = o.get("modes") or []
-            cur = next((m for m in modes if m.get("current")), None) or \
-                next((m for m in modes if m.get("preferred")), None) or (modes[0] if modes else {})
-            m = re.fullmatch(r"\s*(\d+)\s*[x×]\s*(\d+)(?:\s*@\s*([\d.]+))?.*", str(want.get("mode") or ""))
-            if m:
-                cmd += ["--mode", f"{m[1]}x{m[2]}" + (f"@{float(m[3]):.3f}Hz" if m[3] else "")]
-                px_w = int(m[1])
-            else:
-                px_w = int(cur.get("width") or 0)
-            tf = str(want.get("transform") or "normal")
-            if tf in ("90", "270", "flipped-90", "flipped-270") and cur.get("height"):
-                px_w = int(m[2]) if m else int(cur["height"])   # turned: the short side goes across
-            ps = o.get("physical_size") or {}
-            scale = want.get("scale") or auto_scale(name, px_w, ps.get("width") or 0, ps.get("height") or 0)
-            if tf in ("90", "270", "flipped-90", "flipped-270") and not want.get("scale"):
-                scale = auto_scale(name, int(cur.get("width") or 0), ps.get("width") or 0, ps.get("height") or 0)
-            cmd += ["--on", "--scale", f"{float(scale):g}", "--transform", tf]
+        cmd = ["wlr-randr", "--output", name] + _randr_args(name, o, saved.get(name) or screens.ScreenCfg(name))
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         if r.returncode:
             print(f"{name}: {r.stderr.strip() or 'wlr-randr failed'}", file=sys.stderr)
@@ -680,8 +655,31 @@ def apply_outputs():
     return rc
 
 
+def _randr_args(name, o, want):
+    """wlr-randr options for one screen: o is what wlr-randr reports, want the saved ScreenCfg."""
+    if want.off:
+        return ["--off"]
+    modes = o.get("modes") or []
+    cur = next((m for m in modes if m.get("current")), None) or \
+        next((m for m in modes if m.get("preferred")), None) or (modes[0] if modes else {})
+    args = []
+    mode = want.mode_parts()
+    if mode:
+        w, h, hz = mode
+        args += ["--mode", f"{w}x{h}" + (f"@{hz:.3f}Hz" if hz else "")]
+    else:
+        w, h = int(cur.get("width") or 0), int(cur.get("height") or 0)
+    scale = want.scale
+    if scale is None:
+        ps = o.get("physical_size") or {}
+        # the density is the same whichever way the screen is turned: measure it along the panel's width
+        scale = screens.auto_scale(name, w, ps.get("width") or 0, ps.get("height") or 0)
+    return args + ["--on", "--scale", f"{scale:g}", "--transform", want.transform]
+
+
 def a_load_config(args):
-    """Settings saved: apply the screen settings (the rest of niri's config has no meaning here)."""
+    """`niri msg action load-config-file`: Wayfire reloads wayfire.ini by itself, so only the screens
+    (which aren't in that file) need applying."""
     apply_outputs()
 
 
@@ -716,11 +714,11 @@ ACTIONS = {
     # shdntw//sakura's own, used by shadow-hybrid under Wayfire
     "x-tui-enter": a_tui_enter, "x-tui-leave": a_tui_leave, "x-float-on-top": a_float_on_top,
     # floating desktop: these succeed and change nothing
-    "move-window-to-floating": ok, "move-window-to-tiling": ok, "toggle-window-floating": ok,
-    "set-workspace-name": ok, "unset-workspace-name": ok, "move-column-to-index": ok,
-    "consume-or-expel-window-left": ok, "consume-or-expel-window-right": ok, "expel-window-from-column": ok,
-    "set-column-width": ok, "set-window-height": ok, "move-column-left": ok, "move-column-right": ok,
-    "load-config-file": a_load_config, "center-column": ok,
+    "move-window-to-floating": no_op_action, "move-window-to-tiling": no_op_action, "toggle-window-floating": no_op_action,
+    "set-workspace-name": no_op_action, "unset-workspace-name": no_op_action, "move-column-to-index": no_op_action,
+    "consume-or-expel-window-left": no_op_action, "consume-or-expel-window-right": no_op_action, "expel-window-from-column": no_op_action,
+    "set-column-width": no_op_action, "set-window-height": no_op_action, "move-column-left": no_op_action, "move-column-right": no_op_action,
+    "load-config-file": a_load_config, "center-column": no_op_action,
 }
 
 
@@ -771,13 +769,21 @@ def event_stream(as_json):
 # ---------------------------------------------------------------- main
 def real_niri(argv):
     """`niri validate`, `niri --version`, …: hand them to the real niri (the fallback is installed)."""
-    me = os.path.realpath(__file__)
-    for d in os.environ.get("PATH", "").split(os.pathsep):
-        p = os.path.join(d, "niri")
-        if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.realpath(p) != me:
-            os.execv(p, [p] + argv)
+    exe = compositor.real_niri()
+    if exe:
+        os.execv(exe, [exe] + argv)
     print("niri isn't installed (Wayfire session: only `niri msg` is answered)", file=sys.stderr)
     return 1
+
+
+def split_msg_args(args):
+    """niri msg's own options come before the request: (as_json, request words). A -j inside an action's
+    arguments (e.g. a spawned command's) is left alone."""
+    as_json = False
+    while args and args[0] in ("-j", "--json"):
+        as_json = True
+        args = args[1:]
+    return as_json, list(args)
 
 
 def main(argv):
@@ -787,8 +793,9 @@ def main(argv):
         return outputs_daemon()
     if not argv or argv[0] != "msg":
         return real_niri(argv)
-    args = argv[1:]
-    as_json = opt(args, "-j", "--json", flag=True)
+    as_json, args = split_msg_args(argv[1:])
+    if args and args[0] != "action" and args[-1] in ("-j", "--json"):     # `niri msg windows --json`
+        as_json, args = True, args[:-1]
     if not args:
         print(__doc__)
         return 0
@@ -812,11 +819,14 @@ def main(argv):
             if as_json:
                 print(json.dumps(val, ensure_ascii=False))
             else:
-                human(cmd, val)
+                print_plain(cmd, val)
             return 0
         raise WfError(f"unknown request: {cmd}")
     except WfError as e:
         print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except (ValueError, IndexError, KeyError, TypeError) as e:
+        print(f"Error: bad arguments for {' '.join(args[:2])}: {e}", file=sys.stderr)
         return 1
     except (BrokenPipeError, KeyboardInterrupt):
         return 0

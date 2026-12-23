@@ -23,9 +23,11 @@ fallback() {
 }
 command -v wayfire >/dev/null 2>&1 || fallback "Wayfire isn't installed (./install.sh) — niri instead"
 # regenerate ~/.config/wayfire.ini from the repo's template + 設定 SETTINGS (picks up a `git pull`)
-SETTINGS=$(dirname "$(readlink -f "$LIB/wayfire-bin/niri" 2>/dev/null)" 2>/dev/null)/shadow-settings
-if [ -x "$SETTINGS" ]; then
-  timeout 15 "$SETTINGS" --apply-wayfire >> "$STATE/wayfire.log" 2>&1 || echo "$(date '+%F %T') wayfire.ini not regenerated" >> "$STATE/wayfire.log"
+CONFIG_TOOL=$(command -v shadow-config 2>/dev/null)
+if [ -x "$CONFIG_TOOL" ]; then
+  timeout 15 "$CONFIG_TOOL" --apply-wayfire >> "$STATE/wayfire.log" 2>&1 || echo "$(date '+%F %T') wayfire.ini not regenerated" >> "$STATE/wayfire.log"
+else
+  echo "$(date '+%F %T') shadow-config isn't on PATH (./install.sh) — wayfire.ini kept as it is" >> "$STATE/wayfire.log"
 fi
 CONF=${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini
 [ -f "$CONF" ] || CONF=$LIB/wayfire.ini

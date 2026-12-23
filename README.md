@@ -421,12 +421,12 @@ Every key above can be moved, switched off or replaced, and you can add new ones
 The same from a terminal:
 
 ```sh
-shadow-settings --binds                                 # every hotkey and its state
-shadow-settings --bind Mod+B firefox                    # run a command
-shadow-settings --bind Mod+Alt+3 --action focus-workspace 3
-shadow-settings --rebind Mod+D Mod+Shift+D              # move a built-in key
-shadow-settings --unbind Mod+Q                          # remove yours / switch a built-in off
-shadow-settings --reset-binds
+shadow-config --binds                                   # every hotkey and its state
+shadow-config --bind Mod+B firefox                      # run a command
+shadow-config --bind Mod+Alt+3 --action focus-workspace 3
+shadow-config --rebind Mod+D Mod+Shift+D                # move a built-in key
+shadow-config --unbind Mod+Q                            # remove yours / switch a built-in off
+shadow-config --reset-binds
 ```
 
 ## Not carried over from Shadow TUI
