@@ -16,6 +16,7 @@ Vanta's ArtCraft page (saibatekku): name, command, memory cap, NATIVE (Wayland) 
 Apps are kept in ~/.config/shadow-niri/artcraft.json. They show in 始 START under 芸 ART,
 and on 設定 SETTINGS → 芸 ARTCRAFT.
 """
+import contextlib
 import json
 import os
 import re
@@ -24,14 +25,19 @@ import shutil
 import subprocess
 import sys
 
-CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "shadow-niri")
-ART = os.path.join(CFG, "artcraft.json")
-HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import gtkboot, paths, settings  # noqa: E402
+
+ART = os.path.join(paths.config_dir(), "artcraft.json")
 DEFAULT_MEM = "8G"
 
+
+class ArtcraftError(Exception):
+    """A request that can't be done; main() prints it and exits 1."""
+
 # The Crafting Apps from getartcraft.com/apps: open-source, native Rust apps by the ArtCraft team.
-# Every one is published on GitHub (storytold/<repo>) with an Arch package (.pkg.tar.zst) and SHA256SUMS.txt
-# in each release; the packages are named ai.storyteller.<repo> and install /usr/bin/<repo>.
+# Every one is published on GitHub (storytold/<repo>) with an Arch package (.pkg.tar.zst) in each release;
+# the packages are named ai.storyteller.<repo> and install /usr/bin/<repo>.
 # key/repo, name, what it is
 CRAFT = [
     ("craft-launcher", "ArtCraft Launcher", "installs every Craft app and keeps them up to date"),
@@ -55,7 +61,8 @@ CRAFT = [
     ("artcraft", "ArtCraft Studio", "AI image & video studio"),
 ]
 GH = "https://github.com/storytold/"
-CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "shadow-niri", "artcraft")
+CACHE = os.path.join(paths.cache_dir(), "artcraft")
+NAMES = {k: n for k, n, _d in CRAFT}
 
 
 def load():
@@ -68,19 +75,14 @@ def load():
 
 
 def save(apps):
-    os.makedirs(CFG, exist_ok=True)
-    tmp = ART + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(apps, f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    os.replace(tmp, ART)
+    settings.write_json(ART, apps)
 
 
 def find(apps, name):
     for a in apps:
         if a["name"].lower() == name.lower():
             return a
-    sys.exit(f"no ArtCraft app called {name!r} (shadow-artcraft list)")
+    raise ArtcraftError(f"no ArtCraft app called {name!r} (shadow-artcraft list)")
 
 
 def pkgname(repo):
@@ -123,10 +125,16 @@ def fetch(url, dest):
     os.replace(dest + ".part", dest)
 
 
+def package_name(pkg):
+    """The pacman name inside a package file ('' when pacman can't read it)."""
+    info = subprocess.run(["pacman", "-Qip", pkg], capture_output=True, text=True).stdout
+    return next((ln.split(":", 1)[1].strip() for ln in info.splitlines() if ln.startswith("Name")), "")
+
+
 def download_pkg(repo):
-    """Download the newest Arch package of a Craft app from its own GitHub release (HTTPS).
-    Returns the package path. There is no SHA256SUMS check: the releases' sums files were often missing or
-    stale and blocked updates. pacman still checks that the package is intact before installing it."""
+    """Download the newest Arch package of a Craft app from its own GitHub release (HTTPS) and check that it
+    really is that app, as the root helper does. Returns (package path, version). pacman checks that the
+    package is intact before installing it (the releases' SHA256SUMS files were often missing or stale)."""
     arch = os.uname().machine
     if arch not in ("x86_64", "aarch64"):
         raise RuntimeError(f"no Arch package for {arch}")
@@ -140,114 +148,97 @@ def download_pkg(repo):
     if os.path.getsize(pkg) == 0:
         os.unlink(pkg)
         raise RuntimeError(f"{name}: the download is empty — not installing it")
+    got = package_name(pkg)
+    if got != pkgname(repo):
+        os.unlink(pkg)
+        raise RuntimeError(f"{name} is the package {got!r}, not {pkgname(repo)} — not installing it")
     print(f"  ✓ {name}", flush=True)
     return pkg, ver
-
-
-def rootrun(argv):
-    if os.geteuid() == 0:
-        return subprocess.run(argv).returncode
-    if sys.stdin.isatty() and shutil.which("sudo"):
-        return subprocess.run(["sudo", *argv]).returncode
-    if shutil.which("pkexec"):
-        return subprocess.run(["pkexec", *argv]).returncode
-    return subprocess.run(["sudo", *argv]).returncode
 
 
 ROOT_HELPER = "/usr/lib/shadow-niri/artcraft-root"
 
 
-def install_via_helper(keys, apps, only_newer):
-    """The root helper downloads and verifies the packages itself; polkit lets sudo (wheel) users run it
-    without a password (system/artcraft/49-shdntw-artcraft.rules)."""
-    cat = {c[0]: c for c in CRAFT}
-    todo = []
-    for k in keys:
-        have = installed_version(k)
-        if only_newer and have:
-            try:
-                if latest_release(k)[1] == have:
-                    print(f"  · {cat[k][1]} {have} is the newest")
-                    continue
-            except Exception as e:  # noqa: BLE001
-                print(f"  ✗ {cat[k][1]}: {e}", file=sys.stderr)
-                continue
-        todo.append(k)
-    if not todo:
-        return []
-    print("■ installing" + ("" if os.geteuid() == 0 else " (no password for sudo users)"), flush=True)
-    argv = [ROOT_HELPER, "install", *todo]
-    if os.geteuid() != 0:
-        argv = ["pkexec", *argv]
-    if subprocess.run(argv).returncode != 0:
-        sys.exit("the install didn't finish — see above")
-    done = [k for k in todo if installed_version(k)]
-    for k in done:
-        if k != "craft-launcher":
-            add_entry(apps, cat[k][1], binary_of(k), DEFAULT_MEM, False, pkgname(k))
-    return done
+def as_root(argv):
+    """Run argv as root: directly when we are root, else with sudo at a terminal, else pkexec (its password
+    dialog; polkit lets sudo users run the root helper without one). Returns the exit code."""
+    if os.geteuid() == 0:
+        return subprocess.run(argv).returncode
+    if not (sys.stdin.isatty() and shutil.which("sudo")) and shutil.which("pkexec"):
+        return subprocess.run(["pkexec", *argv]).returncode
+    return subprocess.run(["sudo", *argv]).returncode
+
+
+def needs_install(k, only_newer):
+    """False when an update was asked for and the installed version is already the newest."""
+    have = installed_version(k)
+    if only_newer and have and latest_release(k)[1] == have:
+        print(f"  · {NAMES[k]} {have} is the newest")
+        return False
+    return True
 
 
 def install_craft(keys, apps, only_newer=False):
-    cat = {c[0]: c for c in CRAFT}
-    unknown = [k for k in keys if k not in cat]
+    """Install (or, with only_newer, update) Craft apps and add their 芸 ART entries. Through the root
+    helper when it is installed: it downloads and checks the packages itself, and sudo users need no
+    password for it. Without it, this process downloads and checks them and pacman installs them."""
+    unknown = [k for k in keys if k not in NAMES]
     if unknown:
-        sys.exit("not in the catalog: " + " ".join(unknown) + "  (shadow-artcraft catalog)")
+        raise ArtcraftError("not in the catalog: " + " ".join(unknown) + "  (shadow-artcraft catalog)")
     if not shutil.which("pacman"):
-        sys.exit("the Crafting Apps are packaged for Arch only — on Fedora use their AppImages from getartcraft.com/apps")
-    if os.access(ROOT_HELPER, os.X_OK) and (os.geteuid() == 0 or shutil.which("pkexec")):
-        return install_via_helper(keys, apps, only_newer)
-    pkgs, todo = [], []
+        raise ArtcraftError("the Crafting Apps are packaged for Arch only — on Fedora use their AppImages "
+                            "from getartcraft.com/apps")
+    helper = os.access(ROOT_HELPER, os.X_OK)
+    todo, pkgs = [], []
     for k in keys:
         try:
-            have = installed_version(k)
-            if only_newer and have:
-                _tag, ver = latest_release(k)
-                if ver == have:
-                    print(f"  · {cat[k][1]} {have} is the newest")
-                    continue
-            pkg, _ver = download_pkg(k)
-            pkgs.append(pkg)
+            if not needs_install(k, only_newer):
+                continue
+            if not helper:
+                pkgs.append(download_pkg(k)[0])
             todo.append(k)
-        except Exception as e:  # noqa: BLE001
-            print(f"  ✗ {cat[k][1]}: {e}", file=sys.stderr)
-    if pkgs:
+        except Exception as e:  # noqa: BLE001 - one app's network or package error must not stop the others
+            print(f"  ✗ {NAMES[k]}: {e}", file=sys.stderr)
+    if not todo:
+        return []
+    if helper:
+        print("■ installing" + ("" if os.geteuid() == 0 else " (no password for sudo users)"), flush=True)
+        rc = as_root([ROOT_HELPER, "install", *todo])
+    else:
         print("■ installing (asks your password once)", flush=True)
-        if rootrun(["pacman", "-U", "--needed", "--noconfirm", *pkgs]) != 0:
-            sys.exit("pacman refused the packages — see above")
-        for pkg in pkgs:                                 # installed: don't keep ~100 MB per app in the cache
-            try:
+        rc = as_root(["pacman", "-U", "--needed", "--noconfirm", *pkgs])
+        for pkg in pkgs:                                 # installed or refused: don't keep ~100 MB per app
+            with contextlib.suppress(OSError):
                 os.unlink(pkg)
-            except OSError:
-                pass
-    for k in todo:
-        if k == "craft-launcher":
-            continue                                    # the launcher manages the apps; not a canvas app
-        add_entry(apps, cat[k][1], binary_of(k), DEFAULT_MEM, False, pkgname(k))
-    return todo
+    if rc != 0:
+        raise ArtcraftError("the install didn't finish — see above")
+    done = [k for k in todo if installed_version(k)]
+    for k in done:
+        if k != "craft-launcher":                        # the launcher manages the apps; not a canvas app
+            add_entry(apps, NAMES[k], binary_of(k), DEFAULT_MEM, False, pkgname(k))
+    return done
 
 
 def valid_mem(m):
     m = (m or DEFAULT_MEM).strip().upper()
     if not re.fullmatch(r"\d+(\.\d+)?[KMGT]?", m):
-        sys.exit(f"memory cap like 4G, 8G, 12G — not {m!r}")
+        raise ArtcraftError(f"memory cap like 4G, 8G, 12G — not {m!r}")
     return m
 
 
 # How the Craft apps pick their window system (from their sources): WordCraft's "Automatic" and the apps built on
 # craft's AppSpec (FilmCraft…) open through XWayland whenever DISPLAY is set, because winit 0.30 has no file
-# drag-and-drop on Wayland. Under niri that is xwayland-satellite: blurry on scaled screens, wrong cursor size,
+# drag-and-drop on Wayland. That is Xwayland (or niri's xwayland-satellite): blurry on scaled screens, wrong cursor size,
 # odd focus and clipboard. NATIVE mode tells them to stay on Wayland; VectorCraft still moves to XWayland on its
 # own when a pen tablet is plugged in, since a pen only reaches it there.
 # Each app's own switch, read from its source (docs/artcraft-apps.txt has the whole table).
 CRAFT_WAYLAND_ENV = {"CRAFT_WAYLAND": "1", "WORDCRAFT_WAYLAND": "1", "LIGHTCRAFT_WAYLAND": "1",
                      "DESIGNCRAFT_WAYLAND": "1", "SOUNDCRAFT_WAYLAND": "1", "DECKCRAFT_WAYLAND": "1"}
-LOGDIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri", "artcraft")
+LOGDIR = os.path.join(paths.state_dir(), "artcraft")
 
 
 def launch_env(x11):
-    env = dict(os.environ)
-    env.pop("LD_PRELOAD", None)                       # never hand the drawer's preload to an app
+    env = gtkboot.child_env()                         # never hand the drawer's preload to an app
     env.setdefault("RUST_BACKTRACE", "1")             # a crash leaves its backtrace in the app's log
     if not x11:
         env.update(CRAFT_WAYLAND_ENV)
@@ -255,7 +246,7 @@ def launch_env(x11):
     if os.path.isdir("/sys/module/nvidia"):
         env.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
     if x11:
-        # X11 mode: the app talks to niri's xwayland-satellite only (DISPLAY), never to Wayland directly
+        # X11 mode: the app talks to Xwayland only (DISPLAY), never to Wayland directly
         env.pop("WAYLAND_DISPLAY", None)
         for k in CRAFT_WAYLAND_ENV:                   # any value of the *_WAYLAND switches means Wayland
             env.pop(k, None)
@@ -270,7 +261,7 @@ def launch(a):
     cmd = shlex.split(a["exec"])
     cmd = [c for c in cmd if not (len(c) == 2 and c.startswith("%"))]        # .desktop field codes
     if not cmd or not shutil.which(cmd[0]):
-        sys.exit(f"{a['name']}: {cmd[0] if cmd else '(empty)'} isn't installed — shadow-artcraft install …")
+        raise ArtcraftError(f"{a['name']}: {cmd[0] if cmd else '(empty)'} isn't installed — shadow-artcraft install …")
     mem = valid_mem(a.get("mem"))
     unit = "artcraft-" + re.sub(r"[^a-z0-9]+", "-", a["name"].lower()).strip("-")
     scope = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}-{os.getpid()}",
@@ -329,71 +320,95 @@ def add_entry(apps, name, cmd, mem=DEFAULT_MEM, x11=False, icon=None):
     apps.append(e)
 
 
+def cmd_list(apps, rest):
+    if "--json" in rest:
+        print(json.dumps(apps, ensure_ascii=False))
+        return
+    for a in apps:
+        print(f"  {a['name']:<20} {'X11' if a.get('x11') else 'NATIVE':<7} cap {a.get('mem', DEFAULT_MEM):<5} {a['exec']}")
+    if not apps:
+        print("  no ArtCraft apps yet — shadow-artcraft catalog, then: shadow-artcraft install photocraft …")
+
+
+def cmd_catalog(_apps, rest):
+    rows = [dict(key=k, name=n, about=d, icon=pkgname(k), installed=installed_version(k)) for k, n, d in CRAFT]
+    if "--json" in rest:
+        print(json.dumps(rows, ensure_ascii=False))
+        return
+    for r in rows:
+        print(f"  {'✓' if r['installed'] else ' '} {r['key']:<15} {r['name']:<18} {r['about']}"
+              + (f"  ({r['installed']})" if r['installed'] else ""))
+
+
+def cmd_install(apps, rest, update=False):
+    keys = [k.lower() for k in rest if not k.startswith("-")]
+    if update and not keys:
+        keys = [k for k in NAMES if installed_version(k)]
+        if not keys:
+            print("  no Craft apps installed yet")
+            return
+    if not keys:
+        raise ArtcraftError("which? shadow-artcraft catalog   (or: shadow-artcraft install all)")
+    if keys == ["all"]:
+        keys = [k for k in NAMES if k != "artcraft"]
+    done = install_craft(keys, apps, only_newer=update)
+    save(apps)
+    if done:
+        print("■ ready in 始 START → 芸 ART: " + ", ".join(NAMES[k] for k in done))
+
+
+def cmd_add(apps, rest):
+    x11 = "--x11" in rest
+    rest = [r for r in rest if r != "--x11"]
+    if len(rest) < 2:
+        raise ArtcraftError("shadow-artcraft add NAME COMMAND [MEM] [--x11]")
+    add_entry(apps, rest[0], rest[1], rest[2] if len(rest) > 2 else DEFAULT_MEM, x11)
+    save(apps)
+    print(f"■ added {rest[0]}")
+
+
+def cmd_remove(apps, rest):
+    a = find(apps, " ".join(rest))
+    apps.remove(a)
+    save(apps)
+    print(f"■ removed {a['name']} (the program itself stays installed)")
+
+
+def cmd_set(apps, rest):
+    if len(rest) < 3 or rest[1] not in ("mem", "mode"):
+        raise ArtcraftError("shadow-artcraft set NAME mem 12G | mode x11 | mode native")
+    a = find(apps, rest[0])
+    if rest[1] == "mem":
+        a["mem"] = valid_mem(rest[2])
+    else:
+        a["x11"] = rest[2].lower() == "x11"
+    save(apps)
+
+
+COMMANDS = {
+    "list": cmd_list, "catalog": cmd_catalog, "install": cmd_install,
+    "update": lambda apps, rest: cmd_install(apps, rest, update=True),
+    "add": cmd_add, "remove": cmd_remove, "set": cmd_set,
+    "launch": lambda apps, rest: launch(find(apps, " ".join(rest))),
+}
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0
     cmd, rest = argv[0], argv[1:]
-    apps = load()
-    if cmd == "list":
-        if "--json" in rest:
-            print(json.dumps(apps, ensure_ascii=False))
-        for a in ([] if "--json" in rest else apps):
-            print(f"  {a['name']:<20} {'X11' if a.get('x11') else 'NATIVE':<7} cap {a.get('mem', DEFAULT_MEM):<5} {a['exec']}")
-        if not apps and "--json" not in rest:
-            print("  no ArtCraft apps yet — shadow-artcraft catalog, then: shadow-artcraft install krita …")
-    elif cmd == "catalog":
-        rows = [dict(key=k, name=n, about=d, icon=pkgname(k), installed=installed_version(k))
-                for k, n, d in CRAFT]
-        if "--json" in rest:
-            print(json.dumps(rows, ensure_ascii=False))
-        else:
-            for r in rows:
-                print(f"  {'✓' if r['installed'] else ' '} {r['key']:<15} {r['name']:<18} {r['about']}"
-                      + (f"  ({r['installed']})" if r['installed'] else ""))
-    elif cmd in ("install", "update"):
-        keys = [k.lower() for k in rest if not k.startswith("-")]
-        if cmd == "update" and not keys:
-            keys = [k for k, _n, _d in CRAFT if installed_version(k)]
-            if not keys:
-                print("  no Craft apps installed yet")
-                return 0
-        if not keys:
-            sys.exit("which? shadow-artcraft catalog   (or: shadow-artcraft install all)")
-        if keys == ["all"]:
-            keys = [k for k, _n, _d in CRAFT if k != "artcraft"]
-        done = install_craft(keys, apps, only_newer=(cmd == "update"))
-        save(apps)
-        if done:
-            print("■ ready in 始 START → 芸 ART: " + ", ".join(dict((k, n) for k, n, _d in CRAFT)[k] for k in done))
-    elif cmd == "add":
-        if len(rest) < 2:
-            sys.exit("shadow-artcraft add NAME COMMAND [MEM] [--x11]")
-        x11 = "--x11" in rest
-        rest = [r for r in rest if r != "--x11"]
-        add_entry(apps, rest[0], rest[1], rest[2] if len(rest) > 2 else DEFAULT_MEM, x11)
-        save(apps)
-        print(f"■ added {rest[0]}")
-    elif cmd == "remove":
-        a = find(apps, " ".join(rest))
-        apps.remove(a)
-        save(apps)
-        print(f"■ removed {a['name']} (the program itself stays installed)")
-    elif cmd == "set":
-        if len(rest) < 3:
-            sys.exit("shadow-artcraft set NAME mem 12G | mode x11 | mode native")
-        a = find(apps, rest[0])
-        if rest[1] == "mem":
-            a["mem"] = valid_mem(rest[2])
-        elif rest[1] == "mode":
-            a["x11"] = rest[2].lower() == "x11"
-        else:
-            sys.exit("set NAME mem SIZE | set NAME mode x11|native")
-        save(apps)
-    elif cmd == "launch":
-        launch(find(apps, " ".join(rest)))
-    else:
-        sys.exit(f"unknown: {cmd} (shadow-artcraft --help)")
+    if cmd not in COMMANDS:
+        print(f"shadow-artcraft: unknown command {cmd} (shadow-artcraft --help)", file=sys.stderr)
+        return 2
+    try:
+        COMMANDS[cmd](load(), rest)
+    except ArtcraftError as e:
+        print(f"shadow-artcraft: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"shadow-artcraft: {e}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -179,12 +179,17 @@ class TUI:
                        PRISM[i % 4], ("page", i + 1)))
         return it
 
+    def art_apps(self):
+        """The 芸 ART entries (shadow-artcraft list --json), asked once per refresh."""
+        if "art" not in self.cache:
+            self.cache["art"] = json_of(tool("shadow-artcraft"), "list", "--json") or []
+        return self.cache["art"]
+
     def items_apps(self):
         if "apps" not in self.cache:
             self.cache["apps"] = desktop.apps()
-            self.cache["art"] = json_of(tool("shadow-artcraft"), "list", "--json")
         out = []
-        for a in self.cache.get("art") or []:
+        for a in self.art_apps():
             out.append(("芸 " + a.get("name", "?"), "ArtCraft · " + str(a.get("mem", "")), "ember",
                         ("art", a.get("name"))))
         for a in self.cache["apps"]:
@@ -298,7 +303,7 @@ class TUI:
                 if not graphical():
                     self.msg = "▲ ArtCraft apps need the desktop"
                     return
-                names = [x.get("name") for x in json_of(tool("shadow-artcraft"), "list", "--json")]
+                names = [x.get("name") for x in self.art_apps()]
                 name = next((n for n in names if n and n.lower().replace(" ", "") == c["name"].lower().replace(" ", "")),
                             c["name"])
                 self.detach([tool("shadow-artcraft"), "launch", name])
