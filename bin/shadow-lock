@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shadow-lock — 施錠 the lock screen on niri, drawn like the one built into sakura.
+"""shadow-lock — 施錠 the shdntw//sakura lock screen (Wayfire and the niri fallback).
 
 It locks with the Wayland session-lock protocol (ext-session-lock, through gtk4-layer-shell 1.1+): the
 compositor itself keeps everything hidden until the password is right, and if this program ever crashes the
@@ -15,8 +15,9 @@ import os
 import sys
 import threading
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import auth, gtkboot  # noqa: E402
+
 PREVIEW = "--preview" in sys.argv
 
 if any(a in ("-h", "--help") for a in sys.argv[1:]):
@@ -34,19 +35,14 @@ def fallback(why):
     sys.exit(1)
 
 
-LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
-                               "/usr/lib64/libgtk4-layer-shell.so") if os.path.exists(p)), "")
-if not PREVIEW and LAYER_LIB and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
-    env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
-    os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
-os.environ.pop("LD_PRELOAD", None)
+gtkboot.preload_layer_shell(want=not PREVIEW)
 
 try:
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
     from gi.repository import Gdk, GLib, Gtk
-    import shadow_authui as ui
+    from shdntw import authui as ui
 except (ImportError, ValueError) as e:
     fallback(f"no GTK 4 ({e})")
 
@@ -64,27 +60,25 @@ if not PREVIEW:
 class Locker(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.shdntw.sakura.Lock")   # unique: a second shadow-lock just exits
-        self.user = ui.user_name()
+        self.user = auth.user_name()
         self.input = ""
-        self.status = ui.IDLE
+        self.status = auth.IDLE
         self.tries = 0
         self.areas = []
         self.lock = None
-        self.service = ui.pam_service()
+        self.problem = ""
+        self.service = auth.pam_service()
 
     def notice(self):
+        if self.problem:
+            return f"CAN'T CHECK THE PASSWORD: {self.problem.upper()} · RUN  shadow-fix login  FROM A CONSOLE"
         if self.tries >= 3:
             return "LOCKED OUT AFTER TOO MANY TRIES? WAIT, OR RUN  shadow-fix login  FROM A CONSOLE"
         return ""
 
-    def caps(self):
-        try:
-            return Gdk.Display.get_default().get_default_seat().get_keyboard().get_caps_lock_state()
-        except AttributeError:
-            return False
-
     def draw(self, _area, cr, W, H):
-        ui.draw_lock(cr, W, H, len(self.input), self.status, self.user, self.caps(), self.notice())
+        ui.draw_lock(cr, W, H, self.user, ui.FieldView(len(self.input), self.status, ui.caps_lock_on()),
+                     self.notice())
 
     def redraw(self):
         for a in self.areas:
@@ -108,25 +102,29 @@ class Locker(Gtk.Application):
         return w
 
     def key(self, _ctl, keyval, _code, state):
-        if self.status == ui.CHECKING:
+        if self.status == auth.CHECKING:
             return True
         uc = Gdk.keyval_to_unicode(keyval)
-        self.input, what = ui.edit(self.input, keyval, chr(uc) if uc else None, bool(state & Gdk.ModifierType.CONTROL_MASK))
-        if what == "submit" and self.input:
-            self.status = ui.CHECKING
+        self.input, what = auth.edit(self.input, Gdk.keyval_name(keyval) or "", chr(uc) if uc else None,
+                                     bool(state & Gdk.ModifierType.CONTROL_MASK))
+        if what == auth.SUBMIT and self.input:
+            self.status = auth.CHECKING
             pw, self.input = self.input, ""
             threading.Thread(target=self.check, args=(pw,), daemon=True).start()
-        elif what == "cancel":
-            self.input, self.status = "", ui.IDLE
-        elif what == "edited":
-            self.status = ui.IDLE
+        elif what == auth.CANCEL:
+            self.input, self.status = "", auth.IDLE
+        elif what == auth.EDITED:
+            self.status = auth.IDLE
         self.redraw()
         return True
 
     def check(self, pw):
         try:
-            ok = ui.pam_check(self.user, pw, self.service)
-        except OSError:
+            ok = auth.pam_check(self.user, pw, self.service)
+        except auth.CheckUnavailable as e:
+            # the screen stays locked; say why instead of pretending the password was wrong
+            print(f"shadow-lock: {e}", file=sys.stderr)
+            self.problem = str(e)
             ok = False
         GLib.idle_add(self.checked, ok)
 
@@ -139,7 +137,7 @@ class Locker(Gtk.Application):
                 self.lock.unlock()          # the compositor shows the desktop again; "unlocked" ends the program
         else:
             self.tries += 1
-            self.status = ui.WRONG
+            self.status = auth.WRONG
             self.redraw()
         return False
 

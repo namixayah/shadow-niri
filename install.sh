@@ -104,7 +104,7 @@ system_part() {
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
   # on PATH for everything niri spawns, unlike ~/.local/bin
   for t in "$HERE"/bin/*; do
-    [[ -f $t && $t != *.py ]] || continue        # shadow_authui.py etc. are libraries, not commands
+    [[ -f $t && -x $t ]] || continue          # commands only (shared code lives in lib/shdntw)
     $SUDO ln -sfn "$t" "/usr/local/bin/$(basename "$t")"
   done
 
