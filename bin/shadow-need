@@ -9,9 +9,8 @@
 # otherwise (hotkeys, the dock, login). Exit 0 when everything is there afterwards.
 set -uo pipefail
 
-CORE=(niri waybar swaync swaybg swayidle hyprlock fuzzel kitty jq librsvg libnotify python python-gobject python-cairo gtk4
-      gtk4-layer-shell papirus-icon-theme adwaita-icon-theme xwayland-satellite polkit-gnome
-      xdg-desktop-portal-gnome xdg-desktop-portal-gtk ttf-jetbrains-mono noto-fonts noto-fonts-cjk noto-fonts-emoji)
+PKGTOOL="$(dirname "$(readlink -f "$0")")/shadow-pkg"
+mapfile -t CORE < <("$PKGTOOL" list core)       # system/packages.txt, [core]
 # command → package, for the commands whose package has another name
 declare -A PKG_OF=([rsvg-convert]=librsvg [notify-send]=libnotify [python3]=python [pkexec]=polkit
                    [gtk-update-icon-cache]=gtk-update-icon-cache [nmcli]=networkmanager [wpctl]=wireplumber
@@ -24,10 +23,10 @@ mode=cmd
 for a in "$@"; do
   case $a in
     --pkg) mode=pkg ;;
-    --core) for p in "${CORE[@]}"; do "$(dirname "$(readlink -f "$0")")/shadow-pkg" has "$p" || add "$p"; done ;;
+    --core) for p in "${CORE[@]}"; do "$PKGTOOL" has "$p" || add "$p"; done ;;
     -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)
-      if [[ $mode == pkg ]]; then "$(dirname "$(readlink -f "$0")")/shadow-pkg" has "$a" || add "$a"
+      if [[ $mode == pkg ]]; then "$PKGTOOL" has "$a" || add "$a"
       else
         c=${a%%:*}; p=${a#*:}; [[ $p == "$a" ]] && p=${PKG_OF[$c]:-$c}
         command -v "$c" >/dev/null 2>&1 || add "$p"
@@ -35,7 +34,6 @@ for a in "$@"; do
   esac
 done
 (( ${#missing[@]} )) || exit 0
-PKGTOOL="$(dirname "$(readlink -f "$0")")/shadow-pkg"
 if ! command -v pacman >/dev/null; then
   # Fedora and others: shadow-pkg maps the Arch names and installs with dnf (no GUI needed)
   command -v dnf >/dev/null || { echo "missing: ${missing[*]} (no pacman or dnf to install them)" >&2; exit 1; }

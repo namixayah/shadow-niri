@@ -41,7 +41,7 @@ fi
 
 # ------------------------------------------------------------------ 2. packages
 head_ "PACKAGES"
-NEED=(python python-gobject gtk4 gtk4-layer-shell papirus-icon-theme jq swaybg swayidle libnotify librsvg)
+mapfile -t NEED < <("$REPO/bin/shadow-pkg" list core)     # system/packages.txt, [core]
 MISSING=()
 for p in "${NEED[@]}"; do "$REPO/bin/shadow-pkg" has "$p" || MISSING+=("$p"); done
 if (( ${#MISSING[@]} )); then

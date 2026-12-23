@@ -50,33 +50,8 @@ if [[ $DISTRO == unknown ]]; then
 fi
 in_chroot() { systemd-detect-virt --chroot >/dev/null 2>&1; }
 
-PKGS=(
-  # compositors + session: Wayfire (the shdntw//sakura desktop) and niri (the fallback)
-  wayfire xdg-desktop-portal-wlr wlr-randr slurp
-  niri xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-portal-gtk polkit-gnome
-  gnome-keyring xdg-utils
-  # shell: bars, launcher, notifications + quick settings, lock, idle, wallpaper
-  waybar fuzzel swaync hyprlock swayidle swaybg libnotify
-  # 始 app drawer + 設定 settings (GTK4 / Python), icons for the drawer, dock and launcher
-  python python-gobject python-cairo gtk4 gtk4-layer-shell papirus-icon-theme
-  # apps' windows on niri: Qt native on Wayland, dark GTK3 theme, one cursor theme, clipboard tools
-  qt5-wayland qt6-wayland adw-gtk-theme adwaita-icon-theme wl-clipboard
-  # terminal + TUI apps
-  kitty zsh starship btop yazi fastfetch
-  # network (UC-Secure / eduroam), audio, power, brightness, Bluetooth
-  networkmanager network-manager-applet iw curl pipewire pipewire-pulse wireplumber libpulse pavucontrol
-  # sound on Intel Core Ultra laptops (Dell 14 Plus…): the DSP firmware, ALSA's speaker / mic config, ALSA apps
-  pipewire-alsa rtkit alsa-utils alsa-ucm-conf sof-firmware alsa-firmware
-  power-profiles-daemon brightnessctl bluez bluez-utils
-  # helpers the Shadow tools use
-  pacman-contrib jq librsvg git pciutils
-  # ファイル FILES: trash, drives, phones and network shares (gvfs), mounting without root (udisks2)
-  gvfs udisks2
-  # 撮影 shadow-shot: grim is the fallback when the compositor can't capture itself
-  grim
-  # fonts: mono + Japanese labels, plus Latin + emoji so Discord / Firefox never show boxes
-  ttf-jetbrains-mono ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
-)
+# every package of system/packages.txt (shared with shadow-need --core and shadow-doctor)
+mapfile -t PKGS < <("$HERE/bin/shadow-pkg" list)
 
 # ------------------------------------------------------------------ system part (root)
 system_part() {
@@ -109,7 +84,7 @@ system_part() {
   done
 
   # 施錠 the lock screen's password rules, and passwordless ArtCraft installs for sudo (wheel) users: only the
-  # root helper that installs the Craft apps' own checksum-verified packages (system/artcraft/)
+  # root helper that installs only the Craft apps' own packages, checked by name (system/artcraft/)
   echo "■ lock screen (PAM) · ArtCraft installs without a password for sudo users"
   $SUDO install -Dm644 "$HERE/system/pam.d-shadow-lock" /etc/pam.d/shadow-lock
   # 選 the file chooser every app gets (portal backend: ファイル FILES, or yazi in TUI mode; no Nautilus)

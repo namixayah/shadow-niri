@@ -1,0 +1,37 @@
+# shdntw//sakura — the system packages, named the Arch way (shadow-pkg translates them for Fedora).
+# One list for install.sh (every group), shadow-need --core and shadow-doctor (the [core] group).
+# A line is a package; # starts a comment. `shadow-pkg list [GROUP…]` prints them.
+
+[core]
+# what the desktop needs to start and draw itself: Wayfire, the niri fallback, bar, notifications,
+# lock, idle, wallpaper, the GTK tools (drawer, settings, shelf), portals, password prompts
+wayfire wlr-randr xdg-desktop-portal-wlr
+niri xwayland-satellite
+xdg-desktop-portal-gnome xdg-desktop-portal-gtk polkit-gnome gnome-keyring
+waybar swaync hyprlock swayidle swaybg fuzzel kitty libnotify
+python python-gobject python-cairo gtk4 gtk4-layer-shell
+papirus-icon-theme adwaita-icon-theme
+jq librsvg
+ttf-jetbrains-mono noto-fonts noto-fonts-cjk noto-fonts-emoji
+
+[session]
+# around the desktop: links, apps' windows on Wayland (Qt, dark GTK3, cursor), clipboard, screenshots
+xdg-utils slurp grim wl-clipboard
+qt5-wayland qt6-wayland adw-gtk-theme
+
+[terminal]
+# the terminal and its TUI apps
+zsh starship btop yazi fastfetch ttf-jetbrains-mono-nerd
+
+[hardware]
+# network (UC-Secure / eduroam), audio, power, brightness, Bluetooth
+networkmanager network-manager-applet iw curl
+pipewire pipewire-pulse wireplumber libpulse pavucontrol
+# sound on Intel Core Ultra laptops (Dell 14 Plus…): the DSP firmware, ALSA's speaker / mic config
+pipewire-alsa rtkit alsa-utils alsa-ucm-conf sof-firmware alsa-firmware
+power-profiles-daemon brightnessctl bluez bluez-utils
+
+[tools]
+# helpers the Shadow tools use; ファイル FILES: trash, drives, phones, network shares, mounting without root
+pacman-contrib git pciutils
+gvfs udisks2

@@ -8,7 +8,9 @@
 #   shadow-pkg has PKG                 exit 0 when installed
 #   shadow-pkg name PKG                the distro's name for it (empty: not packaged there)
 #   shadow-pkg version PKG             the installed version
+#   shadow-pkg list [GROUP…]           the desktop's packages (system/packages.txt; no group: all of them)
 set -uo pipefail
+LIST=$(dirname "$(readlink -f "$0")")/../system/packages.txt
 
 distro() {
   local id="" like=""
@@ -107,6 +109,16 @@ install() {
   esac
 }
 
+# the packages of the named groups of system/packages.txt (all groups when none is named)
+list() {
+  [[ -r $LIST ]] || { echo "shadow-pkg: no package list at $LIST" >&2; return 1; }
+  awk -v want=" $* " '
+    { sub(/#.*/, "") }
+    /^\[[a-z]+\]$/ { group = substr($0, 2, length($0) - 2); next }
+    want == "  " || index(want, " " group " ") { for (i = 1; i <= NF; i++) print $i }
+  ' "$LIST"
+}
+
 case ${1:-} in
   distro)  echo "$D" ;;
   name)    shift; for p in "$@"; do name "$p"; done ;;
@@ -114,6 +126,7 @@ case ${1:-} in
   version) shift; n=$(name "$1"); case $D in arch) pacman -Q "$n" 2>/dev/null | awk '{print $2}' ;;
                                               fedora) rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$n" 2>/dev/null ;; esac ;;
   install) shift; install "$@" ;;
-  -h|--help|"") sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  list)    shift; list "$@" ;;
+  -h|--help|"") sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "shadow-pkg: unknown command $1" >&2; exit 2 ;;
 esac
