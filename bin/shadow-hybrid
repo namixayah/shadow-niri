@@ -921,6 +921,76 @@ def heal_services():
         notify("■ SESSION REPAIRED", "started " + ", ".join(healed))
 
 
+class Daemon:
+    """The session's background part: keeps the shelf window running, floats new windows over the text
+    panes in TUI mode, and restarts missing notification / password services now and then."""
+    SHELF_RESTARTS = 4                 # at most this many shelf restarts a minute
+    HEAL_EVERY = 300
+
+    def __init__(self):
+        self.me = os.path.realpath(__file__)
+        self.shelf = None
+        self.restarts = []
+        self.known = set()             # window ids seen, so only new windows are floated
+        self.heal_at = time.time() + 12
+
+    def keep_shelf(self):
+        if self.shelf is not None and self.shelf.poll() is None:
+            return
+        now = time.time()
+        self.restarts = [t for t in self.restarts if now - t < 60] + [now]
+        if len(self.restarts) <= self.SHELF_RESTARTS:
+            self.shelf = subprocess.Popen([sys.executable, self.me, "shelf"], stdin=subprocess.DEVNULL)
+
+    def on_window(self, w):
+        if w["id"] in self.known:
+            return
+        self.known.add(w["id"])
+        if mode() == "tui" and not is_term(w) and not never(w):
+            soft("x-float-on-top", "--id", str(w["id"]))
+
+    def on_event(self, e):
+        if "WindowsChanged" in e:
+            self.known = {w["id"] for w in e["WindowsChanged"]["windows"]}
+        elif "WindowOpenedOrChanged" in e:
+            self.on_window(e["WindowOpenedOrChanged"]["window"])
+        elif "WindowClosed" in e:
+            self.known.discard(e["WindowClosed"]["id"])
+        if time.time() > self.heal_at:
+            self.heal_at = time.time() + self.HEAL_EVERY
+            heal_services()
+        self.keep_shelf()
+
+    def follow_events(self):
+        """Read the compositor's event stream until it ends. False when it can't be started."""
+        try:
+            ev = subprocess.Popen(["niri", "msg", "--json", "event-stream"], stdout=subprocess.PIPE, text=True)
+        except OSError as e:
+            log("daemon: event stream:", e)
+            return False
+        for line in ev.stdout:
+            try:
+                self.on_event(json.loads(line))
+            except ValueError:
+                continue
+        ev.wait()
+        return True
+
+    def run(self):
+        time.sleep(1.5)
+        if mode() == "tui":
+            try:
+                enter_tui()
+            except NiriError as e:
+                log("daemon tui:", e)
+        self.keep_shelf()
+        while self.follow_events():
+            if niri.try_msg("version") is None:
+                return 0               # the compositor is gone: the session ended
+            time.sleep(1)
+        return 1
+
+
 def cmd_daemon(_args):
     if not hybrid_session():
         return 0                       # niri fallback: plain niri, nothing to do
@@ -931,58 +1001,7 @@ def cmd_daemon(_args):
     except OSError:
         return 0                       # one daemon per session
     log("daemon: started in the", session.kind(), "session")
-    me = os.path.realpath(__file__)
-    shelf = None
-    restarts = []
-
-    def keep_shelf():
-        nonlocal shelf
-        if shelf is None or shelf.poll() is not None:
-            now = time.time()
-            restarts[:] = [t for t in restarts if now - t < 60] + [now]
-            if len(restarts) > 4:
-                return
-            shelf = subprocess.Popen([sys.executable, me, "shelf"], stdin=subprocess.DEVNULL)
-
-    time.sleep(1.5)
-    if mode() == "tui":
-        try:
-            enter_tui()
-        except NiriError as e:
-            log("daemon tui:", e)
-    keep_shelf()
-    healed_at = time.time() + 12
-    known = set()
-    while True:
-        try:
-            ev = subprocess.Popen(["niri", "msg", "--json", "event-stream"], stdout=subprocess.PIPE, text=True)
-        except OSError as e:
-            log("daemon: event stream:", e)
-            return 1
-        for line in ev.stdout:
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if "WindowsChanged" in e:
-                known = {w["id"] for w in e["WindowsChanged"]["windows"]}
-            elif "WindowOpenedOrChanged" in e:
-                w = e["WindowOpenedOrChanged"]["window"]
-                if w["id"] not in known:
-                    known.add(w["id"])
-                    if mode() == "tui" and not is_term(w) and not never(w):
-                        soft("x-float-on-top", "--id", str(w["id"]))
-            elif "WindowClosed" in e:
-                known.discard(e["WindowClosed"]["id"])
-            if time.time() > healed_at:
-                healed_at = time.time() + 300
-                heal_services()
-            keep_shelf()
-        ev.wait()
-        if subprocess.run(["niri", "msg", "version"], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode != 0:
-            return 0                   # the compositor is gone: the session ended
-        time.sleep(1)
+    return Daemon().run()
 
 
 # ---------------------------------------------------------------- GTK: shelf + palette
