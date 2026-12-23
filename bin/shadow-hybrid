@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""shadow-hybrid — the shdntw//sakura HYBRID layer on niri: terminal (端 TUI) and windowed (窓 GUI)
-apps side by side, one window with two faces, a cube shelf, and a whole-screen TUI mode.
+"""shadow-hybrid — the HYBRID layer of the shdntw//sakura Wayfire session: terminal (端 TUI) and windowed
+(窓 GUI) apps side by side, one app with two faces, a shelf for minimized windows, and a whole-screen TUI mode.
 
   shadow-hybrid flip [--column|--workspace]   swap the focused window for its twin  (Mod+X)
-  shadow-hybrid cube                           put the focused window on the shelf    (Mod+Z)
-  shadow-hybrid restore [ID]                   bring a cube back, newest first        (Mod+Shift+Z)
-  shadow-hybrid shelf [--toggle]               the cube shelf (started by the daemon) (Mod+Alt+Z hides it)
-  shadow-hybrid palette                        open anything, in either face          (Mod+P)
-  shadow-hybrid below [--cancel]               the next window opens below this one   (Mod+B)
-  shadow-hybrid mode [gui|hybrid|tui|cycle]    print or set the mode                  (Mod+Ctrl+T cycles)
-  shadow-hybrid status [--waybar]              mode + cubes (the bar's 端/窓 button)
+  shadow-hybrid cube                           minimize the focused window to the shelf (Mod+Z)
+  shadow-hybrid restore [ID]                   bring a window back, newest first     (Mod+Shift+Z)
+  shadow-hybrid shelf [--toggle]               the shelf (started by the daemon)     (Mod+Alt+Z)
+  shadow-hybrid palette                        open anything, in either face         (Mod+P)
+  shadow-hybrid below [--cancel]               niri: the next window opens below this one (Mod+B)
+  shadow-hybrid mode [gui|hybrid|tui|cycle]    print or set the mode                 (Mod+Ctrl+T cycles)
+  shadow-hybrid status [--waybar]              mode + shelf count (the bar's 端/窓 button)
   shadow-hybrid textbar                        the text bar of TUI mode (runs in a kitty panel)
-  shadow-hybrid daemon                         started by niri; only runs in the hybrid session
-  shadow-hybrid stop                           turn the hybrid layer off now: plain niri again
+  shadow-hybrid daemon                         started by the session; runs only under Wayfire
+  shadow-hybrid stop                           turn the layer off until the next login
   shadow-hybrid check                          what works, what's missing
 
-It is a layer on niri, not a new compositor: every niri key, window rule, portal, password prompt and
-notification works exactly as in plain niri. The login entry "shdntw//sakura hybrid" starts niri with
-this layer; plain "niri" in the same list is the fallback. If the layer fails, niri keeps running.
-Faces of your own: ~/.config/shadow-niri/faces.json (see FACES below for the shape).
+Words: the SHELF holds minimized windows; each one is drawn on it as a CUBE showing its face (端 / 窓).
+Under Wayfire a shelved window is really minimized (shadow-wfmsg lists them on a workspace named 箱); in
+the niri fallback session there is no minimize, so `cube` moves the window to a workspace named 箱 and
+`restore` brings it back — the daemon, TUI mode and the drawn shelf don't run there.
+
+It is a layer, not a compositor: keys, window rules, portals, password prompts and notifications are the
+compositor's. If the layer fails, the desktop keeps running. Your own faces: ~/.config/shadow-niri/faces.json
+(see FACES below for the shape); windows it must never touch: "hybrid_never" in settings.json.
 """
 import fcntl
 import json
@@ -31,18 +35,17 @@ import sys
 import time
 import unicodedata
 
-HOME = os.path.expanduser("~")
-CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "shadow-niri")
-SETTINGS = os.path.join(CFG, "settings.json")
-RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-SDIR = os.path.join(RUN, "shdntw-hybrid")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import desktop, gtkboot, niri, paths, runlog, session, settings, uimode  # noqa: E402
+from shdntw.niri import NiriError  # noqa: E402
+
+HOME = paths.HOME
+CFG = paths.config_dir()
+SDIR = os.path.join(paths.runtime_dir(), "shdntw-hybrid")
 STATE = os.path.join(SDIR, "state.json")
-MARK = os.path.join(RUN, "shdntw-hybrid.session")     # written by the login entry, eaten by the daemon
-ACTIVE = os.path.join(RUN, "shdntw-hybrid.active")    # holds NIRI_SOCKET of the hybrid session
-LOGDIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "shadow-niri")
-LOG = os.path.join(LOGDIR, "shadow-hybrid.log")
-BOX = "箱"                                              # the shelf: a named niri workspace at the end
-MODES = ("gui", "hybrid", "tui")
+LOG = runlog.log_path("shadow-hybrid")
+BOX = "箱"                                              # the workspace name the shelf lives on
+MODES = uimode.HYBRID_MODES
 TERM_IDS = re.compile(r"^(kitty|foot|footclient|Alacritty|alacritty|org\.wezfurlong\.wezterm|"
                       r"com\.mitchellh\.ghostty|shdntw\.tui\..*|shadow-tui|shadow-net|shadow-update|"
                       r"shadow-widgets|shadow-tasks)$")
@@ -69,7 +72,8 @@ def never(w):
     app, title = w.get("app_id") or "", w.get("title") or ""
     if re.match(NEVER_IDS, app) or re.match(NEVER_TITLES, title):
         return True
-    for rx in read_settings().get("hybrid_never", []) if isinstance(read_settings().get("hybrid_never"), list) else []:
+    extra = settings.get("hybrid_never", [])
+    for rx in extra if isinstance(extra, list) else []:
         try:
             if re.search(rx, app) or re.search(rx, title):
                 return True
@@ -141,12 +145,7 @@ def load_faces():
 
 # ---------------------------------------------------------------- small helpers
 def log(*a):
-    try:
-        os.makedirs(LOGDIR, exist_ok=True)
-        with open(LOG, "a") as f:
-            f.write(time.strftime("%F %T ") + " ".join(str(x) for x in a) + "\n")
-    except OSError:
-        pass
+    runlog.log("shadow-hybrid", *a)
 
 
 def notify(title, body="", urgent=False):
@@ -160,86 +159,51 @@ def notify(title, body="", urgent=False):
     subprocess.run(cmd + [title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-class NiriError(Exception):
-    pass
+def native_shelf():
+    """The compositor minimizes windows itself (Wayfire); in the niri fallback the shelf is a workspace."""
+    return session.in_wayfire()
 
 
-def native_sakura():
-    """Running under sakura, the from-scratch compositor: niri's socket protocol, the 箱 shelf built in."""
-    return os.environ.get("SAKURA_NATIVE") == "1"
-
-
-def wayfire():
-    """Running under Wayfire: `niri msg` is answered by shadow-wfmsg, minimize is real (the 箱 shelf)."""
-    return os.environ.get("SHDNTW_WAYFIRE") == "1"
-
-
-def sakura_wm():
-    """Running under sakura-wm (the niri fork), sakura or Wayfire: the 箱 shelf is built in."""
-    return native_sakura() or wayfire() or (os.environ.get("SAKURA_WM") == "1" and bool(shutil.which("sakura-wm")))
-
-
-def nmsg(*args, js=True, timeout=5):
-    exe = "sakura-wm" if os.environ.get("SAKURA_WM") == "1" and shutil.which("sakura-wm") else "niri"
-    if not shutil.which(exe):
-        raise NiriError("niri isn't installed")
-    cmd = [exe, "msg"] + (["--json"] if js else []) + [str(a) for a in args]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise NiriError("niri didn't answer")
-    if r.returncode:
-        raise NiriError((r.stderr or r.stdout).strip() or f"niri msg {' '.join(map(str, args))} failed")
-    if not js:
-        return r.stdout
-    try:
-        return json.loads(r.stdout)
-    except ValueError:
-        raise NiriError("niri answered something unexpected: " + r.stdout[:120])
+def hybrid_session():
+    """The daemon, TUI mode and the drawn shelf run in the Wayfire session only."""
+    return session.in_wayfire()
 
 
 def act(*args):
-    return nmsg("action", *args, js=False)
+    """A compositor action that must work: raises NiriError."""
+    return niri.action(*args)
+
+
+def soft(*args):
+    """A compositor action that may fail without stopping what we're doing (an older compositor without
+    a flag, a window that closed meanwhile): the failure is logged, never raised."""
+    try:
+        niri.action(*args)
+        return True
+    except NiriError as e:
+        log("skipped:", " ".join(map(str, args)), "—", e)
+        return False
 
 
 def windows():
-    return nmsg("windows") or []
+    return niri.msg("windows") or []
 
 
 def workspaces():
-    return nmsg("workspaces") or []
+    return niri.msg("workspaces") or []
 
 
 def focused_window():
-    return nmsg("focused-window")
+    return niri.msg("focused-window")
 
 
 def spawn(argv):
-    """Start through niri, so the program gets the session's environment (not ours: no LD_PRELOAD)."""
+    """Start through the compositor, so the program gets the session's environment (not ours)."""
     act("spawn", "--", *argv)
 
 
 def is_term(w):
     return bool(TERM_IDS.match(w.get("app_id") or ""))
-
-
-def read_settings():
-    try:
-        with open(SETTINGS) as f:
-            s = json.load(f)
-        return s if isinstance(s, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def write_settings(**kv):
-    s = read_settings()
-    s.update(kv)
-    os.makedirs(CFG, exist_ok=True)
-    tmp = SETTINGS + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(s, f, indent=2)
-    os.replace(tmp, SETTINGS)
 
 
 class State:
@@ -254,7 +218,7 @@ class State:
             self.d = json.loads(raw)
         except ValueError:
             self.d = {}
-        for k, v in (("cubes", {}), ("twins", {}), ("floated", []), ("faces_used", {}), ("face_of", {})):
+        for k, v in (("cubes", {}), ("twins", {}), ("faces_used", {}), ("face_of", {})):
             self.d.setdefault(k, v)
         return self.d
 
@@ -275,23 +239,8 @@ def peek_state():
         return {}
 
 
-def hybrid_session():
-    if os.environ.get("SAKURA_WM") == "1" or native_sakura() or wayfire():
-        return True
-    try:
-        with open(ACTIVE) as f:
-            return f.read().strip() == os.environ.get("NIRI_SOCKET", "")
-    except OSError:
-        return False
-
-
 def mode():
-    m = read_settings().get("hybrid_mode", "hybrid")
-    return m if m in MODES else "hybrid"
-
-
-def refresh_bar():
-    subprocess.run(["pkill", "-RTMIN+10", "-x", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return uimode.hybrid_mode()
 
 
 # ---------------------------------------------------------------- what is in a window
@@ -442,39 +391,38 @@ def face_of(w, faces):
     return None, "gui", {}
 
 
-# ---------------------------------------------------------------- the shelf (箱 workspace)
-def box_ws(ws=None):
+# ---------------------------------------------------------------- the shelf (minimized windows)
+def shelf_ws(ws=None):
+    """The 箱 workspace of the focused screen's list (Wayfire: where shadow-wfmsg lists minimized windows)."""
     for w in ws if ws is not None else workspaces():
         if w.get("name") == BOX:
             return w
     return None
 
 
-def ensure_box():
+def ensure_shelf_ws():
+    """niri fallback: name the empty workspace at the end 箱, so 1…N stay where they are."""
     ws = workspaces()
-    b = box_ws(ws)
+    b = shelf_ws(ws)
     if b:
         return b
     fo = next((w for w in ws if w.get("is_focused")), None)
     if not fo:
         raise NiriError("no focused workspace")
     mine = sorted((w for w in ws if w.get("output") == fo.get("output")), key=lambda w: w["idx"])
-    # niri always keeps an empty workspace at the end: name that one, so 1…N stay where they are
     act("set-workspace-name", BOX, "--workspace", str(mine[-1]["idx"]))
-    return box_ws() or {"name": BOX}
+    return shelf_ws() or {"name": BOX}
 
 
 def park(w, twin_of=None):
     """Move a window to the shelf without following it."""
     wid = str(w["id"])
-    if sakura_wm():                       # native: sakura-wm keeps the shelf itself
+    if native_shelf():
         act("minimize-window", "--id", wid)
     else:
-        ensure_box()
-        try:
-            act("move-window-to-workspace", "--window-id", wid, "--focus", "false", BOX)
-        except NiriError:          # niri older than the --focus flag
-            act("move-window-to-workspace", "--window-id", wid, BOX)
+        ensure_shelf_ws()
+        if not soft("move-window-to-workspace", "--window-id", wid, "--focus", "false", BOX):
+            act("move-window-to-workspace", "--window-id", wid, BOX)      # niri older than --focus
             act("focus-workspace-previous")
     with State() as st:
         st["cubes"][wid] = {"ws": w.get("workspace_id"), "floating": w.get("is_floating", False),
@@ -482,26 +430,24 @@ def park(w, twin_of=None):
                             "twin_of": twin_of}
 
 
-def tidy_box():
-    """No cubes left: the 箱 workspace goes away again (niri removes an empty unnamed one)."""
+def tidy_shelf():
+    """Forget windows that closed; niri fallback: an empty 箱 workspace loses its name and goes away."""
     try:
-        ws = workspaces()
-        b = box_ws(ws)
-        if b and not any(w.get("workspace_id") == b["id"] for w in windows()):
-            act("unset-workspace-name", BOX)
-    except NiriError:
-        pass
+        b = shelf_ws()
+        if b and not native_shelf() and not any(w.get("workspace_id") == b["id"] for w in windows()):
+            soft("unset-workspace-name", BOX)
+    except NiriError as e:
+        log("tidy shelf:", e)
     with State() as st:
         live = {str(w["id"]) for w in windows()}
         st["cubes"] = {k: v for k, v in st["cubes"].items() if k in live}
         st["twins"] = {k: v for k, v in st["twins"].items() if k in live and str(v) in live}
-        st["floated"] = [i for i in st["floated"] if str(i) in live]
         st["face_of"] = {k: v for k, v in st["face_of"].items() if k in live}
 
 
 def cubes():
-    """The windows on the shelf, newest first, with what the state knows about them (every screen has its
-    own 箱 workspace under sakura with several screens: all of them count)."""
+    """The windows on the shelf, newest first, with what the state knows about them (every screen's 箱
+    workspace counts)."""
     boxes = {w["id"] for w in workspaces() if w.get("name") == BOX}
     if not boxes:
         return []
@@ -517,13 +463,10 @@ def cubes():
 
 def bring_here(w, home_ws=None, floating=False, focus=True):
     """Move a window from the shelf to its old workspace (or the one in view) and focus it."""
-    if sakura_wm() and home_ws is None:   # native restore: to the workspace in view, focused
+    if native_shelf() and home_ws is None:   # Wayfire: un-minimize, to the workspace in view, focused
         act("restore-window", "--id", str(w["id"]))
         if floating:
-            try:
-                act("move-window-to-floating", "--id", str(w["id"]))
-            except NiriError:
-                pass
+            soft("move-window-to-floating", "--id", str(w["id"]))
         return
     ws = workspaces()
     fo = next((x for x in ws if x.get("is_focused")), None)
@@ -534,15 +477,10 @@ def bring_here(w, home_ws=None, floating=False, focus=True):
     if target is None:
         raise NiriError("no workspace to bring it to")
     ref = target.get("name") or str(target["idx"])
-    try:
-        act("move-window-to-workspace", "--window-id", str(w["id"]), "--focus", "false", ref)
-    except NiriError:
+    if not soft("move-window-to-workspace", "--window-id", str(w["id"]), "--focus", "false", ref):
         act("move-window-to-workspace", "--window-id", str(w["id"]), ref)
     if floating:
-        try:
-            act("move-window-to-floating", "--id", str(w["id"]))
-        except NiriError:
-            pass
+        soft("move-window-to-floating", "--id", str(w["id"]))
     if focus:
         act("focus-window", "--id", str(w["id"]))
 
@@ -551,7 +489,7 @@ def cmd_cube(_args):
     w = focused_window()
     if not w:
         return notify("箱 SHELF", "no window is focused")
-    if box_ws() and w.get("workspace_id") == box_ws()["id"]:
+    if shelf_ws() and w.get("workspace_id") == shelf_ws()["id"]:
         return notify("箱 SHELF", "that window is already on the shelf — Mod+Shift+Z brings it back")
     if never(w):
         return notify("箱 SHELF", f"{w.get('app_id') or 'this window'} stays where it is: games, dialogs and "
@@ -569,19 +507,21 @@ def cmd_restore(args):
         pick = next((c for c in cs if str(c["id"]) == args[0]), None)
         if not pick:
             return notify("箱 SHELF", f"no cube {args[0]}")
-    bring_here(pick, None if sakura_wm() else pick.get("home_ws"), pick.get("was_floating"))
+    bring_here(pick, None if native_shelf() else pick.get("home_ws"), pick.get("was_floating"))
     with State() as st:
         st["cubes"].pop(str(pick["id"]), None)
         if len(cs) == 1:             # that was the last one: a pulled-up shelf goes away by itself
             st["shelf_pulled"] = False
-    tidy_box()
+    tidy_shelf()
 
 
 # ---------------------------------------------------------------- flip: one window, two faces
 def wait_new_window(before, pattern, timeout=10.0, grace=2.0):
-    """The window the launch opened: one whose app id matches, or — since app ids differ between
-    installs (Flatpak's org.mozilla.firefox, a GTK app started without D-Bus reports its program name)
-    — any new window that appeared after the launch and stayed alone for `grace` seconds."""
+    """The window the launch opened: the first new one whose app id matches. App ids differ between
+    installs (Flatpak's org.mozilla.firefox, a GTK app started without D-Bus reports its program name), so
+    a new window that stays the only new one for `grace` seconds is taken too. At the timeout, the last
+    lone new window is returned even if it wasn't alone that long (better than reporting a failure for a
+    slow app); None when nothing new appeared."""
     end = time.time() + timeout
     rx = re.compile(pattern)
     other, other_at = None, 0.0
@@ -604,85 +544,86 @@ def wait_new_window(before, pattern, timeout=10.0, grace=2.0):
 
 
 def flip_one(w, faces, quiet=False):
-    if never(w):
+    """Swap w for its other face. Returns True when the twin is in front; quiet: no notifications (used
+    when flipping a whole column / workspace)."""
+    def refuse(title, body, urgent=False):
         if not quiet:
-            notify("⇄ NOT FLIPPED", f"{w.get('app_id') or 'this window'} is on the never-touch list")
+            notify(title, body, urgent)
         return False
+
+    if never(w):
+        return refuse("⇄ NOT FLIPPED", f"{w.get('app_id') or 'this window'} is on the never-touch list")
     face, side, ctx = face_of(w, faces)
     if not face:
-        if not quiet:
-            what = "this terminal program" if side == "tui" else (w.get("app_id") or "this app")
-            notify("⇄ NO OTHER FACE", f"{what} has no twin — add one in ~/.config/shadow-niri/faces.json")
-        return False
+        what = "this terminal program" if side == "tui" else (w.get("app_id") or "this app")
+        return refuse("⇄ NO OTHER FACE", f"{what} has no twin — add one in ~/.config/shadow-niri/faces.json")
     wid = str(w["id"])
     other = "gui" if side == "tui" else "tui"
     close_me = face["close_tui"] if side == "tui" else face["close_gui"]
 
     # the twin is waiting on the shelf: bring it back instead of starting another one
-    st = peek_state()
-    twin = st.get("twins", {}).get(wid)
+    twin = peek_state().get("twins", {}).get(wid)
     live = {x["id"]: x for x in windows()}
     if twin and int(twin) in live:
-        tw = live[int(twin)]
+        new = live[int(twin)]
         act("focus-window", "--id", wid)
-        bring_here(tw, w.get("workspace_id"), w.get("is_floating"))
-        new = tw
+        bring_here(new, w.get("workspace_id"), w.get("is_floating"))
     else:
-        if other == "gui":
-            argv = first_installed([fill(c, ctx) for c in face["gui"]])
-            if not argv:
-                if not quiet:
-                    notify("⇄ NO GUI FACE INSTALLED", f"{face['name']}: install one of " +
-                           ", ".join(c[0] for c in face["gui"]))
-                return False
-            pattern = face["gui_ids"]
-        else:
-            inner = first_installed([fill(c, ctx) for c in face["tui"]])
-            if not inner:
-                if not quiet:
-                    notify("⇄ NO TUI FACE INSTALLED", f"{face['name']}: install one of " +
-                           ", ".join(c[0] for c in face["tui"]) or "—")
-                return False
-            argv = terminal_argv(f"shdntw.tui.{face['name']}", ctx.get("dir") or HOME, inner)
-            if not argv:
-                if not quiet:
-                    notify("⇄ NO TERMINAL", "install kitty (or foot / alacritty)")
-                return False
-            pattern = rf"^shdntw\.tui\.{re.escape(face['name'])}$"
-        act("focus-window", "--id", wid)          # niri opens the new window right next to this one
-        before = set(live)
+        launch = _face_launch(face, other, ctx)
+        if isinstance(launch, str):
+            return refuse(*launch.split("|", 1))
+        argv, pattern = launch
+        act("focus-window", "--id", wid)          # the new window opens next to this one
         spawn(argv)
-        new = wait_new_window(before, pattern)
-        if not new:   # single-instance apps raise the window they already have
-            new = next((x for x in windows() if x["id"] != w["id"] and re.match(pattern, x.get("app_id") or "")
-                        and (not box_ws() or x.get("workspace_id") != box_ws()["id"])), None)
-            if new and new.get("workspace_id") != w.get("workspace_id"):
-                bring_here(new, w.get("workspace_id"), focus=False)
+        new = wait_new_window(set(live), pattern) or _already_open(w, pattern)
         if not new:
             log("flip: no window for", argv)
-            if not quiet:
-                notify("⇄ FLIP DIDN'T OPEN", " ".join(argv[:3]) + f" — see {LOG}", urgent=True)
-            return False
+            return refuse("⇄ FLIP DIDN'T OPEN", " ".join(argv[:3]) + f" — see {LOG}", urgent=True)
         if w.get("is_floating") and not new.get("is_floating"):
-            try:
-                act("move-window-to-floating", "--id", str(new["id"]))
-            except NiriError:
-                pass
-    # the face we leave: closed if nothing can be lost, else parked as a cube next to its twin
+            soft("move-window-to-floating", "--id", str(new["id"]))
+    # the face we leave: closed if nothing can be lost, else shelved next to its twin
     if close_me:
         act("close-window", "--id", wid)
     else:
         park(w, twin_of=new["id"])
-        with State() as st:
-            st["twins"][str(new["id"])] = int(wid)
     with State() as st:
         if close_me:
             st["twins"].pop(wid, None)
+        else:
+            st["twins"][str(new["id"])] = int(wid)
         st["faces_used"][face["name"]] = other
         st["face_of"][str(new["id"])] = face["name"]   # so it flips back whatever its app id is
     act("focus-window", "--id", str(new["id"]))
-    tidy_box()
+    tidy_shelf()
     return True
+
+
+def _face_launch(face, side, ctx):
+    """(argv, app-id pattern) that opens face's `side` (gui / tui), or "TITLE|why not" when it can't."""
+    if side == "gui":
+        argv = first_installed([fill(c, ctx) for c in face["gui"]])
+        if not argv:
+            return "⇄ NO GUI FACE INSTALLED|" + f"{face['name']}: install one of " + \
+                ", ".join(c[0] for c in face["gui"])
+        return argv, face["gui_ids"]
+    inner = first_installed([fill(c, ctx) for c in face["tui"]])
+    if not inner:
+        choices = ", ".join(c[0] for c in face["tui"]) or "—"
+        return f"⇄ NO TUI FACE INSTALLED|{face['name']}: install one of {choices}"
+    argv = terminal_argv(f"shdntw.tui.{face['name']}", ctx.get("dir") or HOME, inner)
+    if not argv:
+        return "⇄ NO TERMINAL|install kitty (or foot / alacritty)"
+    return argv, rf"^shdntw\.tui\.{re.escape(face['name'])}$"
+
+
+def _already_open(w, pattern):
+    """Single-instance apps raise the window they already have: find it and bring it next to w."""
+    shelf = shelf_ws()
+    new = next((x for x in windows() if x["id"] != w["id"] and re.match(pattern, x.get("app_id") or "")
+                and (not shelf or x.get("workspace_id") != shelf["id"])), None)
+    if new and new.get("workspace_id") != w.get("workspace_id"):
+        bring_here(new, w.get("workspace_id"), focus=False)
+    return new
 
 
 def cmd_flip(args):
@@ -710,7 +651,7 @@ def col_of(w):
 
 
 def cmd_below(args):
-    """Mod+B: the next window that opens goes into this window's column, under it (niri and sakura open a
+    """Mod+B (niri fallback): the next window that opens goes into this window's column, under it (niri opens a
     new window as a column to the right; this moves it in). Mod+B again before that cancels."""
     try:
         with open(BELOW_PID) as f:
@@ -789,120 +730,44 @@ def stop_textbar():
     subprocess.run(["pkill", "-f", "shdntw-textbar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def tiled_slots(ws_windows):
-    """{id: slot} for the tiled windows: workspace, column, row (1-based, as niri reports them), the
-    column's width in logical pixels, and the column's other windows / the windows left of it."""
-    by_ws = {}
-    for w in ws_windows:
-        pos = (w.get("layout") or {}).get("pos_in_scrolling_layout")
-        if w.get("is_floating") or not pos:
-            continue
-        by_ws.setdefault(w.get("workspace_id"), []).append((pos[0], pos[1], w))
-    out = {}
-    for wsid, items in by_ws.items():
-        items.sort(key=lambda t: (t[0], t[1]))
-        for col, row, w in items:
-            out[str(w["id"])] = {
-                "ws": wsid, "col": col, "row": row,
-                "width": round(((w.get("layout") or {}).get("tile_size") or [0])[0]),
-                "mates": [x["id"] for c, _r, x in items if c == col],
-                "lefts": [x["id"] for c, _r, x in sorted(items, key=lambda t: -t[0]) if c < col],
-            }
-    return out
-
-
 def enter_tui():
+    """Wayfire: the bar gives way to the text bar; terminals tile in a grid, GUI windows float on top
+    (shadow-wfmsg's x-tui-enter remembers where every window was)."""
     subprocess.run(["pkill", "-x", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start_textbar()
-    if wayfire():                      # floating desktop: terminals tile in a grid, GUI windows float on top
-        time.sleep(0.6)                # the text bar's space is reserved first
-        wins = windows()
-        here = next((w["id"] for w in workspaces() if w.get("is_focused")), None)
-        mine = [w for w in wins if w.get("workspace_id") == here and not never(w)]
-        act("x-tui-enter", "--terms", ",".join(str(w["id"]) for w in mine if is_term(w)),
-            "--gui", ",".join(str(w["id"]) for w in mine if not is_term(w)))
-        return
-    b = box_ws()
-    wins = windows()
-    slots = tiled_slots(wins)          # the GUI layout, to rebuild it exactly when TUI mode ends
-    focused = next((w["id"] for w in wins if w.get("is_focused")), None)
-    floated = []
-    for w in wins:
-        if is_term(w) or never(w) or w.get("is_floating") or (b and w.get("workspace_id") == b["id"]):
-            continue
-        try:
-            act("move-window-to-floating", "--id", str(w["id"]))
-            floated.append(w["id"])
-        except NiriError:
-            pass
-    if focused is not None:
-        try:
-            act("focus-window", "--id", str(focused))
-        except NiriError:
-            pass
-    with State() as st:
-        st["floated"] = sorted(set(st["floated"]) | set(floated))
-        st["slots"] = {k: v for k, v in slots.items() if int(k) in floated}
-
-
-def rebuild_slot(i, slot):
-    """niri / sakura-wm: put a window that was just tiled again back in its old column, in order and at
-    its old width (sakura remembers the slot itself)."""
-    live = {w["id"]: w for w in windows()}
-    me = live.get(i)
-    if not me or me.get("workspace_id") != slot["ws"]:
-        return
-    col_of = lambda x: ((live.get(x) or {}).get("layout") or {}).get("pos_in_scrolling_layout", [None])[0] \
-        if x in live and not live[x].get("is_floating") and live[x].get("workspace_id") == slot["ws"] else None
-    act("focus-window", "--id", str(i))
-    mate_col = next((col_of(m) for m in slot["mates"] if m != i and col_of(m) is not None), None)
-    if mate_col is not None:
-        # join the column (comes back in the old order, so the bottom is the right place)
-        act("move-column-to-index", str(mate_col + 1))
-        act("consume-or-expel-window-left")
-        return
-    left_col = next((col_of(x) for x in slot["lefts"] if col_of(x) is not None), None)
-    act("move-column-to-index", str(left_col + 1 if left_col is not None else 1))
-    if slot.get("width"):
-        act("set-column-width", str(slot["width"]))
+    time.sleep(0.6)                # the text bar's space is reserved first
+    here = next((w["id"] for w in workspaces() if w.get("is_focused")), None)
+    mine = [w for w in windows() if w.get("workspace_id") == here and not never(w)]
+    act("x-tui-enter", "--terms", ",".join(str(w["id"]) for w in mine if is_term(w)),
+        "--gui", ",".join(str(w["id"]) for w in mine if not is_term(w)))
 
 
 def leave_tui():
+    """Back to the bar, and every window where it was before TUI mode (x-tui-leave)."""
     stop_textbar()
     if subprocess.run(["pgrep", "-x", "waybar"], stdout=subprocess.DEVNULL).returncode != 0 and shutil.which("waybar"):
-        wb = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "shdntw-waybar-wayfire.jsonc")
-        spawn(["waybar", "-c", wb] if wayfire() and os.path.exists(wb) else ["waybar"])
-    if wayfire():
-        act("x-tui-leave")
-        with State() as st:
-            st["floated"], st["slots"] = [], {}
-        return
-    with State() as st:
-        ids, st["floated"] = st["floated"], []
-        slots, st["slots"] = st.get("slots", {}), {}
-    live = {w["id"]: w for w in windows()}
-    focused = next((w["id"] for w in live.values() if w.get("is_focused")), None)
-    # in the old order: workspace, column, row — so every window finds its neighbours already back
-    order = sorted((i for i in ids if i in live and live[i].get("is_floating")),
-                   key=lambda i: (str((slots.get(str(i)) or {}).get("ws")), (slots.get(str(i)) or {}).get("col", 1 << 30),
-                                  (slots.get(str(i)) or {}).get("row", 0)))
-    for i in order:
-        try:
-            act("move-window-to-tiling", "--id", str(i))
-            if not native_sakura() and str(i) in slots:
-                rebuild_slot(i, slots[str(i)])
-        except NiriError as e:
-            log("leave tui:", i, e)
-    if focused is not None:
-        try:
-            act("focus-window", "--id", str(focused))
-        except NiriError:
-            pass
+        wb = os.path.join(paths.runtime_dir(), "shdntw-waybar-wayfire.jsonc")
+        spawn(["waybar", "-c", wb] if os.path.exists(wb) else ["waybar"])
+    act("x-tui-leave")
+
+
+MODE_NOTES = {"gui": ("窓 GUI MODE", "everything opens as windows"),
+              "hybrid": ("端窓 HYBRID MODE", "each app opens in the face you used last · Mod+X flips"),
+              "tui": ("端 TUI MODE", "text bar, text panes; windows float over them · Mod+Ctrl+T leaves")}
 
 
 def set_mode(new):
+    """Switch the session's mode (Wayfire session only) and keep "ui" in step: TUI mode means the
+    hotkeys open the terminal tools."""
     old = mode()
-    write_settings(hybrid_mode=new, ui="tui" if new == "tui" else "gui")
+
+    def change(d):
+        d["hybrid_mode"] = new
+        d["ui"] = "tui" if new == "tui" else "gui"
+    try:
+        settings.update(change)
+    except settings.SettingsError as e:
+        return notify("MODE NOT SAVED", str(e), urgent=True)
     try:
         if new == "tui" and old != "tui":
             enter_tui()
@@ -910,21 +775,23 @@ def set_mode(new):
             leave_tui()
     except NiriError as e:
         log("mode:", e)
-    refresh_bar()
-    notify({"gui": "窓 GUI MODE", "hybrid": "端窓 HYBRID MODE", "tui": "端 TUI MODE"}[new],
-           {"gui": "everything opens as windows",
-            "hybrid": "each app opens in the face you used last · Mod+X flips",
-            "tui": "text bar, text panes; windows float over them · Mod+Ctrl+T leaves"}[new])
+    uimode.refresh_bar()
+    notify(*MODE_NOTES[new])
 
 
 def cmd_mode(args):
     if not args:
-        return print(mode())
+        return print(mode() if hybrid_session() else uimode.ui())
     a = args[0]
-    if not hybrid_session() and a in ("cycle", "toggle"):
-        # plain niri: the old 端 / 窓 switch (which face the Shadow tools open)
-        so = shutil.which("shadow-open") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-open")
-        return subprocess.run([so, "--toggle"]).returncode if os.access(so, os.X_OK) else 1
+    if not hybrid_session():
+        # niri fallback: only the 端 / 窓 switch (which face the shadow tools open)
+        if a in ("cycle", "toggle"):
+            a = "tui" if uimode.ui() == "gui" else "gui"
+        try:
+            uimode.set_ui("tui" if a == "tui" else "gui")
+        except settings.SettingsError as e:
+            sys.exit(f"▲ {e}")
+        return None
     if a in ("cycle", "toggle"):
         a = MODES[(MODES.index(mode()) + 1) % len(MODES)]
     if a not in MODES:
@@ -932,39 +799,41 @@ def cmd_mode(args):
     set_mode(a)
 
 
+MODE_LABELS = {"gui": "窓 GUI", "hybrid": "端窓 HYBRID", "tui": "端 TUI"}
+
+
 def cmd_status(args):
     hy = hybrid_session()
-    if hy:
-        m = mode()
-    else:
-        m = "tui" if read_settings().get("ui") == "tui" else "gui"
+    m = mode() if hy else uimode.ui()
     n = len(peek_state().get("cubes", {})) if hy else 0
-    text = {"gui": "窓 GUI", "hybrid": "端窓 HYBRID", "tui": "端 TUI"}[m] + (f" · 箱{n}" if n else "")
-    tip = ("HYBRID SESSION · click: GUI → HYBRID → TUI · right-click: palette" if hy else
-           "UI MODE — click or Mod+Ctrl+T switches what the hotkeys open")
+    text = MODE_LABELS[m] + (f" · 箱{n}" if n else "")
     if "--waybar" in args:
+        tip = ("HYBRID · click: GUI → HYBRID → TUI · right-click: palette" if hy else
+               "UI MODE — click or Mod+Ctrl+T switches what the hotkeys open")
         print(json.dumps({"text": text, "class": m, "tooltip": tip}, ensure_ascii=False))
     else:
-        print(json.dumps({"session": (("wayfire" if wayfire() else "sakura" if native_sakura() else "sakura-wm") if sakura_wm() else "hybrid") if hy else "niri", "mode": m, "cubes": n}))
+        print(json.dumps({"session": session.kind(), "mode": m, "cubes": n}))
 
 
 def cmd_stop(_args):
-    """Plain niri, right now: no shelf, no text bar, windows back in the layout."""
-    if mode() == "tui":
+    """Until the next login: no daemon, no drawn shelf, no text bar; windows back where they were."""
+    if hybrid_session() and mode() == "tui":
         try:
             leave_tui()
-        except NiriError:
-            pass
+        except NiriError as e:
+            log("stop:", e)
     stop_textbar()
     for pat in ("shadow-hybrid shelf", "shadow-hybrid daemon"):
         subprocess.run(["pkill", "-f", pat], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def reset(d):
+        d["hybrid_mode"], d["ui"] = "hybrid", "gui"
     try:
-        os.remove(ACTIVE)
-    except OSError:
-        pass
-    write_settings(hybrid_mode="hybrid", ui="gui")
-    refresh_bar()
-    notify("HYBRID OFF", "plain niri until the next login · cubes stay on the 箱 workspace")
+        settings.update(reset)
+    except settings.SettingsError as e:
+        log("stop:", e)
+    uimode.refresh_bar()
+    notify("HYBRID OFF", "until the next login · minimized windows stay minimized (Mod+Shift+Z)")
 
 
 # ---------------------------------------------------------------- the text bar (TUI mode)
@@ -972,7 +841,8 @@ def width_of(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
-def cut(s, n):
+def fit_width(s, n):
+    """s cut to n terminal cells (wide CJK characters count 2) and padded with spaces to exactly n."""
     out, w = "", 0
     for c in s:
         cw = 2 if unicodedata.east_asian_width(c) in "WF" else 1
@@ -1015,40 +885,23 @@ def cmd_textbar(_args):
                 break
             line += (inv + p + rst if foc else p) + " "
             used += width_of(p) + 1
-        line += " " * max(0, room - used) + cut(right, cols - room)
+        line += " " * max(0, room - used) + fit_width(right, cols - room)
         sys.stdout.write("\r" + line)
         sys.stdout.flush()
         time.sleep(1)
 
 
 # ---------------------------------------------------------------- the daemon (hybrid session only)
-def claim_session():
-    sock = os.environ.get("NIRI_SOCKET", "")
-    if os.path.exists(MARK):
-        os.replace(MARK, ACTIVE)
-        with open(ACTIVE, "w") as f:
-            f.write(sock)
-        os.chmod(ACTIVE, 0o600)
-        return True
-    if os.environ.get("SAKURA_WM") == "1" or native_sakura() or wayfire():   # the sakura / sakura-wm login entry is always the hybrid session
-        with open(ACTIVE, "w") as f:
-            f.write(sock)
-        os.chmod(ACTIVE, 0o600)
-        return True
-    return hybrid_session()
-
-
 def heal_services():
     """Notifications, password prompts and portals: start what niri's startup didn't (or what crashed)."""
-    agent = os.path.join(os.path.dirname(os.path.realpath(__file__)), "shadow-polkit")
+    agent = paths.tool("shadow-polkit")
     fixes = [("swaync", ["swaync"], "notifications")]
     healed = []
-    # password prompts: whichever agent serves the session counts, sakura's built-in one too (a pgrep for
-    # shadow-polkit alone saw "none" under sakura and restarted it on every pass)
+    # password prompts: shadow-polkit --status knows whichever agent serves the session
     if os.access(agent, os.X_OK) and subprocess.run([agent, "--status"], stdout=subprocess.DEVNULL,
                                                     stderr=subprocess.DEVNULL).returncode != 0:
         try:
-            spawn(["env", "SHADOW_POLKIT_FALLBACK=1", agent] if native_sakura() else [agent])
+            spawn([agent])
             healed.append("password prompts")
         except NiriError:
             pass
@@ -1069,15 +922,15 @@ def heal_services():
 
 
 def cmd_daemon(_args):
-    if not claim_session():
-        return 0                       # plain niri: nothing to do, niri stays plain
+    if not hybrid_session():
+        return 0                       # niri fallback: plain niri, nothing to do
     os.makedirs(SDIR, mode=0o700, exist_ok=True)
     lock = open(os.path.join(SDIR, "daemon.lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return 0                       # one daemon per session
-    log("daemon: hybrid session", os.environ.get("NIRI_SOCKET"))
+    log("daemon: started in the", session.kind(), "session")
     me = os.path.realpath(__file__)
     shelf = None
     restarts = []
@@ -1117,18 +970,8 @@ def cmd_daemon(_args):
                 w = e["WindowOpenedOrChanged"]["window"]
                 if w["id"] not in known:
                     known.add(w["id"])
-                    if mode() == "tui" and wayfire() and not is_term(w) and not never(w):
-                        try:
-                            act("x-float-on-top", "--id", str(w["id"]))
-                        except NiriError:
-                            pass
-                    elif mode() == "tui" and not is_term(w) and not never(w) and not w.get("is_floating"):
-                        try:
-                            act("move-window-to-floating", "--id", str(w["id"]))
-                            with State() as st:
-                                st["floated"].append(w["id"])
-                        except NiriError:
-                            pass
+                    if mode() == "tui" and not is_term(w) and not never(w):
+                        soft("x-float-on-top", "--id", str(w["id"]))
             elif "WindowClosed" in e:
                 known.discard(e["WindowClosed"]["id"])
             if time.time() > healed_at:
@@ -1138,30 +981,16 @@ def cmd_daemon(_args):
         ev.wait()
         if subprocess.run(["niri", "msg", "version"], stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL).returncode != 0:
-            return 0                   # niri is gone: the session ended
+            return 0                   # the compositor is gone: the session ended
         time.sleep(1)
 
 
 # ---------------------------------------------------------------- GTK: shelf + palette
-LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
-                               "/usr/lib64/libgtk4-layer-shell.so", "/usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0")
-                  if os.path.exists(p)), "")
-
-
-def gtk_preload():
-    """gtk4-layer-shell must load before libwayland: re-exec once with it preloaded."""
-    if os.environ.get("WAYLAND_DISPLAY") and LAYER_LIB and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
-        env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip(),
-                   SHDNTW_PRELOADED="1")
-        os.execve(sys.executable, [sys.executable, os.path.realpath(__file__)] + sys.argv[1:], env)
-    if os.environ.pop("SHDNTW_PRELOADED", None):
-        os.environ.pop("LD_PRELOAD", None)     # nothing we start may inherit it
-
-
 CAIRO_OK = True
 
 
 def gtk():
+    """GTK 4 for the shelf and the palette (the layer-shell preload happens first, in main)."""
     global CAIRO_OK
     import gi
     try:
@@ -1170,19 +999,12 @@ def gtk():
         CAIRO_OK = False
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, Gdk, GLib
-    LS = None
-    if os.environ.get("WAYLAND_DISPLAY"):
-        try:
-            gi.require_version("Gtk4LayerShell", "1.0")
-            from gi.repository import Gtk4LayerShell as LS
-        except (ValueError, ImportError):
-            LS = None
-    return Gtk, Gdk, GLib, LS
+    return Gtk, Gdk, GLib, gtkboot.layer_shell()
 
 
 CSS = """
 window.shdntw { background: transparent; }
-.shelf { background: rgba(20,20,20,0.94); border: 1px solid #3D3D3D; border-top: 2px solid #E8491D; padding: 8px 12px; }
+.shelf { background: rgba(20,20,20,0.94); border: 1px solid #3D3D3D; border-top: 2px solid @accent; padding: 8px 12px; }
 .shelf-title { color: #8E8E8A; font-family: "JetBrains Mono", monospace; font-size: 10px; letter-spacing: 2px; }
 .cube { background: transparent; border: none; padding: 2px 6px; box-shadow: none; }
 .cube:hover { background: rgba(236,236,232,0.06); }
@@ -1195,19 +1017,9 @@ window.shdntw { background: transparent; }
 .palette list { background: transparent; }
 .palette row { padding: 6px 10px; color: #ECECE8; font-family: "JetBrains Mono", monospace; font-size: 12px; border-radius: 0; }
 .palette row:selected { background: #2C2C2C; }
-.col-active row:selected { background: #E8491D; color: #141414; }
+.col-active row:selected { background: @accent; color: #141414; }
 .hint { color: #8E8E8A; font-family: "JetBrains Mono", monospace; font-size: 10px; padding: 8px 12px; border-top: 1px solid #2C2C2C; }
 """
-
-
-def setup_css(Gtk, Gdk):
-    prov = Gtk.CssProvider()
-    try:
-        prov.load_from_string(CSS)
-    except AttributeError:
-        prov.load_from_data(CSS.encode())
-    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
-                                              Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
 def draw_cube(cr, w, h, col, abbr, face):
@@ -1273,23 +1085,48 @@ def cmd_shelf(args):
         return notify("箱 SHELF " + ("UP" if up else "PUT AWAY"),
                       (f"{n} window{'s' if n != 1 else ''} · click one to bring it back" if n else "nothing on it yet · Mod+Z puts a window there")
                       if up else "Mod+Alt+Z pulls it up again")
-    gtk_preload()
     try:
         Gtk, Gdk, GLib, LS = gtk()
     except (ImportError, ValueError) as e:
         log("shelf: no GTK4 for Python:", e)
         return 1
-    GLib.set_prgname("shdntw.hybrid.Shelf")    # the window's app id even when D-Bus registration fails
-    app = Gtk.Application(application_id="shdntw.hybrid.Shelf")
-    ui = {}
+    return ShelfWindow(Gtk, GLib, LS).run()
 
-    def build(app):
-        if ui:
+
+def cube_look(c):
+    """(abbreviation, colour, face kanji, name) a shelved window is drawn with."""
+    tui = is_term(c)
+    m = re.match(r"^shdntw\.tui\.(.+)$", c.get("app_id") or "")
+    name = m.group(1) if m else (c.get("app_id") or "window").split(".")[-1]
+    abbr = re.sub(r"[^A-Za-z0-9]", "", name)[:2].upper() or "??"
+    return abbr, ("#22E5F0" if tui else "#FFB31A"), ("端" if tui else "窓"), name
+
+
+class ShelfWindow:
+    """The drawn shelf: a strip at the bottom edge with one cube per minimized window. Click brings the
+    window back, right-click closes it. Shown while something is on it, or when pulled up (Mod+Alt+Z)."""
+    APP_ID = "shdntw.hybrid.Shelf"
+    MAX_CUBES = 12
+
+    def __init__(self, Gtk, GLib, LS):
+        self.Gtk, self.GLib, self.LS = Gtk, GLib, LS
+        GLib.set_prgname(self.APP_ID)    # the window's app id even when D-Bus registration fails
+        self.app = Gtk.Application(application_id=self.APP_ID)
+        self.app.connect("activate", self.build)
+        self.win = self.row = self.title = None
+        self.sig = ""
+
+    def run(self):
+        return self.app.run([sys.argv[0]])
+
+    def build(self, app):
+        if self.win:
             return
-        setup_css(Gtk, Gdk)
+        Gtk, LS = self.Gtk, self.LS
+        gtkboot.apply_css(CSS)
         win = Gtk.ApplicationWindow(application=app, title="箱 shelf")
         win.add_css_class("shdntw")
-        if LS and LS.is_supported():
+        if LS:
             LS.init_for_window(win)
             LS.set_namespace(win, "shdntw-shelf")
             LS.set_layer(win, LS.Layer.TOP)            # under fullscreen windows: hidden there, like the bar
@@ -1297,81 +1134,72 @@ def cmd_shelf(args):
             LS.set_margin(win, LS.Edge.BOTTOM, 10)
             LS.set_exclusive_zone(win, 0)
             LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)
-        else:   # no layer-shell: a small floating window (niri / sakura float it by its app id)
+        else:   # no layer-shell: a small window (window rules float it by its app id)
             win.set_default_size(620, 150)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         outer.add_css_class("shelf")
-        title = Gtk.Label(xalign=0)
-        title.add_css_class("shelf-title")
-        row = Gtk.Box(spacing=14)
-        outer.append(title)
-        outer.append(row)
+        self.title = Gtk.Label(xalign=0)
+        self.title.add_css_class("shelf-title")
+        self.row = Gtk.Box(spacing=14)
+        outer.append(self.title)
+        outer.append(self.row)
         win.set_child(outer)
-        ui.update(win=win, row=row, title=title, sig="")
-        refresh()
-        GLib.timeout_add(700, refresh)
+        self.win = win
+        self.refresh()
+        self.GLib.timeout_add(700, self.refresh)
 
-    def restore(_b, wid):
+    @staticmethod
+    def restore(_button, wid):
         subprocess.Popen([sys.executable, os.path.realpath(__file__), "restore", str(wid)])
 
-    def closewin(wid):
-        try:
-            act("close-window", "--id", str(wid))
-        except NiriError:
-            pass
+    @staticmethod
+    def close_window(wid):
+        soft("close-window", "--id", str(wid))
 
-    def refresh():
+    def cube_widget(self, c):
+        Gtk = self.Gtk
+        abbr, col, face, name = cube_look(c)
+        btn = Gtk.Button()
+        btn.add_css_class("cube")
+        btn.set_tooltip_text(f"{'端 TUI' if face == '端' else '窓 GUI'} · {c.get('title') or name}"
+                             + ("  (twin, shelved by a flip)" if c.get("twin_of") else ""))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        if CAIRO_OK:
+            pic = Gtk.DrawingArea(content_width=70, content_height=64)
+            pic.set_draw_func(lambda _a, cr, w, h: draw_cube(cr, w, h, col, abbr, face))
+        else:
+            pic = Gtk.Label(use_markup=True, label=f'<span size="xx-large" foreground="{col}">▣</span>\n'
+                            f'<b><span foreground="#ECECE8">{abbr}</span></b> <span foreground="{col}">{face}</span>')
+            pic.set_justify(Gtk.Justification.CENTER)
+        lab = Gtk.Label(label=f"[{name[:10]}]")
+        lab.add_css_class("cube-name")
+        box.append(pic)
+        box.append(lab)
+        btn.set_child(box)
+        btn.connect("clicked", self.restore, c["id"])
+        rc = Gtk.GestureClick(button=3)
+        rc.connect("pressed", lambda *_a, wid=c["id"]: self.close_window(wid))
+        btn.add_controller(rc)
+        return btn
+
+    def refresh(self):
         try:
             cs = cubes()
         except NiriError:
             cs = []
-        st = peek_state()
-        # shown while something is on it (GUI, hybrid and TUI mode alike), or pulled up with Mod+Alt+Z
-        show = shelf_visible(st, cs)
+        show = shelf_visible(peek_state(), cs)
         sig = json.dumps([(c["id"], c.get("app_id"), c.get("title")) for c in cs]) + str(show)
-        if sig != ui["sig"]:
-            ui["sig"] = sig
-            row = ui["row"]
-            while row.get_first_child():
-                row.remove(row.get_first_child())
-            ui["title"].set_text(f"箱 SHELF · {len(cs)} · click brings it back · right-click closes · Mod+Alt+Z puts it away"
-                                 if cs else "箱 SHELF · empty · Mod+Z puts the focused window here · Mod+Alt+Z puts it away")
-            for c in cs[:12]:
-                tui = is_term(c)
-                name = (c.get("app_id") or "window").split(".")[-1]
-                m = re.match(r"^shdntw\.tui\.(.+)$", c.get("app_id") or "")
-                if m:
-                    name = m.group(1)
-                abbr = re.sub(r"[^A-Za-z0-9]", "", name)[:2].upper() or "??"
-                col = "#22E5F0" if tui else "#FFB31A"
-                btn = Gtk.Button()
-                btn.add_css_class("cube")
-                btn.set_tooltip_text(f"{'端 TUI' if tui else '窓 GUI'} · {c.get('title') or name}"
-                                     + ("  (twin, parked by a flip)" if c.get("twin_of") else ""))
-                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                if CAIRO_OK:
-                    da = Gtk.DrawingArea(content_width=70, content_height=64)
-                    da.set_draw_func(lambda _a, cr, w, h, col=col, abbr=abbr, f=("端" if tui else "窓"):
-                                     draw_cube(cr, w, h, col, abbr, f))
-                else:
-                    da = Gtk.Label(use_markup=True, label=f'<span size="xx-large" foreground="{col}">'
-                                   f'▣</span>\n<b><span foreground="#ECECE8">{abbr}</span></b> <span foreground="{col}">{"端" if tui else "窓"}</span>')
-                    da.set_justify(Gtk.Justification.CENTER)
-                lab = Gtk.Label(label=f"[{name[:10]}]")
-                lab.add_css_class("cube-name")
-                box.append(da)
-                box.append(lab)
-                btn.set_child(box)
-                btn.connect("clicked", restore, c["id"])
-                rc = Gtk.GestureClick(button=3)
-                rc.connect("pressed", lambda *_a, wid=c["id"]: closewin(wid))
-                btn.add_controller(rc)
-                row.append(btn)
-            ui["win"].set_visible(show)
+        if sig == self.sig:
+            return True
+        self.sig = sig
+        while self.row.get_first_child():
+            self.row.remove(self.row.get_first_child())
+        self.title.set_text(f"箱 SHELF · {len(cs)} · click brings it back · right-click closes · Mod+Alt+Z puts it away"
+                            if cs else "箱 SHELF · empty · Mod+Z puts the focused window here · Mod+Alt+Z puts it away")
+        for c in cs[:self.MAX_CUBES]:
+            self.row.append(self.cube_widget(c))
+        self.win.set_visible(show)
         return True
-
-    app.connect("activate", build)
-    return app.run([sys.argv[0]])
 
 
 # ---------------------------------------------------------------- palette
@@ -1385,48 +1213,23 @@ KNOWN_TUI = [("btop", "system monitor"), ("htop", "processes"), ("nvim", "editor
              ("newsboat", "news"), ("bc", "calculator"), ("qalc", "calculator")]
 
 
-def desktop_apps():
-    import configparser
-    import glob as _glob
-    dirs = [os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "applications")]
-    dirs += [os.path.join(d, "applications") for d in
-             (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
-    dirs += ["/var/lib/flatpak/exports/share/applications"]
-    seen, gui, tui = set(), [], []
-    for d in dirs:
-        for p in sorted(_glob.glob(os.path.join(d, "**", "*.desktop"), recursive=True)):
-            did = os.path.relpath(p, d).replace("/", "-")
-            if did in seen:
-                continue
-            seen.add(did)
-            cp = configparser.RawConfigParser(strict=False, interpolation=None)
-            try:
-                cp.read(p, encoding="utf-8")
-                e = cp["Desktop Entry"]
-            except Exception:
-                continue
-            if e.get("Type", "Application") != "Application" or e.get("NoDisplay", "").lower() == "true" \
-                    or e.get("Hidden", "").lower() == "true" or not e.get("Exec"):
-                continue
-            item = {"name": e.get("Name", did), "about": e.get("Comment", "") or e.get("GenericName", ""),
-                    "id": did, "exec": e.get("Exec")}
-            (tui if e.get("Terminal", "").lower() == "true" else gui).append(item)
+def palette_items():
+    """(GUI apps, TUI apps) for the palette: menu entries, plus well-known terminal programs that have
+    none (btop, yazi, …). Each item: name, about, and app (a desktop.App) or bin (a program name)."""
+    gui, tui = [], []
+    for a in desktop.apps():
+        (tui if a.terminal else gui).append({"name": a.name, "about": a.about, "app": a})
     names = {t["name"].lower() for t in tui}
     for b, about in KNOWN_TUI:
         if shutil.which(b) and b not in names:
             tui.append({"name": b, "about": about, "bin": b})
-    gui.sort(key=lambda a: a["name"].lower())
-    tui.sort(key=lambda a: a["name"].lower())
+    tui.sort(key=lambda t: t["name"].lower())
     return gui, tui
 
 
 def launch_gui(item):
-    if shutil.which("gtk-launch") and item.get("id"):
-        spawn(["gtk-launch", item["id"][:-8] if item["id"].endswith(".desktop") else item["id"]])
-    else:
-        import shlex
-        argv = [a for a in shlex.split(item["exec"]) if not re.fullmatch(r"%[a-zA-Z]", a)]
-        spawn(argv)
+    app = item["app"]
+    spawn(["gtk-launch", app.launch_id] if shutil.which("gtk-launch") else desktop.exec_argv(app.exec))
 
 
 def launch_tui(item):
@@ -1434,8 +1237,7 @@ def launch_tui(item):
         argv = [item["bin"]]
         cls = "shdntw.tui." + next((f["name"] for f in load_faces() if item["bin"] in f["tui_bins"]), item["bin"])
     else:
-        import shlex
-        argv = [a for a in shlex.split(item["exec"]) if not re.fullmatch(r"%[a-zA-Z]", a)]
+        argv = desktop.exec_argv(item["app"].exec)
         cls = "shdntw.tui." + re.sub(r"[^a-z0-9]", "", item["name"].lower())[:20]
     t = terminal_argv(cls, HOME, argv)
     if t:
@@ -1445,165 +1247,180 @@ def launch_tui(item):
 
 
 def cmd_palette(_args):
-    gtk_preload()
     try:
         Gtk, Gdk, GLib, LS = gtk()
     except (ImportError, ValueError) as e:
         log("palette: no GTK4 for Python:", e)
         notify("◆ PALETTE NEEDS GTK4", "shadow-pkg install python-gobject gtk4 gtk4-layer-shell python-cairo", urgent=True)
         return 1
-    try:
-        from gi.repository import Graphene
-    except ImportError:
-        Graphene = None
-    GLib.set_prgname("shdntw.hybrid.Palette")    # the window's app id even when D-Bus registration fails
-    app = Gtk.Application(application_id="shdntw.hybrid.Palette")
-    gui_items, tui_items = desktop_apps()
-    m = mode()
-    st = peek_state()
-    S = {"col": "tui" if m == "tui" else "gui"}
+    return Palette(Gtk, Gdk, LS).run()
 
-    def build(app):
+
+class Palette:
+    """Mod+P: one search box over two lists, 窓 GUI apps and 端 TUI apps. Tab switches the active list,
+    ↑↓ move, ↵ opens the highlighted app (or the first match of the other list), Esc closes. In hybrid
+    mode typing an app's kind (files, web, …) switches to the face you used last for it."""
+    APP_ID = "shdntw.hybrid.Palette"
+    SIZE = (760, 460)
+
+    def __init__(self, Gtk, Gdk, LS):
+        self.Gtk, self.Gdk, self.LS = Gtk, Gdk, LS
+        try:
+            from gi.repository import Graphene
+        except ImportError:
+            Graphene = None
+        self.Graphene = Graphene
+        from gi.repository import GLib
+        GLib.set_prgname(self.APP_ID)    # the window's app id even when D-Bus registration fails
+        self.app = Gtk.Application(application_id=self.APP_ID)
+        self.app.connect("activate", self.build)
+        self.items = dict(zip(("gui", "tui"), palette_items()))
+        self.mode = mode()
+        self.faces_used = peek_state().get("faces_used", {})
+        self.active = "tui" if self.mode == "tui" else "gui"
+        self.lists = {}                  # "gui" / "tui" → (ListBox, its column box)
+        self.entry = None
+
+    def run(self):
+        return self.app.run([sys.argv[0]])
+
+    # ---- building
+    def build(self, app):
         if app.get_windows():          # Mod+P again: close it
             app.quit()
             return
-        setup_css(Gtk, Gdk)
+        Gtk, LS = self.Gtk, self.LS
+        gtkboot.apply_css(CSS)
         win = Gtk.ApplicationWindow(application=app, title="◆ palette")
         win.add_css_class("shdntw")
-        win.set_default_size(760, 460)
-        if LS and LS.is_supported():
+        win.set_default_size(*self.SIZE)
+        if LS:
             LS.init_for_window(win)
             LS.set_namespace(win, "shdntw-palette")
             LS.set_layer(win, LS.Layer.OVERLAY)
             LS.set_keyboard_mode(win, LS.KeyboardMode.EXCLUSIVE)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         outer.add_css_class("palette")
-        outer.set_size_request(760, 460)
-        entry = Gtk.Entry(placeholder_text="❯ open… (Tab: other face · ↵ open · Esc close)")
+        outer.set_size_request(*self.SIZE)
+        self.entry = Gtk.Entry(placeholder_text="❯ open… (Tab: other face · ↵ open · Esc close)")
         cols = Gtk.Box(homogeneous=True, vexpand=True)
-        lists = {}
-        for key, label, items in (("gui", "窓 GUI", gui_items), ("tui", "端 TUI", tui_items)):
-            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            t = Gtk.Label(label=label, xalign=0)
-            t.add_css_class("col-title")
-            t.add_css_class("col-" + key)
-            lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-            for it in items:
-                r = Gtk.ListBoxRow()
-                lab = Gtk.Label(label=f"{it['name']}" + (f"  · {it['about'][:40]}" if it.get("about") else ""),
-                                xalign=0, ellipsize=3)
-                r.set_child(lab)
-                r.item = it
-                lb.append(r)
-            sc = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-            sc.set_child(lb)
-            col.append(t)
-            col.append(sc)
-            cols.append(col)
-            lists[key] = (lb, col)
-            lb.connect("row-activated", lambda _l, r, key=key: go(r, key))
-        hint = Gtk.Label(xalign=0, label=f"MODE {m.upper()} · Tab switches face · ↵ open · Esc close")
+        for key, title in (("gui", "窓 GUI"), ("tui", "端 TUI")):
+            cols.append(self.column(key, title))
+        hint = Gtk.Label(xalign=0, label=f"MODE {self.mode.upper()} · Tab switches face · ↵ open · Esc close")
         hint.add_css_class("hint")
-        outer.append(entry)
-        outer.append(cols)
-        outer.append(hint)
+        for w in (self.entry, cols, hint):
+            outer.append(w)
         win.set_child(outer)
-
-        def visible_rows(lb):
-            out, r = [], lb.get_first_child()
-            while r:
-                if isinstance(r, Gtk.ListBoxRow) and r.get_child_visible():
-                    out.append(r)
-                r = r.get_next_sibling()
-            return out
-
-        def mark():
-            for key, (lb, col) in lists.items():
-                (col.add_css_class if key == S["col"] else col.remove_css_class)("col-active")
-                rows = visible_rows(lb)
-                if rows and (lb.get_selected_row() not in rows):
-                    lb.select_row(rows[0])
-
-        def filt(*_a):
-            q = entry.get_text().strip().lower()
-            for key, (lb, _c) in lists.items():
-                lb.set_filter_func(lambda r: not q or q in (r.item["name"] + " " + r.item.get("about", "")).lower())
-                lb.invalidate_filter()
-            # hybrid: the face you used last for this kind of app
-            if m == "hybrid" and q:
-                for f in load_faces():
-                    if q in f["name"] or any(q in b for b in f["tui_bins"]):
-                        S["col"] = st.get("faces_used", {}).get(f["name"], S["col"])
-                        break
-            mark()
-
-        def go(row, key):
-            if row is None:
-                return
-            (launch_tui if key == "tui" else launch_gui)(row.item)
-            app.quit()
-
-        def keys(_c, kv, _code, _state):
-            name = Gdk.keyval_name(kv)
-            if name == "Escape":
-                app.quit()
-                return True
-            if name in ("Tab", "ISO_Left_Tab"):
-                S["col"] = "tui" if S["col"] == "gui" else "gui"
-                mark()
-                return True
-            if name in ("Up", "Down"):
-                lb = lists[S["col"]][0]
-                rows = visible_rows(lb)
-                if rows:
-                    cur = lb.get_selected_row()
-                    i = rows.index(cur) if cur in rows else -1
-                    i = max(0, min(len(rows) - 1, i + (1 if name == "Down" else -1)))
-                    lb.select_row(rows[i])
-                    show(lb, rows[i])
-                return True
-            if name in ("Return", "KP_Enter"):
-                open_highlighted()
-                return True
-            return False
-
-        def show(lb, row):
-            """keep the highlighted row in view while Up/Down moves past the visible part"""
-            sc = lb.get_ancestor(Gtk.ScrolledWindow)
-            pt = row.compute_point(lb, Graphene.Point()) if Graphene else None
-            if sc and pt and pt[0]:
-                y, h = pt[1].y, row.get_height()
-                sc.get_vadjustment().clamp_page(y, y + h)
-
-        def open_highlighted(*_a):
-            """↵ opens the highlighted row of the active face; with nothing highlighted there (no match), the
-            first match of the other face"""
-            lb = lists[S["col"]][0]
-            row = lb.get_selected_row()
-            if row is None or row not in visible_rows(lb):
-                rows = visible_rows(lb)
-                row = rows[0] if rows else None
-            if row is None:
-                other = "tui" if S["col"] == "gui" else "gui"
-                rows = visible_rows(lists[other][0])
-                if rows:
-                    go(rows[0], other)
-                return
-            go(row, S["col"])
-
         # CAPTURE: the keys reach the palette before the search box (which would swallow ↵, Tab and ↑↓)
         kc = Gtk.EventControllerKey()
         kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        kc.connect("key-pressed", keys)
+        kc.connect("key-pressed", self.on_key)
         win.add_controller(kc)
-        entry.connect("activate", open_highlighted)
-        entry.connect("changed", filt)
-        filt()
+        self.entry.connect("activate", lambda *_a: self.open_highlighted())
+        self.entry.connect("changed", lambda *_a: self.filter())
+        self.filter()
         win.present()
-        entry.grab_focus()
+        self.entry.grab_focus()
 
-    app.connect("activate", build)
-    return app.run([sys.argv[0]])
+    def column(self, key, title):
+        Gtk = self.Gtk
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        t = Gtk.Label(label=title, xalign=0)
+        t.add_css_class("col-title")
+        t.add_css_class("col-" + key)
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        for it in self.items[key]:
+            r = Gtk.ListBoxRow()
+            r.set_child(Gtk.Label(label=it["name"] + (f"  · {it['about'][:40]}" if it.get("about") else ""),
+                                  xalign=0, ellipsize=3))
+            r.item = it
+            lb.append(r)
+        lb.connect("row-activated", lambda _l, r: self.launch(r, key))
+        sc = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sc.set_child(lb)
+        col.append(t)
+        col.append(sc)
+        self.lists[key] = (lb, col)
+        return col
+
+    # ---- state
+    def visible_rows(self, key):
+        lb, out = self.lists[key][0], []
+        r = lb.get_first_child()
+        while r:
+            if isinstance(r, self.Gtk.ListBoxRow) and r.get_child_visible():
+                out.append(r)
+            r = r.get_next_sibling()
+        return out
+
+    def mark(self):
+        """Highlight the active list, and make sure it has a highlighted row."""
+        for key, (lb, col) in self.lists.items():
+            (col.add_css_class if key == self.active else col.remove_css_class)("col-active")
+            rows = self.visible_rows(key)
+            if rows and lb.get_selected_row() not in rows:
+                lb.select_row(rows[0])
+
+    def filter(self):
+        q = self.entry.get_text().strip().lower()
+        for lb, _col in self.lists.values():
+            lb.set_filter_func(lambda r: not q or q in (r.item["name"] + " " + r.item.get("about", "")).lower())
+            lb.invalidate_filter()
+        if self.mode == "hybrid" and q:      # the face you used last for this kind of app
+            face = next((f for f in load_faces() if q in f["name"] or any(q in b for b in f["tui_bins"])), None)
+            if face:
+                self.active = self.faces_used.get(face["name"], self.active)
+        self.mark()
+
+    # ---- keys and actions
+    def on_key(self, _c, kv, _code, _state):
+        name = self.Gdk.keyval_name(kv)
+        if name == "Escape":
+            self.app.quit()
+        elif name in ("Tab", "ISO_Left_Tab"):
+            self.active = "tui" if self.active == "gui" else "gui"
+            self.mark()
+        elif name in ("Up", "Down"):
+            self.move(1 if name == "Down" else -1)
+        elif name in ("Return", "KP_Enter"):
+            self.open_highlighted()
+        else:
+            return False
+        return True
+
+    def move(self, step):
+        lb, rows = self.lists[self.active][0], self.visible_rows(self.active)
+        if not rows:
+            return
+        cur = lb.get_selected_row()
+        i = rows.index(cur) if cur in rows else -1
+        row = rows[max(0, min(len(rows) - 1, i + step))]
+        lb.select_row(row)
+        self.scroll_to(lb, row)
+
+    def scroll_to(self, lb, row):
+        """Keep the highlighted row in view while ↑↓ moves past the visible part."""
+        sc = lb.get_ancestor(self.Gtk.ScrolledWindow)
+        pt = row.compute_point(lb, self.Graphene.Point()) if self.Graphene else None
+        if sc and pt and pt[0]:
+            y = pt[1].y
+            sc.get_vadjustment().clamp_page(y, y + row.get_height())
+
+    def open_highlighted(self):
+        """The highlighted row of the active list; with no match there, the first match of the other."""
+        lb, rows = self.lists[self.active][0], self.visible_rows(self.active)
+        row = lb.get_selected_row()
+        if rows:
+            return self.launch(row if row in rows else rows[0], self.active)
+        other = "tui" if self.active == "gui" else "gui"
+        rows = self.visible_rows(other)
+        if rows:
+            self.launch(rows[0], other)
+
+    def launch(self, row, key):
+        if row is not None:
+            (launch_tui if key == "tui" else launch_gui)(row.item)
+            self.app.quit()
 
 
 # ---------------------------------------------------------------- check
@@ -1611,13 +1428,13 @@ def cmd_check(_args):
     ok = lambda b: "✓" if b else "✗"   # noqa: E731
     rows = [
         ("wayfire", bool(shutil.which("wayfire"))),
-        ("inside the Wayfire session", wayfire()),
+        ("inside the Wayfire session", session.in_wayfire()),
         ("hybrid session", hybrid_session()),
         ("login entry /usr/share/wayland-sessions/shdntw-wayfire.desktop",
          os.path.exists("/usr/share/wayland-sessions/shdntw-wayfire.desktop")),
         ("niri (the fallback)", bool(shutil.which("niri"))),
         ("kitty (TUI faces, text bar)", bool(shutil.which("kitty"))),
-        ("gtk4-layer-shell (shelf, palette)", bool(LAYER_LIB)),
+        ("gtk4-layer-shell (shelf, palette)", bool(gtkboot.layer_lib())),
         ("notify-send", bool(shutil.which("notify-send"))),
     ]
     for name, good in rows:
@@ -1638,10 +1455,13 @@ def main():
             "daemon": cmd_daemon, "stop": cmd_stop, "check": cmd_check}
     if a[0] not in cmds:
         sys.exit(f"shadow-hybrid: unknown command {a[0]} (see --help)")
+    opens_window = a[0] == "palette" or (a[0] == "shelf" and not {"--toggle", "--show", "--hide"} & set(a[1:]))
+    if opens_window:
+        gtkboot.preload_layer_shell()      # before GTK loads: the shelf and palette are layer-shell surfaces
     try:
         return cmds[a[0]](a[1:]) or 0
     except NiriError as e:
-        log(a[0], "niri:", e)
+        log(a[0], "compositor:", e)
         if a[0] not in ("status", "textbar"):
             notify("▲ HYBRID", str(e), urgent=True)
         if a[0] == "status":

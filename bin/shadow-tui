@@ -10,105 +10,30 @@ also runs on a bare Linux console (the 端 TERMINAL session at login) and over S
 
 Keys: ←/→ or Tab page · ↑/↓ or j/k move · ↵ run · / filter (apps) · q back / quit · ? help
 """
-import configparser
 import curses
-import glob
 import json
 import locale
 import os
-import shlex
 import shutil
 import subprocess
 import sys
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-HOME = os.path.expanduser("~")
-CFG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
-SETTINGS = os.path.join(CFG, "shadow-niri", "settings.json")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import desktop, paths, session, settings, uimode  # noqa: E402
+
+HERE = paths.bin_dir()
+HOME = paths.HOME
 BRAND = "shdntw//sakura"
 PRISM = ["pink", "green", "cyan", "amber"]
 ASCII = str.maketrans({"↵": "Enter", "←": "<", "→": ">", "↑": "^", "↓": "v", "▲": "!", "✓": "+",
                        "●": "*", "▏": "_", "—": "-", "…": "...", "↩": "<", "·": "-", "─": "-", "━": "=", "▌": "|"})
 
 
-def tool(name):
-    p = os.path.join(HERE, name)
-    return p if os.path.exists(p) else name
-
-
-def graphical():
-    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
-
-
-# ------------------------------------------------------------------ settings (shared with 設定 SETTINGS)
-def read_settings():
-    try:
-        with open(SETTINGS) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-def write_setting(key, value):
-    """Merge one top-level key into settings.json (the GUI writes the same file)."""
-    s = read_settings()
-    s[key] = value
-    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
-    tmp = SETTINGS + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(s, f, indent=2)
-    os.replace(tmp, SETTINGS)
-    if key == "ui":   # the bar's 端 / 窓 mode button
-        subprocess.run(["pkill", "-RTMIN+10", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def ui_mode():
-    return "tui" if read_settings().get("ui") == "tui" else "gui"
+tool = paths.tool
+graphical = session.graphical
 
 
 # ------------------------------------------------------------------ data sources
-def desktop_apps():
-    dirs = [os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "applications")]
-    dirs += [os.path.join(d, "applications") for d in
-             (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
-    dirs += ["/var/lib/flatpak/exports/share/applications",
-             os.path.join(HOME, ".local/share/flatpak/exports/share/applications")]
-    seen, apps = set(), []
-    for d in dirs:
-        for p in sorted(glob.glob(os.path.join(d, "**", "*.desktop"), recursive=True)):
-            did = os.path.relpath(p, d).replace("/", "-")
-            if did in seen:
-                continue
-            seen.add(did)
-            cp = configparser.RawConfigParser(strict=False, interpolation=None)
-            try:
-                cp.read(p, encoding="utf-8")
-                e = cp["Desktop Entry"]
-            except Exception:
-                continue
-            if e.get("Type", "Application") != "Application" or e.get("NoDisplay", "").lower() == "true" \
-                    or e.get("Hidden", "").lower() == "true" or not e.get("Exec"):
-                continue
-            exe = shlex.split(e.get("TryExec") or e.get("Exec"), posix=True)[0] if e.get("Exec") else ""
-            if exe and not (os.path.isabs(exe) and os.path.exists(exe)) and not shutil.which(exe):
-                continue
-            apps.append({"id": did, "name": e.get("Name", did), "about": e.get("Comment", ""),
-                         "exec": e.get("Exec"), "terminal": e.get("Terminal", "").lower() == "true",
-                         "cats": e.get("Categories", "")})
-    apps.sort(key=lambda a: a["name"].lower())
-    return apps
-
-
-def exec_argv(line):
-    """A desktop Exec line without its %f %u … field codes."""
-    out = []
-    for w in shlex.split(line, posix=True):
-        if len(w) == 2 and w[0] == "%":
-            continue
-        out.append(w.replace("%%", "%"))
-    return out
-
-
 def json_of(*cmd):
     try:
         return json.loads(subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout or "[]")
@@ -256,15 +181,15 @@ class TUI:
 
     def items_apps(self):
         if "apps" not in self.cache:
-            self.cache["apps"] = desktop_apps()
+            self.cache["apps"] = desktop.apps()
             self.cache["art"] = json_of(tool("shadow-artcraft"), "list", "--json")
         out = []
         for a in self.cache.get("art") or []:
             out.append(("芸 " + a.get("name", "?"), "ArtCraft · " + str(a.get("mem", "")), "ember",
                         ("art", a.get("name"))))
         for a in self.cache["apps"]:
-            tag = "TERMINAL · " if a["terminal"] else ""
-            out.append((a["name"], tag + (a["about"] or a["id"]), "fg", ("app", a)))
+            tag = "TERMINAL · " if a.terminal else ""
+            out.append((a.name, tag + (a.about or a.id), "fg", ("app", a)))
         f = self.filter.lower()
         if f:
             out = [o for o in out if f in o[0].lower() or f in o[1].lower()]
@@ -327,7 +252,7 @@ class TUI:
                 ("診断 DOCTOR", "check the whole setup", "cyan", ("run", [tool("shadow-doctor")]))]
 
     def items_system(self):
-        mode = ui_mode()
+        mode = uimode.ui()
         out = [("UI MODE  " + ("[GUI] tui" if mode == "gui" else "gui [TUI]"),
                 "what the hotkeys and bar open: GTK windows, or this TUI in kitty", "ember", ("toggle_ui",)),
                ("処理 TASKS", "btop", "fg", ("run", ["btop"], False)),
@@ -354,11 +279,11 @@ class TUI:
             self.goto(a[1])
         elif kind == "app":
             app = a[1]
-            argv = exec_argv(app["exec"])
-            if app["terminal"]:
+            argv = desktop.exec_argv(app.exec)
+            if app.terminal:
                 self.foreground(argv, pause=False)
             elif graphical():
-                self.msg = ("■ started " if self.detach(argv) else "▲ couldn't start ") + app["name"]
+                self.msg = ("■ started " if self.detach(argv) else "▲ couldn't start ") + app.name
             else:
                 self.msg = f"▲ {app['name']} needs the desktop — SYSTEM → START DESKTOP"
         elif kind == "art":
@@ -403,8 +328,12 @@ class TUI:
             else:
                 self.msg = "▲ needs the desktop"
         elif kind == "toggle_ui":
-            new = "tui" if ui_mode() == "gui" else "gui"
-            write_setting("ui", new)
+            new = "tui" if uimode.ui() == "gui" else "gui"
+            try:
+                uimode.set_ui(new)
+            except settings.SettingsError as e:
+                self.msg = f"▲ {e}"
+                return
             self.msg = f"■ UI MODE {new.upper()} — hotkeys and the bar now open the " + \
                        ("terminal UI" if new == "tui" else "GTK windows")
         elif kind == "confirm":
@@ -440,7 +369,7 @@ class TUI:
         # header
         self.put(0, 2, "■", self.c["ember"] | curses.A_BOLD)
         self.put(0, 4, BRAND, self.c["fg"] | curses.A_BOLD)
-        right = ("TERMINAL SESSION" if self.session else "UI " + ui_mode().upper()) + " · ? HELP"
+        right = ("TERMINAL SESSION" if self.session else "UI " + uimode.ui().upper()) + " · ? HELP"
         self.put(0, w - len(right) - 2, right, self.c["dim"])
         self.put(1, 2, "─" * (w - 4), self.c["line"])
         # sidebar
@@ -566,9 +495,12 @@ def main():
         if len(a) > 1:
             if a[1] not in ("gui", "tui", "toggle"):
                 sys.exit("shadow-tui ui gui|tui|toggle")
-            new = a[1] if a[1] != "toggle" else ("tui" if ui_mode() == "gui" else "gui")
-            write_setting("ui", new)
-        print(ui_mode())
+            new = a[1] if a[1] != "toggle" else ("tui" if uimode.ui() == "gui" else "gui")
+            try:
+                uimode.set_ui(new)
+            except settings.SettingsError as e:
+                sys.exit(f"▲ {e}")
+        print(uimode.ui())
         return 0
     if a[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
