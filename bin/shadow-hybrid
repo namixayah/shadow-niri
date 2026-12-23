@@ -169,6 +169,9 @@ def hybrid_session():
     return session.in_wayfire()
 
 
+# Compositor errors, one rule: an action the command needs goes through act() and raises NiriError (main()
+# turns it into a notice); an action that may fail goes through soft(), which logs it; a read that only
+# feeds a display (text bar, shelf, status) catches NiriError where it is made and shows a stand-in.
 def act(*args):
     """A compositor action that must work: raises NiriError."""
     return niri.action(*args)
@@ -685,8 +688,8 @@ def cmd_below(args):
             try:
                 new = next((x for x in windows() if x["id"] not in before and not x.get("is_floating")
                             and x.get("workspace_id") == w.get("workspace_id") and not never(x)), None)
-            except NiriError:
-                pass
+            except NiriError as e:       # a busy compositor misses one poll: try again until the minute is up
+                log("below: window list:", e)
         if not new:
             notify("▤ BELOW", "no new window within a minute — cancelled")
             return
@@ -903,8 +906,8 @@ def heal_services():
         try:
             spawn([agent])
             healed.append("password prompts")
-        except NiriError:
-            pass
+        except NiriError as e:
+            log("heal: couldn't start the password prompt agent:", e)
     for proc, argv, what in fixes:
         if not os.path.exists(argv[0]) and not shutil.which(argv[0]):
             continue
@@ -913,8 +916,8 @@ def heal_services():
             try:
                 spawn(argv)
                 healed.append(what)
-            except NiriError:
-                pass
+            except NiriError as e:
+                log(f"heal: couldn't start {what}:", e)
     if healed:
         log("started:", ", ".join(healed))
         time.sleep(1)
