@@ -242,199 +242,35 @@ DURATIONS = [(0, "NEVER"), (60, "1 MIN"), (120, "2 MIN"), (300, "5 MIN"), (600, 
              (1800, "30 MIN"), (3600, "1 HOUR")]
 
 
-class Settings(Gtk.ApplicationWindow):
-    PAGES = [("wallpaper", "壁紙", "WALLPAPER"), ("appearance", "外観", "APPEARANCE"), ("display", "表示", "DISPLAY"),
-             ("input", "入力", "INPUT"), ("keys", "鍵", "KEYS"), ("sound", "音", "SOUND"), ("network", "網", "NETWORK"),
-             ("bluetooth", "藍", "BLUETOOTH"), ("power", "電", "POWER"), ("artcraft", "芸", "ARTCRAFT"),
-             ("system", "系", "SYSTEM")]
+class Page:
+    """One page of the window. It reads and writes the settings through the window (win.s, win.save,
+    win.set_value) and reports through win.notify; build() returns its widgets, built on first view."""
+    KEY = KANJI = TITLE = ""
 
-    def __init__(self, app):
-        super().__init__(application=app, title="設定 SETTINGS — shdntw//sakura")
-        self.add_css_class("shadow")
-        self.set_default_size(1080, 720)
-        self.s = settings.load()
-        self.base = copy.deepcopy(self.s)     # what is on disk as far as this window knows (see save())
-        self._apply_id = 0
-        self._css_provider = None
-        self.wall_flow = None
-        self.update_accent_css()
-        # Mod+Shift+W, the dock or another window may change the wallpaper (or drop new images in the
-        # folders) while this window is open: follow it instead of showing a stale preview / library.
-        self._monitors = []
-        self._watch(settings.path(), self._on_settings_changed)
-        for d in WALL_DIRS:
-            self._watch(d, self._on_walls_changed)
+    def __init__(self, win):
+        self.win = win
 
-        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        side = vbox(label("設定 SETTINGS", "brand"), label("shdntw//sakura", "brand-sub"))
-        side.add_css_class("sidebar")
-        side.set_size_request(220, -1)
-        self.nav = Gtk.ListBox()
-        self.nav.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        self.nav.add_css_class("sidebar")
-        for key, kanji, name in self.PAGES:
-            row = Gtk.ListBoxRow()
-            row.set_child(label(f"{kanji}  {name}"))
-            row.key = key
-            self.nav.append(row)
-        self.nav.connect("row-selected", self.on_nav)
-        side.append(self.nav)
-        spacer = Gtk.Box(vexpand=True)
-        side.append(spacer)
-        side.append(label("ESC CLOSE · CTRL+Q QUIT", "brand-sub"))
-        root.append(side)
-
-        right = Gtk.Overlay()
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
-        self.stack.set_hexpand(True)
-        right.set_child(self.stack)
-        self.toast = label("", "toast", xalign=0.5)
-        self.toast.set_halign(Gtk.Align.CENTER)
-        self.toast.set_valign(Gtk.Align.END)
-        self.toast.set_margin_bottom(18)
-        self.toast.set_visible(False)
-        right.add_overlay(self.toast)
-        root.append(right)
-        self.set_child(root)
-        self.built = {}
-
-        keys = Gtk.EventControllerKey()
-        keys.connect("key-pressed", self.on_key)
-        self.add_controller(keys)
-
-    # ---- plumbing
-    def update_accent_css(self):
-        """Re-load the style sheet so @accent follows the colour picked on this page right away."""
-        disp = Gdk.Display.get_default()
-        if self._css_provider:
-            Gtk.StyleContext.remove_provider_for_display(disp, self._css_provider)
-        accent = compositor.valid_color(self.s["appearance"].get("accent"))
-        self._css_provider = gtkboot.apply_css(CSS.replace("@accent", accent))
-
-    def on_key(self, _c, keyval, _code, state):
-        if keyval == Gdk.KEY_Escape:
-            self.close()
-            return True
-        if keyval in (Gdk.KEY_q, Gdk.KEY_w) and state & Gdk.ModifierType.CONTROL_MASK:
-            self.close()
-            return True
-        return False
-
-    def notify(self, text, bad=False):
-        self.toast.set_label(text.splitlines()[0][:140] if text else "")
-        if bad:
-            self.toast.add_css_class("bad")
-        else:
-            self.toast.remove_css_class("bad")
-        self.toast.set_visible(True)
-        if getattr(self, "_toast_id", 0):
-            GLib.source_remove(self._toast_id)
-        self._toast_id = GLib.timeout_add(2600 if not bad else 6000, self._hide_toast)
-
-    def _hide_toast(self):
-        self.toast.set_visible(False)
-        self._toast_id = 0
-        return False
+    @property
+    def s(self):
+        return self.win.s
 
     def save(self, niri=False):
-        """Write what this window changed (other programs' changes since it opened stay), and with
-        niri=True re-render the compositor configs a moment later (one render for a burst of changes)."""
-        try:
-            settings.save(self.s, self.base)
-        except settings.SettingsError as e:
-            self.notify(f"▲ {e}", bad=True)
-            return
-        self.base = copy.deepcopy(self.s)
-        if niri:
-            if self._apply_id:
-                GLib.source_remove(self._apply_id)
-            self._apply_id = GLib.timeout_add(450, self._apply_now)
-
-    def _apply_now(self):
-        """Render the compositor configs in a thread (niri validate can take a moment)."""
-        self._apply_id = 0
-        snapshot = copy.deepcopy(self.s)
-        bg(lambda: compositor.apply_all(snapshot), self._applied,
-           lambda e: self._applied(compositor.Result(False, f"configs not written: {e}")))
-        return False
-
-    def _applied(self, r):
-        self.notify(r.line(), bad=not r.ok)
-        if not r.ok:
-            print(r.message, file=sys.stderr)
+        self.win.save(niri)
 
     def set_value(self, keys, value):
-        """Set one setting (keys: the path, e.g. ("touchpad", "tap")), save it and re-render the configs."""
-        d = self.s
-        for k in keys[:-1]:
-            d = d.setdefault(k, {})
-        d[keys[-1]] = value
-        self.save(niri=True)
+        self.win.set_value(keys, value)
 
-    def show_page(self, key):
-        for i, (k, _, _) in enumerate(self.PAGES):
-            if k == key:
-                self.nav.select_row(self.nav.get_row_at_index(i))
-                return
-        self.nav.select_row(self.nav.get_row_at_index(0))
+    def notify(self, text, bad=False):
+        self.win.notify(text, bad)
 
-    def on_nav(self, _lb, row):
-        if not row:
-            return
-        key = row.key
-        if key not in self.built:
-            kanji, name = next((k, n) for kk, k, n in self.PAGES if kk == key)
-            body = getattr(self, "page_" + key)()
-            head = vbox(label(f"{kanji} {name}", "page-title"), spacing=2)
-            page = vbox(head, body, spacing=6)
-            page.set_margin_top(26)
-            page.set_margin_bottom(40)
-            page.set_margin_start(32)
-            page.set_margin_end(32)
-            sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-            sc.set_child(page)
-            self.stack.add_named(sc, key)
-            self.built[key] = page
-        self.stack.set_visible_child_name(key)
+    def build(self):
+        raise NotImplementedError
 
-    # ================================================================ 壁紙 WALLPAPER
-    def _watch(self, path, cb):
-        try:
-            f = Gio.File.new_for_path(path)
-            m = (f.monitor_directory if os.path.isdir(path) else f.monitor_file)(Gio.FileMonitorFlags.WATCH_MOVES, None)
-        except GLib.Error:
-            return
-        pending = {"id": 0}
 
-        def fire():
-            pending["id"] = 0
-            cb()
-            return False
+class WallpaperPage(Page):
+    KEY, KANJI, TITLE = "wallpaper", "壁紙", "WALLPAPER"
 
-        def changed(*_a):
-            if not pending["id"]:                    # bursts of events → one refresh
-                pending["id"] = GLib.timeout_add(300, fire)
-        m.connect("changed", changed)
-        self._monitors.append(m)
-
-    def _on_settings_changed(self):
-        """Another program wrote settings.json: take over what it changed (this window saves every change
-        at once, so nothing of ours is pending)."""
-        fresh = settings.load()
-        wall_changed = fresh.get("wallpaper") != self.s.get("wallpaper")
-        for k, v in fresh.items():
-            if self.s.get(k) == self.base.get(k):
-                self.s[k] = copy.deepcopy(v)
-                self.base[k] = copy.deepcopy(v)
-        if wall_changed and self.wall_flow is not None:
-            self.refresh_wall_preview()
-
-    def _on_walls_changed(self):
-        if self.wall_flow is not None:
-            self.load_walls()
-            self.refresh_wall_preview()
-
-    def page_wallpaper(self):
+    def build(self):
         w = self.s["wallpaper"]
         self.wall_preview = Gtk.Picture()
         self.wall_preview.set_content_fit(Gtk.ContentFit.COVER)
@@ -537,8 +373,7 @@ class Settings(Gtk.ApplicationWindow):
 
     def _wall_result(self, res):
         ok, msg = res
-        self.s["wallpaper"] = settings.load()["wallpaper"]
-        self.base["wallpaper"] = copy.deepcopy(self.s["wallpaper"])
+        self.win.adopt("wallpaper", settings.load()["wallpaper"])    # shadow-wallpaper saved it
         self.refresh_wall_preview()
         self.notify("■ wallpaper applied" if ok else "▲ " + msg, bad=not ok)
 
@@ -588,7 +423,7 @@ class Settings(Gtk.ApplicationWindow):
             self.load_walls()
             if last:
                 self.set_wall(os.path.realpath(last))
-        dlg.open_multiple(self, None, done)
+        dlg.open_multiple(self.win, None, done)
 
     def open_wall_folder(self):
         os.makedirs(USER_WALLS, exist_ok=True)
@@ -597,8 +432,11 @@ class Settings(Gtk.ApplicationWindow):
         else:
             spawn(["kitty", "--class", "yazi", "-e", "yazi", USER_WALLS])
 
-    # ================================================================ 外観 APPEARANCE
-    def page_appearance(self):
+
+class AppearancePage(Page):
+    KEY, KANJI, TITLE = "appearance", "外観", "APPEARANCE"
+
+    def build(self):
         ap = self.s["appearance"]
         sw_box = hbox(spacing=6)
         self.swatches = []
@@ -676,7 +514,7 @@ class Settings(Gtk.ApplicationWindow):
         self.s["appearance"]["accent"] = col.upper()
         self.accent_entry.set_text(col.upper())
         self.mark_swatch()
-        self.update_accent_css()
+        self.win.update_accent_css()
         self.save(niri=True)
 
     def set_dark(self, on):
@@ -693,8 +531,11 @@ class Settings(Gtk.ApplicationWindow):
            lambda r: self.notify("■ desktop reloaded" if r[0] else "▲ " + r[1].splitlines()[-1:][0] if r[1] else "▲ reload failed",
                                  bad=not r[0]))
 
-    # ================================================================ 表示 DISPLAY
-    def page_display(self):
+
+class DisplayPage(Page):
+    KEY, KANJI, TITLE = "display", "表示", "DISPLAY"
+
+    def build(self):
         self.disp_box = vbox(spacing=4)
         self.disp_box.append(label("reading outputs…", "dim"))
         self.read_screens()
@@ -801,8 +642,11 @@ class Settings(Gtk.ApplicationWindow):
         self.save(niri=True)
         self.read_screens()
 
-    # ================================================================ 入力 INPUT
-    def page_input(self):
+
+class InputPage(Page):
+    KEY, KANJI, TITLE = "input", "入力", "INPUT"
+
+    def build(self):
         kb, tp = self.s["keyboard"], self.s["touchpad"]
 
         def keyboard_entry(key, placeholder):
@@ -831,7 +675,7 @@ class Settings(Gtk.ApplicationWindow):
                         "niri only — Wayfire focuses on click" if IN_WF
                         else "hovering a window focuses it (never scrolls the strip)")),
             section("KEYS"),
-            card(setrow("HOTKEYS", button("鍵 KEYS PAGE", lambda: self.show_page("keys")), "change, turn off or add hotkeys"),
+            card(setrow("HOTKEYS", button("鍵 KEYS PAGE", lambda: self.win.show_page("keys")), "change, turn off or add hotkeys"),
                  setrow("EXTRA RULES", button("EDIT", self.edit_extra), "your own window-rules / outputs, kept across updates")),
             spacing=4)
 
@@ -845,8 +689,11 @@ class Settings(Gtk.ApplicationWindow):
         spawn(["kitty", "--class", "shadow-edit", "-e", "sh", "-c",
                f'{editor} "$1" && shadow-config --apply; printf "↵ close"; read _', "sh", EXTRA])
 
-    # ================================================================ 鍵 KEYS
-    def page_keys(self):
+
+class KeysPage(Page):
+    KEY, KANJI, TITLE = "keys", "鍵", "KEYS"
+
+    def build(self):
         self.keys_mine = vbox()
         self.keys_builtin = vbox()
         self.keys_filter = Gtk.SearchEntry(placeholder_text="filter: key, name or action")
@@ -992,7 +839,7 @@ class Settings(Gtk.ApplicationWindow):
         return hbox(entry, rec, spacing=6), ctl, rec
 
     def small_dialog(self, title):
-        dlg = Gtk.Window(transient_for=self, modal=True, title=title)
+        dlg = Gtk.Window(transient_for=self.win, modal=True, title=title)
         dlg.add_css_class("shadow")
         dlg.set_default_size(560, -1)
         box = vbox(label(title, "page-sub"), spacing=10)
@@ -1111,8 +958,11 @@ class Settings(Gtk.ApplicationWindow):
         if index is None:
             rec.set_active(True)
 
-    # ================================================================ 音 SOUND
-    def page_sound(self):
+
+class SoundPage(Page):
+    KEY, KANJI, TITLE = "sound", "音", "SOUND"
+
+    def build(self):
         self.sound_box = vbox(spacing=4)
         self.fill_sound()
         return vbox(self.sound_box,
@@ -1161,8 +1011,11 @@ class Settings(Gtk.ApplicationWindow):
         return [(d["name"], d.get("description") or d["name"]) for d in items
                 if not d["name"].endswith(".monitor")]
 
-    # ================================================================ 芸 ARTCRAFT
-    def page_artcraft(self):
+
+class ArtcraftPage(Page):
+    KEY, KANJI, TITLE = "artcraft", "芸", "ARTCRAFT"
+
+    def build(self):
         self.art_tool = os.path.join(HERE, "shadow-artcraft")
         self.art_catalog = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
                                        column_spacing=10, row_spacing=10, max_children_per_line=2,
@@ -1254,8 +1107,11 @@ class Settings(Gtk.ApplicationWindow):
         self.art_exec.set_text("")
         self.art_run(["add", n, e], f"added {n}")
 
-    # ================================================================ 網 NETWORK
-    def page_network(self):
+
+class NetworkPage(Page):
+    KEY, KANJI, TITLE = "network", "網", "NETWORK"
+
+    def build(self):
         wifi_on = sh(["nmcli", "radio", "wifi"]) == "enabled"
         self.net_status = label(sh([os.path.join(HERE, "shadow-wifi"), "status"]) or "—", "ok")
         self.net_list = vbox()
@@ -1348,7 +1204,7 @@ class Settings(Gtk.ApplicationWindow):
         self.scan_wifi(False)
 
     def ask_password(self, ssid):
-        dlg = Gtk.Window(transient_for=self, modal=True, title=f"網 {ssid}")
+        dlg = Gtk.Window(transient_for=self.win, modal=True, title=f"網 {ssid}")
         dlg.add_css_class("shadow")
         dlg.set_default_size(420, -1)
         pw = Gtk.PasswordEntry(show_peek_icon=True)
@@ -1371,8 +1227,11 @@ class Settings(Gtk.ApplicationWindow):
         dlg.present()
         pw.grab_focus()
 
-    # ================================================================ 藍 BLUETOOTH
-    def page_bluetooth(self):
+
+class BluetoothPage(Page):
+    KEY, KANJI, TITLE = "bluetooth", "藍", "BLUETOOTH"
+
+    def build(self):
         powered = "Powered: yes" in sh(["bluetoothctl", "show"])
         self.bt_list = vbox()
         head = hbox(section("DEVICES"), spacing=8)
@@ -1450,8 +1309,11 @@ class Settings(Gtk.ApplicationWindow):
                           timeout=40),
            lambda r: (self.notify("■ paired" if r[0] else "▲ pairing failed — try bluetoothctl", not r[0]), self.bt_fill()))
 
-    # ================================================================ 電 POWER
-    def page_power(self):
+
+class PowerPage(Page):
+    KEY, KANJI, TITLE = "power", "電", "POWER"
+
+    def build(self):
         idle = self.s["idle"]
         prof = sh(["powerprofilesctl", "get"])
         pbox = hbox(spacing=6)
@@ -1523,10 +1385,13 @@ class Settings(Gtk.ApplicationWindow):
                     spawn(cmd)
             except GLib.Error:
                 pass
-        dlg.choose(self, None, done)
+        dlg.choose(self.win, None, done)
 
-    # ================================================================ 系 SYSTEM
-    def page_system(self):
+
+class SystemPage(Page):
+    KEY, KANJI, TITLE = "system", "系", "SYSTEM"
+
+    def build(self):
         info = card(label("reading…", "dim"))
         self.sys_info = info
 
@@ -1565,7 +1430,7 @@ class Settings(Gtk.ApplicationWindow):
             except settings.SettingsError as e:
                 self.notify(f"▲ {e}", bad=True)
                 return
-            self.s["ui"] = self.base["ui"] = mode
+            self.win.adopt("ui", mode)
             self.notify("■ UI MODE " + ("TERMINAL — hotkeys open shadow-tui" if on else "DESKTOP — hotkeys open these windows"))
 
         return vbox(section("THIS MACHINE"), info,
@@ -1573,7 +1438,7 @@ class Settings(Gtk.ApplicationWindow):
                     card(setrow("TERMINAL UI", switch(self.s.get("ui") == "tui", set_ui),
                                 "hotkeys + bar open shadow-tui in kitty instead of these windows · Mod+Ctrl+T"),
                          setrow("端 OPEN THE TUI", button("OPEN", lambda: term("shadow-tui", os.path.join(HERE, "shadow-tui"))),
-                                "Mod+Shift+T · also a login session: 端 terminal (F3 on the login screen)")),
+                                "Mod+Shift+T · on a text console (Ctrl+Alt+F3) it runs on its own")),
                     section("MAINTENANCE"),
                     card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
                          setrow("修理 FIX CENTER", button("OPEN", lambda: spawn([os.path.join(HERE, "shadow-fix")])), "Mod+Shift+H"),
@@ -1587,6 +1452,203 @@ class Settings(Gtk.ApplicationWindow):
         term("shadow-update", "sh", "-c",
              f'cd "{REPO}" && git pull --ff-only && ./install.sh && bin/shadow-doctor; printf "↵ close"; read _')
 
+
+PAGES = [WallpaperPage, AppearancePage, DisplayPage, InputPage, KeysPage, SoundPage, ArtcraftPage, NetworkPage, BluetoothPage, PowerPage, SystemPage]
+
+
+class Settings(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="設定 SETTINGS — shdntw//sakura")
+        self.add_css_class("shadow")
+        self.set_default_size(1080, 720)
+        self.s = settings.load()
+        self.base = copy.deepcopy(self.s)     # what is on disk as far as this window knows (see save())
+        self._apply_id = 0
+        self._css_provider = None
+        self.update_accent_css()
+        # Mod+Shift+W, the dock or another window may change the wallpaper (or drop new images in the
+        # folders) while this window is open: follow it instead of showing a stale preview / library.
+        self._monitors = []
+        self._watch(settings.path(), self._on_settings_changed)
+        for d in WALL_DIRS:
+            self._watch(d, self._on_walls_changed)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        side = vbox(label("設定 SETTINGS", "brand"), label("shdntw//sakura", "brand-sub"))
+        side.add_css_class("sidebar")
+        side.set_size_request(220, -1)
+        self.nav = Gtk.ListBox()
+        self.nav.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.nav.add_css_class("sidebar")
+        for page in PAGES:
+            row = Gtk.ListBoxRow()
+            row.set_child(label(f"{page.KANJI}  {page.TITLE}"))
+            row.key = page.KEY
+            self.nav.append(row)
+        self.nav.connect("row-selected", self.on_nav)
+        side.append(self.nav)
+        spacer = Gtk.Box(vexpand=True)
+        side.append(spacer)
+        side.append(label("ESC CLOSE · CTRL+Q QUIT", "brand-sub"))
+        root.append(side)
+
+        right = Gtk.Overlay()
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+        self.stack.set_hexpand(True)
+        right.set_child(self.stack)
+        self.toast = label("", "toast", xalign=0.5)
+        self.toast.set_halign(Gtk.Align.CENTER)
+        self.toast.set_valign(Gtk.Align.END)
+        self.toast.set_margin_bottom(18)
+        self.toast.set_visible(False)
+        right.add_overlay(self.toast)
+        root.append(right)
+        self.set_child(root)
+        self.pages = {}                 # key → Page, made on first view
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+
+    # ---- plumbing
+    def update_accent_css(self):
+        """Re-load the style sheet so @accent follows the colour picked on this page right away."""
+        disp = Gdk.Display.get_default()
+        if self._css_provider:
+            Gtk.StyleContext.remove_provider_for_display(disp, self._css_provider)
+        accent = compositor.valid_color(self.s["appearance"].get("accent"))
+        self._css_provider = gtkboot.apply_css(CSS.replace("@accent", accent))
+
+    def on_key(self, _c, keyval, _code, state):
+        if keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        if keyval in (Gdk.KEY_q, Gdk.KEY_w) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.close()
+            return True
+        return False
+
+    def notify(self, text, bad=False):
+        self.toast.set_label(text.splitlines()[0][:140] if text else "")
+        if bad:
+            self.toast.add_css_class("bad")
+        else:
+            self.toast.remove_css_class("bad")
+        self.toast.set_visible(True)
+        if getattr(self, "_toast_id", 0):
+            GLib.source_remove(self._toast_id)
+        self._toast_id = GLib.timeout_add(2600 if not bad else 6000, self._hide_toast)
+
+    def _hide_toast(self):
+        self.toast.set_visible(False)
+        self._toast_id = 0
+        return False
+
+    def save(self, niri=False):
+        """Write what this window changed (other programs' changes since it opened stay), and with
+        niri=True re-render the compositor configs a moment later (one render for a burst of changes)."""
+        try:
+            settings.save(self.s, self.base)
+        except settings.SettingsError as e:
+            self.notify(f"▲ {e}", bad=True)
+            return
+        self.base = copy.deepcopy(self.s)
+        if niri:
+            if self._apply_id:
+                GLib.source_remove(self._apply_id)
+            self._apply_id = GLib.timeout_add(450, self._apply_now)
+
+    def _apply_now(self):
+        """Render the compositor configs in a thread (niri validate can take a moment)."""
+        self._apply_id = 0
+        snapshot = copy.deepcopy(self.s)
+        bg(lambda: compositor.apply_all(snapshot), self._applied,
+           lambda e: self._applied(compositor.Result(False, f"configs not written: {e}")))
+        return False
+
+    def _applied(self, r):
+        self.notify(r.line(), bad=not r.ok)
+        if not r.ok:
+            print(r.message, file=sys.stderr)
+
+    def set_value(self, keys, value):
+        """Set one setting (keys: the path, e.g. ("touchpad", "tap")), save it and re-render the configs."""
+        d = self.s
+        for k in keys[:-1]:
+            d = d.setdefault(k, {})
+        d[keys[-1]] = value
+        self.save(niri=True)
+
+    def adopt(self, key, value):
+        """A setting another program already saved (uimode.set_ui, shadow-wallpaper): take it over
+        without writing it again."""
+        self.s[key] = copy.deepcopy(value)
+        self.base[key] = copy.deepcopy(value)
+
+    def show_page(self, key):
+        for i, page in enumerate(PAGES):
+            if page.KEY == key:
+                self.nav.select_row(self.nav.get_row_at_index(i))
+                return
+        self.nav.select_row(self.nav.get_row_at_index(0))
+
+    def on_nav(self, _lb, row):
+        if not row:
+            return
+        key = row.key
+        if key not in self.pages:
+            cls = next(c for c in PAGES if c.KEY == key)
+            self.pages[key] = cls(self)
+            body = self.pages[key].build()
+            head = vbox(label(f"{cls.KANJI} {cls.TITLE}", "page-title"), spacing=2)
+            page = vbox(head, body, spacing=6)
+            page.set_margin_top(26)
+            page.set_margin_bottom(40)
+            page.set_margin_start(32)
+            page.set_margin_end(32)
+            sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            sc.set_child(page)
+            self.stack.add_named(sc, key)
+        self.stack.set_visible_child_name(key)
+
+    # ---- following other programs' changes
+    def _watch(self, path, cb):
+        try:
+            f = Gio.File.new_for_path(path)
+            m = (f.monitor_directory if os.path.isdir(path) else f.monitor_file)(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        except GLib.Error:
+            return
+        pending = {"id": 0}
+
+        def fire():
+            pending["id"] = 0
+            cb()
+            return False
+
+        def changed(*_a):
+            if not pending["id"]:                    # bursts of events → one refresh
+                pending["id"] = GLib.timeout_add(300, fire)
+        m.connect("changed", changed)
+        self._monitors.append(m)
+
+    def _on_settings_changed(self):
+        """Another program wrote settings.json: take over what it changed (this window saves every change
+        at once, so nothing of ours is pending)."""
+        fresh = settings.load()
+        wall_changed = fresh.get("wallpaper") != self.s.get("wallpaper")
+        for k, v in fresh.items():
+            if self.s.get(k) == self.base.get(k):
+                self.s[k] = copy.deepcopy(v)
+                self.base[k] = copy.deepcopy(v)
+        wall = self.pages.get("wallpaper")
+        if wall_changed and wall is not None:
+            wall.refresh_wall_preview()
+
+    def _on_walls_changed(self):
+        wall = self.pages.get("wallpaper")
+        if wall is not None:
+            wall.load_walls()
+            wall.refresh_wall_preview()
 
 
 def shadow_icons():
