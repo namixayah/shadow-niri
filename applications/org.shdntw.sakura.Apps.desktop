@@ -8,4 +8,4 @@ Icon=shadow-start
 Terminal=false
 NoDisplay=true
 Categories=System;
-StartupWMClass=shadow.niri.Apps
+StartupWMClass=org.shdntw.sakura.Apps

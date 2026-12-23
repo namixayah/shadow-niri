@@ -20,19 +20,19 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
-HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import gtkboot, paths, settings, uimode  # noqa: E402
+
+HERE = paths.bin_dir()
 if any(a in ("-h", "--help") for a in sys.argv[1:]):
     print(__doc__.strip())
     sys.exit(0)
-os.environ.pop("LD_PRELOAD", None)
-
-import gi  # noqa: E402
-
-gi.require_version("Gtk", "4.0")
-gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
+gtkboot.preload_layer_shell(want=False)     # a normal window: only take an inherited preload out
+GUARD = gtkboot.CrashGuard("ファイル FILES", "shadow-files")
+GUARD.require_gtk(("GdkPixbuf/2.0", "Pango/1.0"))
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 APP_ID = "org.shdntw.sakura.Files"
 ATTRS = ("standard::name,standard::display-name,standard::icon,standard::type,standard::size,standard::is-hidden,"
@@ -54,29 +54,29 @@ window.files { background: #141414; color: #ECECE8; }
 .files button:hover { border-color: #3D3D3D; background: alpha(#ECECE8, 0.05); }
 .files button:disabled { color: #3D3D3D; }
 .files button.crumb { color: #8E8E8A; font-size: 12px; padding: 3px 6px; }
-.files button.crumb.last { color: #ECECE8; border-bottom: 2px solid #E8491D; }
-.files button.on { color: #E8491D; border-color: #E8491D; }
+.files button.crumb.last { color: #ECECE8; border-bottom: 2px solid @accent; }
+.files button.on { color: @accent; border-color: @accent; }
 .files entry { background: #0F0F0F; color: #ECECE8; border: 1px solid #2C2C2C; border-radius: 0; box-shadow: none;
                min-height: 26px; }
-.files entry:focus-within { border-color: #E8491D; }
+.files entry:focus-within { border-color: @accent; }
 .files .side { background: #171717; border-right: 1px solid #2C2C2C; }
 .files .side row { padding: 5px 12px; border-left: 2px solid transparent; border-radius: 0; }
-.files .side row:selected { background: alpha(#E8491D, 0.12); border-left-color: #E8491D; color: #ECECE8; }
+.files .side row:selected { background: alpha(@accent, 0.12); border-left-color: @accent; color: #ECECE8; }
 .files .side row:hover { background: alpha(#ECECE8, 0.04); }
 .files .sect { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; padding: 12px 14px 4px 14px; }
 .files .dim { color: #8E8E8A; font-size: 11px; }
 .files gridview, .files columnview, .files columnview listview { background: #141414; }
 .files gridview > child { padding: 8px 4px; border-radius: 0; border: 1px solid transparent; }
 .files gridview > child:hover { background: alpha(#ECECE8, 0.04); }
-.files gridview > child:selected { background: alpha(#E8491D, 0.16); border-color: #E8491D; }
-.files columnview row:selected { background: alpha(#E8491D, 0.16); }
+.files gridview > child:selected { background: alpha(@accent, 0.16); border-color: @accent; }
+.files columnview row:selected { background: alpha(@accent, 0.16); }
 .files columnview row { border-radius: 0; }
 .files columnview header button { color: #8E8E8A; font-size: 11px; letter-spacing: 2px; border: none;
                                   border-bottom: 1px solid #2C2C2C; }
 .files .name { font-size: 12px; }
-.files .pick { background: #141414; border-top: 1px solid #FF5A1F; padding: 8px 12px; }
-.files .pick .what { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: #FF5A1F; font-size: 13px; }
-.files .pick button.accept { background: #FF5A1F; color: #0A0A0A; font-weight: bold; padding: 4px 18px; }
+.files .pick { background: #141414; border-top: 1px solid @accent; padding: 8px 12px; }
+.files .pick .what { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: @accent; font-size: 13px; }
+.files .pick button.accept { background: @accent; color: #0A0A0A; font-weight: bold; padding: 4px 18px; }
 .files .pick button.accept:disabled { background: #3A2A22; color: #6E6E6A; }
 .files .pick entry { min-width: 260px; }
 .files .status { background: #1A1A1A; border-top: 1px solid #2C2C2C; padding: 4px 12px; color: #8E8E8A; font-size: 11px; }
@@ -85,27 +85,27 @@ window.files { background: #141414; color: #ECECE8; }
 popover.menu contents, popover contents { background: #1A1A1A; border-radius: 0; }
 popover.fmenu contents { padding: 4px 0; border: 1px solid #2C2C2C; }
 popover.fmenu button.item { padding: 6px 18px; border: none; border-left: 2px solid transparent; min-width: 180px; }
-popover.fmenu button.item:hover { background: alpha(#E8491D, 0.16); border-left-color: #E8491D; }
+popover.fmenu button.item:hover { background: alpha(@accent, 0.16); border-left-color: @accent; }
 popover.fmenu .sub button.item { padding-left: 32px; color: #8E8E8A; }
 popover.fmenu .sub button.item:hover { color: #ECECE8; }
-popover.fmenu button.item:focus-visible { outline: 1px solid #E8491D; outline-offset: -1px; }
+popover.fmenu button.item:focus-visible { outline: 1px solid @accent; outline-offset: -1px; }
 popover.fmenu separator { background: #2C2C2C; min-height: 1px; margin: 4px 0; }
 popover.menu modelbutton { border-radius: 0; }
-popover.menu modelbutton:hover { background: alpha(#E8491D, 0.16); }
+popover.menu modelbutton:hover { background: alpha(@accent, 0.16); }
 window.files-dialog { background: #1A1A1A; color: #ECECE8; }
 .files-dialog * { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; }
 .files-dialog .title { font-family: "shdntw sakura", "JetBrains Mono", monospace; font-size: 15px; letter-spacing: 3px; }
 .files-dialog .key { color: #8E8E8A; font-size: 11px; letter-spacing: 2px; }
-.files-dialog entry { background: #0F0F0F; color: #ECECE8; border: 1px solid #E8491D; border-radius: 0; }
+.files-dialog entry { background: #0F0F0F; color: #ECECE8; border: 1px solid @accent; border-radius: 0; }
 .files-dialog button { border: 1px solid #3D3D3D; border-radius: 0; background: transparent; color: #ECECE8; padding: 5px 14px; }
-.files-dialog button.primary { border-color: #E8491D; color: #E8491D; }
+.files-dialog button.primary { border-color: @accent; color: @accent; }
 .files-dialog button.danger { border-color: #FF2E88; color: #FF2E88; }
 """
 
 
 # ------------------------------------------------------------------ helpers
 
-def human(n):
+def human_size(n):
     for u in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or u == "TB":
             return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
@@ -582,7 +582,7 @@ class FilesWindow(Gtk.ApplicationWindow):
 
     def cell_size(self, _f, item):
         info = item.get_item()
-        item.get_child().get_last_child().set_label("—" if is_dir(info) else human(info.get_size()))
+        item.get_child().get_last_child().set_label("—" if is_dir(info) else human_size(info.get_size()))
 
     def cell_time(self, _f, item):
         info = item.get_item()
@@ -883,7 +883,7 @@ class FilesWindow(Gtk.ApplicationWindow):
             text = "loading…"
         elif sel:
             size = sum(i.get_size() for i in sel if not is_dir(i))
-            text = f"{len(sel)} of {n} selected" + (f" · {human(size)}" if size else "")
+            text = f"{len(sel)} of {n} selected" + (f" · {human_size(size)}" if size else "")
         else:
             text = f"{n} items" + (" (hidden shown)" if self.show_hidden else "")
         if self.dirlist.get_error():
@@ -896,7 +896,7 @@ class FilesWindow(Gtk.ApplicationWindow):
                 fi = f.query_filesystem_info_finish(res)
                 free = fi.get_attribute_uint64("filesystem::free")
                 if free:
-                    self.space.set_label(f"{human(free)} free")
+                    self.space.set_label(f"{human_size(free)} free")
                     return
             except GLib.Error:
                 pass
@@ -1264,10 +1264,10 @@ class FilesWindow(Gtk.ApplicationWindow):
 
             def count():
                 total, n = folder_size(f.get_path(), stop) if f.get_path() else (0, 0)
-                GLib.idle_add(size_lab.set_label, f"{human(total)} in {n} file" + ("" if n == 1 else "s"))
+                GLib.idle_add(size_lab.set_label, f"{human_size(total)} in {n} file" + ("" if n == 1 else "s"))
             threading.Thread(target=count, daemon=True).start()
         else:
-            size_lab.set_label(f"{human(info.get_size())} ({info.get_size():,} bytes)")
+            size_lab.set_label(f"{human_size(info.get_size())} ({info.get_size():,} bytes)")
         t = info.get_attribute_uint64("time::modified")
         if info.get_is_symlink():
             rows.append(("LINKS TO", info.get_symlink_target()))
@@ -1613,26 +1613,24 @@ class FilesApp(Gtk.Application):
         self.cut = set()
         self.force_gui = False
         self.volumes_changed = []
-        self.settings_path = os.path.join(GLib.get_user_config_dir(), "shadow-niri", "files.json")
+        # the window's own view settings (grid / list, hidden files, sort), not the desktop's settings.json
+        self.settings_path = os.path.join(paths.config_dir(), "files.json")
         try:
             import json
-            with open(self.settings_path) as f:
+            with open(self.settings_path, encoding="utf-8") as f:
                 self.settings = json.load(f)
         except (OSError, ValueError):
             self.settings = {}
 
     def save_settings(self):
-        import json
-        os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
-        with open(self.settings_path, "w") as f:
-            json.dump(self.settings, f)
+        try:
+            settings.write_json(self.settings_path, self.settings)
+        except OSError as e:
+            print(f"shadow-files: view settings not saved: {e}", file=sys.stderr)
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS.encode())
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
-                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        gtkboot.apply_css(CSS)
         Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         self.thumbs = Thumbs()
         self.volume_monitor = Gio.VolumeMonitor.get()
@@ -1684,12 +1682,7 @@ class FilesApp(Gtk.Application):
         """TUI mode (settings.json "ui": "tui"): folders open in yazi inside kitty instead of a FILES window"""
         if self.pick or self.force_gui:
             return False
-        try:
-            import json
-            with open(os.path.join(GLib.get_user_config_dir(), "shadow-niri", "settings.json")) as f:
-                if json.load(f).get("ui") != "tui":
-                    return False
-        except (OSError, ValueError):
+        if uimode.ui() != "tui":
             return False
         kitty, yazi = shutil.which("kitty"), shutil.which("yazi")
         path = (select or folder).get_path() if (select or folder) else GLib.get_home_dir()
@@ -1781,4 +1774,4 @@ if __name__ == "__main__":
         sys.exit(0)
     app = FilesApp()
     app.force_gui = "--gui" in sys.argv[1:]
-    sys.exit(app.run([sys.argv[0], *args]))
+    sys.exit(GUARD.guard("ファイル FILES crashed", lambda: app.run([sys.argv[0], *args])))

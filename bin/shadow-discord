@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""shadow-discord — start Discord (or Vesktop / WebCord / the Flatpak) so it actually opens on niri.
+"""shadow-discord — start Discord (or Vesktop / WebCord / the Flatpak) so it actually opens on Wayland.
 
-Discord "not launching" on niri is almost always one of these, and this fixes each before / while starting:
+Discord "not launching" under Wayfire or niri is almost always one of these, and this fixes each before / while starting:
   • a hidden Discord from earlier (closed to the tray, or crashed half-way) holds the single-instance
     lock, so a new start only pokes the invisible one → it is ended, the stale lock files removed
   • the update loop ("Checking for updates…" → quits) on Arch → SKIP_HOST_UPDATE is set
@@ -26,12 +26,14 @@ import subprocess
 import sys
 import time
 
-HOME = os.path.expanduser("~")
-CFG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local/state")), "shadow-niri")
-MEMO = os.path.join(CFG, "shadow-niri", "discord.json")
-LOG = os.path.join(STATE, "discord.log")
-OUT = os.path.join(STATE, "discord.last-start.log")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import niri, paths, runlog, settings  # noqa: E402
+
+HOME = paths.HOME
+CFG = paths.config_home()
+MEMO = os.path.join(paths.config_dir(), "discord.json")   # the way that worked, per client
+LOG = runlog.log_path("discord")
+LAST_START = os.path.join(paths.state_dir(), "discord.last-start.log")   # one start's own output
 
 # name → (command, config dir, process names, app_id regex)
 CLIENTS = {
@@ -57,9 +59,7 @@ WAIT = 40          # seconds for the first window (the update splash counts)
 
 
 def log(msg):
-    os.makedirs(STATE, exist_ok=True)
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + msg + "\n")
+    runlog.log("discord", msg)
 
 
 def notify(title, body):
@@ -69,22 +69,17 @@ def notify(title, body):
     print(f"{title}: {body}", file=sys.stderr)
 
 
-def niri(*args):
-    exe = "sakura-wm" if os.environ.get("SAKURA_WM") == "1" and shutil.which("sakura-wm") else ("niri" if shutil.which("niri") else "sakura-wm")
-    if not os.environ.get("NIRI_SOCKET") or not shutil.which(exe):
-        return None
-    try:
-        r = subprocess.run([exe, "msg", "--json", *args], capture_output=True, text=True, timeout=3)
-        return json.loads(r.stdout) if r.returncode == 0 else None
-    except (subprocess.TimeoutExpired, ValueError):
-        return None
-
-
 def windows_of(rx):
-    ws = niri("windows")
+    """The client's open windows, or None when this session can't list windows (no compositor that
+    answers `niri msg`: Wayfire through shadow-wfmsg, or niri)."""
+    ws = niri.try_msg("windows", timeout=3) if niri.available() else None
     if ws is None:
-        return None                      # can't tell (not in niri)
+        return None
     return [w for w in ws if re.search(rx, w.get("app_id") or "", re.I)]
+
+
+def focus(win):
+    niri.try_action("focus-window", "--id", str(win["id"]), timeout=3)
 
 
 def pids_of(names):
@@ -173,18 +168,28 @@ def fix_settings(client):
     log(f"{f}: SKIP_HOST_UPDATE on, MINIMIZE_TO_TRAY off")
 
 
-def memo(get=None, put=None):
+def memo_get(key):
+    """A remembered value: a client's working way ("discord" → "x11"), or "nosandbox"."""
     try:
-        with open(MEMO) as f:
+        with open(MEMO, encoding="utf-8") as f:
+            return json.load(f).get(key)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def memo_put(key, value):
+    try:
+        with open(MEMO, encoding="utf-8") as f:
             m = json.load(f)
+        if not isinstance(m, dict):
+            m = {}
     except (OSError, ValueError):
         m = {}
-    if put:
-        m.update(put)
-        os.makedirs(os.path.dirname(MEMO), exist_ok=True)
-        with open(MEMO, "w") as f:
-            json.dump(m, f, indent=2)
-    return m.get(get) if get else m
+    m[key] = value
+    try:
+        settings.write_json(MEMO, m)
+    except OSError as e:
+        log(f"couldn't remember {key}: {e}")
 
 
 def pick_client(arg):
@@ -255,24 +260,25 @@ def start(client, way, extra, nosandbox=False):
     else:
         env["ELECTRON_OZONE_PLATFORM_HINT"] = "auto"
     log(f"start [{way}]: {' '.join(cmd)}")
-    out = open(OUT, "w")                            # this start's own output: read back for known errors
-    return subprocess.Popen(cmd, env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
-                            start_new_session=True)
+    with open(LAST_START, "w") as out:              # this start's own output: read back for known errors
+        return subprocess.Popen(cmd, env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
+                                start_new_session=True)
 
 
-def output():
+def last_start_output():
+    """What the last start printed; its tail is copied into the log."""
     try:
-        with open(OUT, errors="replace") as f:
+        with open(LAST_START, errors="replace") as f:
             txt = f.read()
     except OSError:
         return ""
-    with open(LOG, "a") as f:
-        f.write("".join(l + "\n" for l in txt.splitlines()[-12:]))
+    for line in txt.splitlines()[-12:]:
+        log("  | " + line)
     return txt
 
 
 def x11_ok():
-    # niri starts xwayland-satellite itself and sets DISPLAY when it is installed
+    # Wayfire runs Xwayland itself; niri starts xwayland-satellite when it is installed. Either sets DISPLAY.
     return bool(os.environ.get("DISPLAY")) or bool(shutil.which("xwayland-satellite"))
 
 
@@ -302,9 +308,9 @@ def main(argv):
     if running:
         wins = windows_of(rx)
         if wins:
-            niri("action", "focus-window", "--id", str(wins[0]["id"]))
+            focus(wins[0])
             return 0
-        if wins is None:                           # outside niri: let Discord's own single-instance handle it
+        if wins is None:                           # no window list: let Discord's own single-instance handle it
             os.execvp(CLIENTS[client][0][0], CLIENTS[client][0] + extra)
         # just started (a double click): give it time to open its window before calling it stuck
         if min(age(p) for p in running) < 25:
@@ -313,20 +319,20 @@ def main(argv):
                 time.sleep(0.5)
                 wins = windows_of(rx)
                 if wins:
-                    niri("action", "focus-window", "--id", str(wins[0]["id"]))
+                    focus(wins[0])
                     return 0
         kill(pids_of(procs), "running without a window (hidden in the tray or stuck)")
     clear_locks(client)
     fix_settings(client)
     set_aside_sandbox_helpers(client)
-    nosandbox = bool(memo("nosandbox")) and not userns_ok()
+    nosandbox = bool(memo_get("nosandbox")) and not userns_ok()
 
     # 2. the remembered way first, then the others
-    good = memo(client)
+    good = memo_get(client)
     order = ([good] if good in WAYS else []) + [w for w in ORDER if w != good]
     if not x11_ok():
         order = [w for w in order if w != "x11"]
-    if windows_of(rx) is None:                     # not inside niri: can't watch for the window
+    if windows_of(rx) is None:                     # no window list: can't watch for the window
         os.execvp(CLIENTS[client][0][0], CLIENTS[client][0] + WAYS[order[0]]
                   + (["--no-sandbox"] if nosandbox else []) + extra)
 
@@ -342,7 +348,7 @@ def main(argv):
             time.sleep(0.5)
             if windows_of(rx):
                 if way != good:
-                    memo(put={client: way})
+                    memo_put(client, way)
                     log(f"works [{way}] — remembered")
                     if i:
                         notify("Discord started", f"in {way} mode (the usual mode crashed) — remembered")
@@ -355,7 +361,7 @@ def main(argv):
             log(f"no window after {WAIT}s [{way}]")
         kill(pids_of(procs) | ({p.pid} if p.poll() is None else set()), f"no window in {way} mode")
         clear_locks(client)
-        txt = output() if quit_early else ""
+        txt = last_start_output() if quit_early else ""
         # the sandbox, not the display mode: fix it and try the same mode again
         m = SUID_RX.search(txt)
         if m and not fixed_sandbox:
@@ -365,7 +371,7 @@ def main(argv):
                 continue
         if (NOSANDBOX_RX.search(txt) or (m and fixed_sandbox)) and not nosandbox:
             nosandbox = True
-            memo(put={"nosandbox": True})
+            memo_put("nosandbox", True)
             log("no working sandbox on this kernel (unprivileged user namespaces off?) — --no-sandbox")
             notify("Discord without its sandbox",
                    "this kernel blocks app sandboxes (user namespaces); Discord starts without one. "

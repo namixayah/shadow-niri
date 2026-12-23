@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shadow-shot — 撮影 SCREENSHOT, the shdntw//sakura screenshot tool (niri, sakura-wm and sakura).
+"""shadow-shot — 撮影 SCREENSHOT, the shdntw//sakura screenshot tool (Wayfire, and the niri fallback).
 
   shadow-shot                 the panel: AREA · SCREEN · WINDOW, a timer, open the folder
   shadow-shot region          drag a rectangle over the frozen screen (Enter / Space: whole screen, Esc: cancel)
@@ -8,11 +8,10 @@
   shadow-shot … --delay 3     wait first      --path FILE   save there      --no-copy   leave the clipboard
 
 Shots go to ~/Pictures/Screenshots (shadow_YYYY-MM-DD_HH-MM-SS.png), onto the clipboard, with a notice.
-The screen is captured by the compositor itself (`niri msg action screenshot-screen --path`, which sakura
-answers too), with grim as the fallback, so it works the same on every session.
+The screen is captured through `niri msg action screenshot-screen --path` (niri itself, or shadow-wfmsg under
+Wayfire, which uses grim), with grim directly as the fallback, so it works the same in both sessions.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -20,10 +19,10 @@ import sys
 import tempfile
 import time
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-SHOTS = os.path.join(os.environ.get("XDG_PICTURES_DIR", os.path.expanduser("~/Pictures")), "Screenshots")
-LAYER_LIB = next((p for p in ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
-                              "/usr/lib64/libgtk4-layer-shell.so") if os.path.exists(p)), "")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import gtkboot, niri, paths  # noqa: E402
+
+SHOTS = os.path.join(os.environ.get("XDG_PICTURES_DIR", os.path.join(paths.HOME, "Pictures")), "Screenshots")
 
 
 def usage():
@@ -56,17 +55,9 @@ def new_path():
     return os.path.join(SHOTS, time.strftime("shadow_%Y-%m-%d_%H-%M-%S.png"))
 
 
-def niri_msg(*args, json_out=False):
-    if not shutil.which("niri") or not os.environ.get("NIRI_SOCKET"):
-        return None
-    cmd = ["niri", "msg"] + (["-j"] if json_out else []) + list(args)
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode != 0:
-        return None
-    return r.stdout
+def shot_action(*args):
+    """A screenshot action through the compositor bridge; True when it ran."""
+    return niri.available() and niri.try_action(*args, timeout=8) is not None
 
 
 def wait_file(path, secs=4.0):
@@ -85,17 +76,14 @@ def wait_file(path, secs=4.0):
 
 
 def focused_output():
-    out = niri_msg("focused-output", json_out=True)
-    try:
-        return json.loads(out)["name"] if out else None
-    except (ValueError, KeyError, TypeError):
-        return None
+    out = niri.try_msg("focused-output") if niri.available() else None
+    return out.get("name") if isinstance(out, dict) else None
 
 
 def capture_screen(path):
     """The focused screen into `path`; True on success."""
-    if niri_msg("action", "screenshot-screen", "--write-to-disk", "true", "--show-pointer", "false",
-                "--path", path) is not None and wait_file(path):
+    if shot_action("screenshot-screen", "--write-to-disk", "true", "--show-pointer", "false",
+                   "--path", path) and wait_file(path):
         return True
     if shutil.which("grim"):
         o = focused_output()
@@ -105,10 +93,7 @@ def capture_screen(path):
 
 
 def capture_window(path):
-    if niri_msg("action", "screenshot-window", "--write-to-disk", "true", "--path", path) is not None \
-            and wait_file(path):
-        return True
-    return False
+    return shot_action("screenshot-window", "--write-to-disk", "true", "--path", path) and wait_file(path)
 
 
 def finish(path, copy, quiet=False):
@@ -130,26 +115,17 @@ def fail(msg):
 
 # ---------------------------------------------------------------------------------------------- GTK parts
 def gtk(layer=True):
-    if layer and LAYER_LIB and os.environ.get("WAYLAND_DISPLAY") and LAYER_LIB not in os.environ.get("LD_PRELOAD", ""):
-        env = dict(os.environ, LD_PRELOAD=(LAYER_LIB + " " + os.environ.get("LD_PRELOAD", "")).strip())
-        os.execve(sys.executable, [sys.executable, os.path.realpath(__file__), *sys.argv[1:]], env)
-    os.environ.pop("LD_PRELOAD", None)
+    """GTK 4, after the layer-shell preload (the region overlay and the panel are layer-shell surfaces)."""
+    gtkboot.preload_layer_shell(want=layer)
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
     from gi.repository import Gdk, GLib, Gtk
-    ls = None
-    try:
-        gi.require_version("Gtk4LayerShell", "1.0")
-        from gi.repository import Gtk4LayerShell as ls
-        if not ls.is_supported():
-            ls = None
-    except (ValueError, ImportError):
-        ls = None
-    return Gdk, GLib, Gtk, ls
+    return Gdk, GLib, Gtk, gtkboot.layer_shell()
 
 
-VOID, SURF, LINE, DIM, FG, EMBER = "#141414", "#1A1A1A", "#2C2C2C", "#8E8E8A", "#ECECE8", "#E8491D"
+VOID, SURF, LINE, DIM, FG = "#141414", "#1A1A1A", "#2C2C2C", "#8E8E8A", "#ECECE8"
+EMBER = gtkboot.accent()     # the selection frame, drawn with cairo: the user's accent colour
 PRISM = ("#FF2E88", "#2EE86B", "#22E5F0", "#FFB31A")
 
 
@@ -177,11 +153,10 @@ def region(o):
     """Freeze the screen, let the user drag a rectangle, save the crop."""
     tmp = os.path.join(tempfile.gettempdir(), f"shadow-shot-{os.getpid()}.png")
     if not capture_screen(tmp):
-        fail("couldn't capture the screen (niri msg / grim)")
+        fail("couldn't capture the screen (needs grim)")
     Gdk, GLib, Gtk, ls = gtk()
     from gi.repository import GdkPixbuf
     pix = GdkPixbuf.Pixbuf.new_from_file(tmp)
-    tex = Gdk.Texture.new_for_pixbuf(pix)
     pw, ph = pix.get_width(), pix.get_height()
     st = {"a": None, "b": None, "done": None}
 
@@ -321,21 +296,19 @@ def panel(o):
     .shot .p2 {{ background: {PRISM[2]}; }} .shot .p3 {{ background: {PRISM[3]}; }}
     .shot button.big {{ background: {VOID}; border: 1px solid {LINE}; border-radius: 0; padding: 14px 18px;
                        min-width: 120px; box-shadow: none; background-image: none; }}
-    .shot button.big:hover, .shot button.big:focus-visible {{ border-color: {EMBER}; background: alpha({EMBER}, 0.12); }}
+    .shot button.big:hover, .shot button.big:focus-visible {{ border-color: @accent; background: alpha(@accent, 0.12); }}
     .shot button.big label.k {{ font-size: 22px; }}
     .shot button.big label.n {{ font-size: 11px; letter-spacing: 2px; color: {DIM}; }}
     .shot button.flat {{ background: transparent; border: 1px solid transparent; border-radius: 0; padding: 3px 9px;
                         box-shadow: none; background-image: none; color: {DIM}; }}
-    .shot button.flat.on {{ border-color: {EMBER}; color: {EMBER}; }}
+    .shot button.flat.on {{ border-color: @accent; color: @accent; }}
     .shot .dim {{ color: {DIM}; font-size: 11px; }}
     """
     app = Gtk.Application(application_id="org.shdntw.sakura.ShotPanel", flags=0)
     st = {"delay": int(o["delay"]), "pick": None}
 
     def activate(app):
-        prov = Gtk.CssProvider()
-        prov.load_from_data(css.encode())
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, 800)
+        gtkboot.apply_css(css)
         win = Gtk.ApplicationWindow(application=app, title="撮影 Screenshot")
         win.add_css_class("shot")
         win.set_decorated(False)
@@ -438,8 +411,7 @@ def panel(o):
         args = [os.path.realpath(__file__), st["pick"], "--delay", str(st["delay"] + 0.25)]
         if not o["copy"]:
             args.append("--no-copy")
-        env = {k: v for k, v in os.environ.items() if k != "LD_PRELOAD"}
-        os.execve(sys.executable, [sys.executable, *args], env)
+        os.execve(sys.executable, [sys.executable, *args], gtkboot.child_env())
 
 
 def main():
@@ -455,8 +427,8 @@ def main():
     path = o["path"] or new_path()
     ok = capture_screen(path) if o["mode"] == "screen" else capture_window(path)
     if not ok:
-        fail("couldn't capture the " + o["mode"] + (" (niri msg / grim)" if o["mode"] == "screen" else
-                                                    " (needs niri 25.08+ or sakura)"))
+        fail("couldn't capture the " + o["mode"] + (" (needs grim)" if o["mode"] == "screen" else
+                                                    " (needs grim under Wayfire, niri 25.08+ in niri)"))
     finish(path, o["copy"], quiet=bool(o["path"]))
 
 

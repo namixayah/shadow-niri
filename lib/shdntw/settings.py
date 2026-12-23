@@ -88,10 +88,17 @@ def read_raw() -> Settings:
     return _read_disk()[0]
 
 
+# desktop ids from before every shdntw window shared the org.shdntw.sakura.* app id family
+RENAMED_DESKTOP_IDS = {f"shadow.niri.{n}.desktop": f"org.shdntw.sakura.{n}.desktop" for n in ("Apps", "Fix", "Settings")}
+
+
 def _migrate(data: Settings) -> Settings:
     ap = data.get("appearance")
     if isinstance(ap, dict) and str(ap.get("accent", "")).upper() == OLD_DEFAULT_ACCENT:
         ap["accent"] = DEFAULTS["appearance"]["accent"]
+    drawer = data.get("drawer")
+    if isinstance(drawer, dict) and isinstance(drawer.get("pinned"), list):
+        drawer["pinned"] = [RENAMED_DESKTOP_IDS.get(p, p) for p in drawer["pinned"]]
     return data
 
 
@@ -121,17 +128,25 @@ def _locked() -> Iterator[None]:
             fcntl.flock(lk, fcntl.LOCK_UN)
 
 
-def _write(data: Settings) -> None:
-    fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=paths.config_dir())
+def write_json(target: str, data: Any) -> None:
+    """Write JSON atomically: a unique temp file in the same folder, then os.replace (readers never see a
+    half-written file, and two writers never share a temp name). Raises OSError."""
+    folder = os.path.dirname(target) or "."
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
             f.write("\n")
-        os.replace(tmp, path())
+        os.replace(tmp, target)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+def _write(data: Settings) -> None:
+    write_json(path(), data)
 
 
 def update(change: Callable[[Settings], None]) -> Settings:

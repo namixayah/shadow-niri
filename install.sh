@@ -196,6 +196,10 @@ user_part() {
   for d in "$HERE"/applications/*.desktop; do
     link "applications/$(basename "$d")" "$HOME/.local/share/applications/$(basename "$d")"
   done
+  # menu entries renamed to the org.shdntw.sakura.* family: take the old links out (they point nowhere now)
+  for d in "$HOME"/.local/share/applications/shadow.niri.*.desktop; do
+    [[ -L $d && ! -e $d ]] && rm -f "$d" && echo "  removed $d (renamed)"
+  done
 
   echo "■ ファイル FILES → default file manager (folders, \"show in folder\" from browsers, Discord, downloads)"
   # D-Bus starts shadow-files when an app asks org.freedesktop.FileManager1 to show a file

@@ -63,7 +63,7 @@ NEVER_IDS = (r"^(steam|steamwebhelper|steam_app_\d+|steam_proton|gamescope|lutri
              r"gcr-prompter|pinentry.*|org\.gnome\.Shell\.Extensions|zenity|kdialog|"
              r"jetbrains-.*|com\.obsproject\.Studio|obs|zoom|Zoom|"
              r"discord|Discord|discord-ptb|discord-canary|vesktop|Vesktop|dev\.vencord\.Vesktop|WebCord|webcord|"
-             r"shdntw-textbar|shdntw\.hybrid\..*|shadow\.niri\.Apps)$")
+             r"shdntw-textbar|org\.shdntw\.sakura\.(Shelf|Palette|Apps))$")
 NEVER_TITLES = (r"^(Picture-in-Picture|Picture in picture|Open File.*|Save( As| File)?.*|Choose .*|Select .*|"
                 r"Authenticate|Authentication Required|.*is sharing (your screen|a window).*|Steam - News.*)$")
 
@@ -116,10 +116,10 @@ FACES = [
          tui_bins=["nvim", "vim", "hx", "helix", "nano", "micro", "kak"],
          tui=[["nvim", "{file}"], ["hx", "{file}"], ["vim", "{file}"], ["micro", "{file}"], ["nano", "{file}"]],
          close_gui=False, close_tui=False),
-    dict(name="settings", gui_ids=r"^(shadow\.niri\.Settings|shadow-settings)$", gui=[["shadow-settings"]],
+    dict(name="settings", gui_ids=r"^(org\.shdntw\.sakura\.Settings|shadow-settings)$", gui=[["shadow-settings"]],
          tui_bins=["shadow-tui"], tui_arg="system", tui=[["shadow-tui", "--page", "system"]],
          close_gui=True, close_tui=True),
-    dict(name="fix", gui_ids=r"^(shadow\.niri\.Fix|shadow-fix|shadow-fix-gui)$", gui=[["shadow-fix"]],
+    dict(name="fix", gui_ids=r"^(org\.shdntw\.sakura\.Fix|shadow-fix|shadow-fix-gui)$", gui=[["shadow-fix"]],
          tui_bins=["shadow-tui"], tui_arg="fix", tui=[["shadow-tui", "--page", "fix"]],
          close_gui=True, close_tui=True),
     # a plain shell flips to the file manager in the same folder (one way: a folder has no "shell" face)
@@ -1105,7 +1105,7 @@ def cube_look(c):
 class ShelfWindow:
     """The drawn shelf: a strip at the bottom edge with one cube per minimized window. Click brings the
     window back, right-click closes it. Shown while something is on it, or when pulled up (Mod+Alt+Z)."""
-    APP_ID = "shdntw.hybrid.Shelf"
+    APP_ID = "org.shdntw.sakura.Shelf"
     MAX_CUBES = 12
 
     def __init__(self, Gtk, GLib, LS):
@@ -1260,7 +1260,7 @@ class Palette:
     """Mod+P: one search box over two lists, 窓 GUI apps and 端 TUI apps. Tab switches the active list,
     ↑↓ move, ↵ opens the highlighted app (or the first match of the other list), Esc closes. In hybrid
     mode typing an app's kind (files, web, …) switches to the face you used last for it."""
-    APP_ID = "shdntw.hybrid.Palette"
+    APP_ID = "org.shdntw.sakura.Palette"
     SIZE = (760, 460)
 
     def __init__(self, Gtk, Gdk, LS):

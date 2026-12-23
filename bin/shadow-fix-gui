@@ -12,12 +12,16 @@ import subprocess
 import sys
 import threading
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-FIX = os.path.join(HERE, "shadow-fix")
-DOCTOR = os.path.join(HERE, "shadow-doctor")
-STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "shadow-niri")
-ANSI = re.compile(r"\x1b\[[0-9;]*m")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import gtkboot, paths  # noqa: E402
 
+FIX = paths.tool("shadow-fix")
+DOCTOR = paths.tool("shadow-doctor")
+STATE_DIR = paths.state_dir()
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+APP_ID = "org.shdntw.sakura.Fix"
+
+gtkboot.preload_layer_shell(want=False)     # a normal window: only take an inherited preload out
 try:
     import gi
     gi.require_version("Gtk", "4.0")
@@ -26,6 +30,7 @@ try:
 except (ImportError, ValueError):
     # no GTK: the terminal menu still works
     os.execvp("kitty", ["kitty", "--class", "shadow-fix", "-e", FIX, "--tui"])
+GUARD = gtkboot.CrashGuard("修理 FIX CENTER", "shadow-fix-gui")
 
 CSS = """
 window.fix { background: #141414; color: #ECECE8; }
@@ -40,21 +45,21 @@ window.fix { background: #141414; color: #ECECE8; }
 .card:nth-child(4n+4) { border-left-color: #FFB31A; }
 .row { padding: 9px 0; border-bottom: 1px solid #222222; }
 .mark-bad { color: #FF2E88; font-weight: 800; }
-.mark-ok { color: #E8491D; }
+.mark-ok { color: @accent; }
 .tag { color: #FFB31A; font-size: 10px; border: 1px solid #3D3D3D; padding: 1px 6px; }
 .okline { color: #8E8E8A; }
 .summary { font-size: 13px; }
-.summary.bad { color: #FF2E88; } .summary.good { color: #E8491D; }
+.summary.bad { color: #FF2E88; } .summary.good { color: @accent; }
 button { background: transparent; background-image: none; border: 1px solid #3D3D3D; border-radius: 0; color: #ECECE8;
          padding: 6px 14px; box-shadow: none; text-shadow: none; min-height: 0; }
 button:hover { border-color: #ECECE8; background: alpha(#ECECE8, 0.06); }
 button:disabled { color: #3D3D3D; border-color: #242424; }
-button.primary { border-color: #E8491D; color: #E8491D; }
-button.primary:hover { background: alpha(#E8491D, 0.12); }
+button.primary { border-color: @accent; color: @accent; }
+button.primary:hover { background: alpha(@accent, 0.12); }
 button.fixbtn { border-color: #FFB31A; color: #FFB31A; }
 button.fixbtn:hover { background: alpha(#FFB31A, 0.12); }
 button.tab { border: none; border-bottom: 2px solid transparent; color: #8E8E8A; padding: 8px 14px; }
-button.tab.on { color: #ECECE8; border-bottom: 2px solid #E8491D; background: transparent; }
+button.tab.on { color: #ECECE8; border-bottom: 2px solid @accent; background: transparent; }
 textview, textview text { background: #0F0F0F; color: #8E8E8A; font-size: 11px; }
 .status { color: #8E8E8A; font-size: 11px; }
 expander title { color: #8E8E8A; }
@@ -109,7 +114,7 @@ class FixWindow(Gtk.ApplicationWindow):
         self.rescan_btn = button("RESCAN", self.refresh)
         self.action_buttons += [self.fix_all, self.fix_user, self.rescan_btn]
         titles = box(label("修理 FIX CENTER", "title"),
-                     label("known problems of apps on niri, each with a repair — press FIX", "sub"),
+                     label("known problems of apps on Wayfire and niri, each with a repair — press FIX", "sub"),
                      vertical=True, spacing=2)
         titles.set_hexpand(True)
         head = box(titles, self.fix_user, self.fix_all, self.rescan_btn, spacing=8)
@@ -386,39 +391,19 @@ class FixWindow(Gtk.ApplicationWindow):
         self.capture([DOCTOR, "--no-live"], done)
 
 
-def shadow_icons():
-    """The Shadow tools' own icons (repo/icons) are found even before install linked them, and every
-    window uses the same icon theme as the dock and launcher (Papirus-Dark) when it is installed."""
-    disp = Gdk.Display.get_default()
-    if not disp:
-        return
-    _repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    Gtk.IconTheme.get_for_display(disp).add_search_path(os.path.join(_repo, "icons"))
-    st = Gtk.Settings.get_default()
-    if st and os.path.isdir("/usr/share/icons/Papirus-Dark") and \
-            not (st.get_property("gtk-icon-theme-name") or "").startswith("Papirus"):
-        st.set_property("gtk-icon-theme-name", "Papirus-Dark")
-
-
 class App(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="shadow.niri.Fix")
+        super().__init__(application_id=APP_ID)
         self.win = None
 
     def do_activate(self):
-        shadow_icons()
+        gtkboot.shadow_icons()
         if not self.win:
-            prov = Gtk.CssProvider()
-            try:
-                prov.load_from_string(CSS)
-            except AttributeError:
-                prov.load_from_data(CSS.encode())
-            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
-                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            gtkboot.apply_css(CSS)
             self.win = FixWindow(self)
         self.win.present()
 
 
 if __name__ == "__main__":
-    GLib.set_prgname("shadow.niri.Fix")
-    sys.exit(App().run([sys.argv[0]]))
+    GLib.set_prgname(APP_ID)
+    sys.exit(GUARD.guard("修理 FIX CENTER crashed", lambda: App().run([sys.argv[0]])))

@@ -534,7 +534,7 @@ class Drawer(Gtk.ApplicationWindow):
 
 class App(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="shadow.niri.Apps", flags=Gio.ApplicationFlags.DEFAULT_FLAGS
+        super().__init__(application_id="org.shdntw.sakura.Apps", flags=Gio.ApplicationFlags.DEFAULT_FLAGS
                          if hasattr(Gio.ApplicationFlags, "DEFAULT_FLAGS") else Gio.ApplicationFlags.FLAGS_NONE)
         self.win = None
 
@@ -554,5 +554,5 @@ class App(Gtk.Application):
 
 
 if __name__ == "__main__":
-    GLib.set_prgname("shadow.niri.Apps")
+    GLib.set_prgname("org.shdntw.sakura.Apps")
     sys.exit(App().run([sys.argv[0]]))

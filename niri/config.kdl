@@ -146,11 +146,11 @@ animations {
 // the hybrid shelf and palette are bars (layer-shell); if gtk4-layer-shell can't load they open as normal
 // windows: float them instead of giving them a whole column
 window-rule {
-    match app-id=r#"^shdntw\.hybrid\.(Shelf|Palette)$"#
+    match app-id=r#"^org\.shdntw\.sakura\.(Shelf|Palette)$"#
     open-floating true
 }
 window-rule {
-    match app-id=r#"^shdntw\.hybrid\.Shelf$"#
+    match app-id=r#"^org\.shdntw\.sakura\.Shelf$"#
     open-focused false
 }
 

@@ -219,10 +219,7 @@ fix_services() {
   local agent=$HERE/shadow-polkit miss=()
   [[ -n ${NIRI_SOCKET:-} ]] || return 1
   command -v swaync >/dev/null && ! pgrep -u "$UID" -x swaync >/dev/null && miss+=(swaync)
-  # sakura's built-in agent counts; under sakura a missing one is started as its stand-in
-  if ! "$agent" --status >/dev/null 2>&1; then
-    [[ ${SAKURA_NATIVE:-} == 1 ]] && miss+=("env SHADOW_POLKIT_FALLBACK=1 $agent") || miss+=("$agent")
-  fi
+  "$agent" --status >/dev/null 2>&1 || miss+=("$agent")
   if [[ $1 == check ]]; then (( ${#miss[@]} )) && return 0; return 1; fi
   local m; for m in "${miss[@]}"; do niri msg action spawn -- $m && echo "  started ${m##*/}"; done   # $m unquoted: "env X=1 path"
   sleep 1; notify-send -a "shdntw//sakura" "■ notifications + password prompts running" 2>/dev/null || true
@@ -292,7 +289,7 @@ fix_picker() {
   local de f ok=0
   if [[ $1 == check ]]; then
     [[ -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]] || return 0
-    for de in niri sakura wayfire; do
+    for de in niri wayfire; do
       grep -qs '^org.freedesktop.impl.portal.FileChooser=shdntw' "$CFG/xdg-desktop-portal/$de-portals.conf" || return 0
     done
     return 1
@@ -303,13 +300,12 @@ fix_picker() {
       /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.shdntw.service || ok=1
   fi
   mkdir -p "$CFG/xdg-desktop-portal"
-  for de in niri sakura wayfire; do
+  for de in niri wayfire; do
     f=$CFG/xdg-desktop-portal/$de-portals.conf
     [[ -L $f ]] && grep -qs '^org.freedesktop.impl.portal.FileChooser=shdntw' "$f" && continue   # linked, already right
     if [[ -f $f ]]; then bak "$f"; sed -i '/^org.freedesktop.impl.portal.FileChooser=/d' "$f"
     elif [[ $de == niri ]]; then cp "$REPO/system/portal/niri-portals.conf" "$f"; continue
-    elif [[ $de == wayfire ]]; then cp "$REPO/wayfire/wayfire-portals.conf" "$f"; continue
-    else cp "$REPO/sakura/session/sakura-portals.conf" "$f"; continue; fi
+    else cp "$REPO/wayfire/wayfire-portals.conf" "$f"; continue; fi
     grep -q '^\[preferred\]' "$f" || sed -i '1i [preferred]' "$f"
     sed -i '/^\[preferred\]/a org.freedesktop.impl.portal.FileChooser=shdntw;gtk;' "$f"
   done

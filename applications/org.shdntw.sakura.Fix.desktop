@@ -8,5 +8,5 @@ Icon=shadow-fix
 Terminal=false
 Categories=System;Settings;
 Keywords=repair;fix;discord;firefox;electron;keyring;portal;cache;
-StartupWMClass=shadow.niri.Fix
+StartupWMClass=org.shdntw.sakura.Fix
 NoDisplay=true
