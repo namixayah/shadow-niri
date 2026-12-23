@@ -65,12 +65,6 @@ def log(msg):
     runlog.log("filechooser", msg)
 
 
-def tool(name):
-    """this repo's copy first, then PATH (None when neither has it)"""
-    p = paths.tool(name)
-    return p if os.access(p, os.X_OK) else shutil.which(name)
-
-
 def bytes_path(v):
     """the portal sends folders/files as NUL-terminated byte arrays"""
     if v is None:
@@ -130,7 +124,7 @@ def build_cmd(kind, title, opts, out_path):
                 "bash", "-c", banner + inner]
         return argv, "tui", mode
 
-    argv = [tool("shadow-files") or "shadow-files", "--pick", mode]
+    argv = [paths.tool("shadow-files"), "--pick", mode]
     if multiple:
         argv.append("--multiple")
     if title:

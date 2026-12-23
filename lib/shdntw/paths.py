@@ -1,5 +1,7 @@
 """XDG folders, resolved one way everywhere: an unset *or empty* variable means the default."""
 import os
+import shutil
+from typing import Optional
 
 HOME = os.path.expanduser("~")
 APP = "shadow-niri"            # the folder name under each XDG base (kept for existing installs)
@@ -61,6 +63,13 @@ def bin_dir() -> str:
 
 
 def tool(name: str) -> str:
-    """Path of a program in bin/, or the bare name (found on PATH) when it isn't there."""
+    """Path of a program in bin/, or the bare name (for PATH to find) when it isn't there: always
+    something to run. Use find_tool() to ask whether it exists at all."""
     p = os.path.join(bin_dir(), name)
     return p if os.path.exists(p) else name
+
+
+def find_tool(name: str) -> Optional[str]:
+    """Path of a program that can run: this repo's bin/ copy first, then PATH; None when neither has it."""
+    p = os.path.join(bin_dir(), name)
+    return p if os.access(p, os.X_OK) else shutil.which(name)

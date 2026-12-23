@@ -12,12 +12,11 @@
 Nothing here imports GTK at module level, so programs (and tests) can import it without a display.
 """
 import os
-import subprocess
 import sys
 import traceback
 from typing import Callable, NoReturn, Optional, Sequence
 
-from . import runlog, settings
+from . import notices, runlog, settings
 
 LAYER_LIBS = ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
               "/usr/lib64/libgtk4-layer-shell.so", "/usr/lib64/libgtk4-layer-shell.so.0",
@@ -90,11 +89,8 @@ class CrashGuard:
         print(title + "\n" + text, file=sys.stderr)
         body = (detail.strip().splitlines() or [""])[-1] if detail else \
             f"details: {runlog.log_path(self.log_name)} · fix: shadow-doctor"
-        try:
-            subprocess.run(["notify-send", "-u", "critical", "-a", self.label, title, body], timeout=5,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError):
-            pass                         # no notification daemon: the log and stderr already have it
+        # without a notification daemon the log and stderr above already have it
+        notices.notify(title, body, app=self.label, urgent=True, wait=True)
         sys.exit(1)
 
     def require_gtk(self, extra: Sequence[str] = ()) -> None:

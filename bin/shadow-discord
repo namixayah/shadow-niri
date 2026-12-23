@@ -27,7 +27,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import niri, paths, runlog, settings  # noqa: E402
+from shdntw import niri, notices, paths, runlog, settings  # noqa: E402
 
 HOME = paths.HOME
 CFG = paths.config_home()
@@ -63,10 +63,8 @@ def log(msg):
 
 
 def notify(title, body):
-    if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "shdntw//sakura", "-i", "discord", title, body],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"{title}: {body}", file=sys.stderr)
+    notices.notify(title, body, icon="discord", wait=True)
 
 
 def windows_of(rx):

@@ -20,7 +20,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import gtkboot, niri, paths  # noqa: E402
+from shdntw import gtkboot, niri, notices, paths  # noqa: E402
 
 SHOTS = os.path.join(os.environ.get("XDG_PICTURES_DIR", os.path.join(paths.HOME, "Pictures")), "Screenshots")
 
@@ -100,16 +100,14 @@ def finish(path, copy, quiet=False):
     if copy and shutil.which("wl-copy"):
         with open(path, "rb") as f:
             subprocess.run(["wl-copy", "--type", "image/png"], stdin=f)
-    if not quiet and shutil.which("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "shdntw//sakura", "-i", path, "撮影 Screenshot saved",
-                          path.replace(os.path.expanduser("~"), "~")])
+    if not quiet:
+        notices.notify("撮影 Screenshot saved", path.replace(os.path.expanduser("~"), "~"), icon=path)
     print(path)
 
 
 def fail(msg):
     print(f"shadow-shot: {msg}", file=sys.stderr)
-    if shutil.which("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "shdntw//sakura", "-u", "critical", "撮影 Screenshot failed", msg])
+    notices.notify("撮影 Screenshot failed", msg, urgent=True)
     sys.exit(1)
 
 

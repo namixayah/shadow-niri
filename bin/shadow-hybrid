@@ -36,7 +36,7 @@ import time
 import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import desktop, gtkboot, niri, paths, runlog, session, settings, uimode  # noqa: E402
+from shdntw import desktop, gtkboot, niri, notices, paths, runlog, session, settings, uimode  # noqa: E402
 from shdntw.niri import NiriError  # noqa: E402
 
 HOME = paths.HOME
@@ -149,24 +149,8 @@ def log(*a):
 
 
 def notify(title, body="", urgent=False):
-    if not shutil.which("notify-send"):
-        print(f"{title}  {body}", file=sys.stderr)
-        return
-    cmd = ["notify-send", "-a", "shdntw//sakura", "-h", "string:x-canonical-private-synchronous:shdntw-hybrid",
-           "-t", "2500"]
-    if urgent:
-        cmd += ["-u", "critical"]
-    subprocess.run(cmd + [title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def native_shelf():
-    """The compositor minimizes windows itself (Wayfire); in the niri fallback the shelf is a workspace."""
-    return session.in_wayfire()
-
-
-def hybrid_session():
-    """The daemon, TUI mode and the drawn shelf run in the Wayfire session only."""
-    return session.in_wayfire()
+    """Hybrid notices replace each other (a burst of flips shows one), for 2.5 s."""
+    notices.notify(title, body, urgent=urgent, replace_tag="shdntw-hybrid", timeout_ms=2500, wait=True)
 
 
 # Compositor errors, one rule: an action the command needs goes through act() and raises NiriError (main()
@@ -240,10 +224,6 @@ def peek_state():
             return json.load(f)
     except (OSError, ValueError):
         return {}
-
-
-def mode():
-    return uimode.hybrid_mode()
 
 
 # ---------------------------------------------------------------- what is in a window
@@ -420,7 +400,7 @@ def ensure_shelf_ws():
 def park(w, twin_of=None):
     """Move a window to the shelf without following it."""
     wid = str(w["id"])
-    if native_shelf():
+    if session.in_wayfire():
         act("minimize-window", "--id", wid)
     else:
         ensure_shelf_ws()
@@ -437,7 +417,7 @@ def tidy_shelf():
     """Forget windows that closed; niri fallback: an empty 箱 workspace loses its name and goes away."""
     try:
         b = shelf_ws()
-        if b and not native_shelf() and not any(w.get("workspace_id") == b["id"] for w in windows()):
+        if b and not session.in_wayfire() and not any(w.get("workspace_id") == b["id"] for w in windows()):
             soft("unset-workspace-name", BOX)
     except NiriError as e:
         log("tidy shelf:", e)
@@ -466,7 +446,7 @@ def cubes():
 
 def bring_here(w, home_ws=None, floating=False, focus=True):
     """Move a window from the shelf to its old workspace (or the one in view) and focus it."""
-    if native_shelf() and home_ws is None:   # Wayfire: un-minimize, to the workspace in view, focused
+    if session.in_wayfire() and home_ws is None:   # Wayfire: un-minimize, to the workspace in view, focused
         act("restore-window", "--id", str(w["id"]))
         if floating:
             soft("move-window-to-floating", "--id", str(w["id"]))
@@ -510,7 +490,7 @@ def cmd_restore(args):
         pick = next((c for c in cs if str(c["id"]) == args[0]), None)
         if not pick:
             return notify("箱 SHELF", f"no cube {args[0]}")
-    bring_here(pick, None if native_shelf() else pick.get("home_ws"), pick.get("was_floating"))
+    bring_here(pick, None if session.in_wayfire() else pick.get("home_ws"), pick.get("was_floating"))
     with State() as st:
         st["cubes"].pop(str(pick["id"]), None)
         if len(cs) == 1:             # that was the last one: a pulled-up shelf goes away by itself
@@ -762,7 +742,7 @@ MODE_NOTES = {"gui": ("窓 GUI MODE", "everything opens as windows"),
 def set_mode(new):
     """Switch the session's mode (Wayfire session only) and keep "ui" in step: TUI mode means the
     hotkeys open the terminal tools."""
-    old = mode()
+    old = uimode.hybrid_mode()
 
     def change(d):
         d["hybrid_mode"] = new
@@ -784,9 +764,9 @@ def set_mode(new):
 
 def cmd_mode(args):
     if not args:
-        return print(mode() if hybrid_session() else uimode.ui())
+        return print(uimode.hybrid_mode() if session.in_wayfire() else uimode.ui())
     a = args[0]
-    if not hybrid_session():
+    if not session.in_wayfire():
         # niri fallback: only the 端 / 窓 switch (which face the shadow tools open)
         if a in ("cycle", "toggle"):
             a = "tui" if uimode.ui() == "gui" else "gui"
@@ -796,7 +776,7 @@ def cmd_mode(args):
             sys.exit(f"▲ {e}")
         return None
     if a in ("cycle", "toggle"):
-        a = MODES[(MODES.index(mode()) + 1) % len(MODES)]
+        a = MODES[(MODES.index(uimode.hybrid_mode()) + 1) % len(MODES)]
     if a not in MODES:
         sys.exit(f"mode: gui, hybrid, tui or cycle — not {a}")
     set_mode(a)
@@ -806,8 +786,8 @@ MODE_LABELS = {"gui": "窓 GUI", "hybrid": "端窓 HYBRID", "tui": "端 TUI"}
 
 
 def cmd_status(args):
-    hy = hybrid_session()
-    m = mode() if hy else uimode.ui()
+    hy = session.in_wayfire()
+    m = uimode.hybrid_mode() if hy else uimode.ui()
     n = len(peek_state().get("cubes", {})) if hy else 0
     text = MODE_LABELS[m] + (f" · 箱{n}" if n else "")
     if "--waybar" in args:
@@ -820,7 +800,7 @@ def cmd_status(args):
 
 def cmd_stop(_args):
     """Until the next login: no daemon, no drawn shelf, no text bar; windows back where they were."""
-    if hybrid_session() and mode() == "tui":
+    if session.in_wayfire() and uimode.hybrid_mode() == "tui":
         try:
             leave_tui()
         except NiriError as e:
@@ -897,11 +877,11 @@ def cmd_textbar(_args):
 # ---------------------------------------------------------------- the daemon (hybrid session only)
 def heal_services():
     """Notifications, password prompts and portals: start what niri's startup didn't (or what crashed)."""
-    agent = paths.tool("shadow-polkit")
+    agent = paths.find_tool("shadow-polkit")
     fixes = [("swaync", ["swaync"], "notifications")]
     healed = []
     # password prompts: shadow-polkit --status knows whichever agent serves the session
-    if os.access(agent, os.X_OK) and subprocess.run([agent, "--status"], stdout=subprocess.DEVNULL,
+    if agent and subprocess.run([agent, "--status"], stdout=subprocess.DEVNULL,
                                                     stderr=subprocess.DEVNULL).returncode != 0:
         try:
             spawn([agent])
@@ -949,7 +929,7 @@ class Daemon:
         if w["id"] in self.known:
             return
         self.known.add(w["id"])
-        if mode() == "tui" and not is_term(w) and not never(w):
+        if uimode.hybrid_mode() == "tui" and not is_term(w) and not never(w):
             soft("x-float-on-top", "--id", str(w["id"]))
 
     def on_event(self, e):
@@ -981,7 +961,7 @@ class Daemon:
 
     def run(self):
         time.sleep(1.5)
-        if mode() == "tui":
+        if uimode.hybrid_mode() == "tui":
             try:
                 enter_tui()
             except NiriError as e:
@@ -995,7 +975,7 @@ class Daemon:
 
 
 def cmd_daemon(_args):
-    if not hybrid_session():
+    if not session.in_wayfire():
         return 0                       # niri fallback: plain niri, nothing to do
     os.makedirs(SDIR, mode=0o700, exist_ok=True)
     lock = open(os.path.join(SDIR, "daemon.lock"), "w")
@@ -1297,7 +1277,7 @@ class Palette:
         self.app = Gtk.Application(application_id=self.APP_ID)
         self.app.connect("activate", self.build)
         self.items = dict(zip(("gui", "tui"), palette_items()))
-        self.mode = mode()
+        self.mode = uimode.hybrid_mode()
         self.faces_used = peek_state().get("faces_used", {})
         self.active = "tui" if self.mode == "tui" else "gui"
         self.lists = {}                  # "gui" / "tui" → (ListBox, its column box)
@@ -1451,7 +1431,7 @@ def cmd_check(_args):
     rows = [
         ("wayfire", bool(shutil.which("wayfire"))),
         ("inside the Wayfire session", session.in_wayfire()),
-        ("hybrid session", hybrid_session()),
+        ("hybrid session", session.in_wayfire()),
         ("login entry /usr/share/wayland-sessions/shdntw-wayfire.desktop",
          os.path.exists("/usr/share/wayland-sessions/shdntw-wayfire.desktop")),
         ("niri (the fallback)", bool(shutil.which("niri"))),
@@ -1462,7 +1442,7 @@ def cmd_check(_args):
     for name, good in rows:
         print(f"  {ok(good)} {name}")
     try:
-        print(f"  mode: {mode()} · cubes: {len(cubes())}")
+        print(f"  mode: {uimode.hybrid_mode()} · cubes: {len(cubes())}")
     except NiriError as e:
         print(f"  niri: {e}")
 
