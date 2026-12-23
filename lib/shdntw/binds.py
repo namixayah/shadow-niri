@@ -17,7 +17,8 @@ TEMPLATE = os.path.join(paths.repo_dir(), "niri", "config.kdl")
 
 def kdl_str(v: object) -> str:
     """A KDL string literal."""
-    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    s = str(v).replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + s.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + '"'
 
 
 # niri actions offered in the editor: (action, argument kind, label). kind: None | "int" | "str"

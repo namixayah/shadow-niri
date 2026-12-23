@@ -60,6 +60,14 @@ def clamp_num(v: object, lo: float, hi: float, cast: Callable = int):
     return max(lo, min(hi, v))
 
 
+def xkb_value(v: object, fallback: str = "") -> str:
+    """A keyboard layout / variant / options value as xkb spells them (us,jp · altgr-intl · ctrl:nocaps,
+    grp:alt_shift_toggle). Anything else (a newline, '=', quotes) would end up as its own config line, so
+    such a value is dropped for the fallback."""
+    s = str(v or "").strip()
+    return s if re.fullmatch(r"[A-Za-z0-9_,:()+.-]*", s) else fallback
+
+
 def valid_color(v: object, fallback: str = settings.DEFAULTS["appearance"]["accent"]) -> str:
     return v if isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", v) else fallback
 
@@ -116,11 +124,11 @@ def _niri_line_values(s: Mapping, version: Optional["tuple[int, int]"]) -> Dict[
     def flag(on: object, text: str) -> str:
         return text if on else f"// {text}   (off in 設定 SETTINGS)"
 
-    xkb = [f"layout {kdl_str(kb.get('layout') or 'us')};"]
-    if kb.get("variant"):
-        xkb.append(f"variant {kdl_str(kb['variant'])};")
-    if kb.get("options"):
-        xkb.append(f"options {kdl_str(kb['options'])};")
+    xkb = [f"layout {kdl_str(xkb_value(kb.get('layout'), 'us') or 'us')};"]
+    if xkb_value(kb.get("variant")):
+        xkb.append(f"variant {kdl_str(xkb_value(kb['variant']))};")
+    if xkb_value(kb.get("options")):
+        xkb.append(f"options {kdl_str(xkb_value(kb['options']))};")
     if ap.get("hot_corner"):
         corner = "// hot corner on (設定 SETTINGS → APPEARANCE)"
     elif version is not None and version < (25, 5):
@@ -229,8 +237,8 @@ def _wayfire_values(s: Mapping) -> Dict[str, Dict[str, object]]:
     accent = valid_color(ap.get("accent"))[1:7].upper()
     gaps = clamp_num(ap.get("gaps"), 0, 64)
     return {
-        "input": {"xkb_layout": kb.get("layout") or "us", "xkb_variant": kb.get("variant") or "",
-                  "xkb_options": kb.get("options") or "",
+        "input": {"xkb_layout": xkb_value(kb.get("layout"), "us") or "us", "xkb_variant": xkb_value(kb.get("variant")),
+                  "xkb_options": xkb_value(kb.get("options")),
                   "kb_repeat_delay": clamp_num(kb.get("repeat_delay"), 100, 2000),
                   "kb_repeat_rate": clamp_num(kb.get("repeat_rate"), 1, 100),
                   "tap_to_click": "true" if tp.get("tap") else "false",
@@ -253,7 +261,8 @@ class _WayfireRender:
         self.remap = {key_id(k): norm_key(v) for k, v in b.get("remap", {}).items() if valid_key(v)}
         self.mine = {key_id(c.get("key")) for c in b.get("custom", [])}
         custom = [(binds.wf_key(c.get("key")), binds.wf_command_of_bind(c)) for c in b.get("custom", [])]
-        self.custom = [(k, c) for k, c in custom if k and c]
+        # one line each in wayfire.ini: a command with a line break would spill into new config lines
+        self.custom = [(k, c) for k, c in custom if k and c and not re.search(r"[\r\n]", c)]
         self.out: List[str] = []
         self.section = ""
         self.seen: Dict[str, set] = {}

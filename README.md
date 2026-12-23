@@ -445,11 +445,17 @@ fonts/      shdntw sakura (TTF, OFL) + build.py that draws it
 bin/        shadow-apps · shadow-settings · shadow-tui · shadow-open · shadow-wallpaper · shadow-idle · shadow-doctor
             shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
             shadow-polkit (認証 password box) · shadow-lock (施錠 lock screen) · shadow-files (ファイル FILES)
-applications/  .desktop entries for 設定 SETTINGS, 始 START and ファイル FILES
-system/     /etc/pam.d/shadow-lock · artcraft/ (root helper, polkit action + rule for password-free installs)
+lib/shdntw/  the shared Python package every tool uses: settings.json (one owner, locked writes), XDG paths,
+            logs, GTK start-up and crash notices, niri msg, key binds, screens, the niri / Wayfire config
+            renderers (shadow-config), the lock / password-box drawing and checks, .desktop entries
+wayfire/    wayfire.ini template, the session script, its login entry and portal config
+applications/  .desktop entries for 設定 SETTINGS, 始 START, ファイル FILES, 修理 FIX and 撮影 SHOT
+system/     packages.txt (the package list) · /etc/pam.d/shadow-lock · portal/ · artcraft/ (root helper,
+            polkit action + rule for password-free installs)
+tests/      pytest suite (python3 -m pytest); .github/workflows/tests.yml runs it with pyflakes and bash -n
 art/        wallpapers/*.svg, login/login.svg (rendered to PNG at install) · make-art.py
 boot/       grub/ plymouth/ greetd/ + install-boot.sh (opt-in)
-docs/       mockups/
+docs/       mockups/ · artcraft-apps.txt · artcraft-quirks.txt
 get.sh      one-line installer (curl … | bash)
 install.sh  everything, all in one (--no-boot / --tui-login / --artcraft / --yes / --system / --user)
 archinstall/ setup.sh + user_configuration.json (install during archinstall)
