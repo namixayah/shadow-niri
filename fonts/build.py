@@ -15,7 +15,7 @@ The one JIS character DotGothic16 lacks (牙) is drawn from Noto Sans CJK JP (OF
 Accented Latin (À É Ñ Ü Č Ł…) is built from the capitals here plus blocky marks.
 Because of that, this font is OFL-1.1 too (fonts/shdntw-sakura/OFL.txt).
 
-Needs: pip install fonttools shapely   ·   DotGothic16 (Arch: ttf-dotgothic16 from AUR, Debian:
+Needs: pip install fonttools shapely pillow (Pillow only for the Noto gap glyphs)   ·   DotGothic16 (Arch: ttf-dotgothic16 from AUR, Debian:
 fonts-dotgothic16, or github.com/fontworks-fonts/DotGothic16).
 """
 import os
@@ -25,7 +25,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
-from shapely import affinity, contains_xy
+from shapely import contains_xy
 from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
@@ -84,7 +84,7 @@ def G(width, add, sub=()):
 
 
 def latin():
-    S, B, C = 6, 5, 5          # stem, bar, chamfer
+    S, C = 6, 5                # stem, chamfer (the bars sit at fixed heights per letter)
     g = {}
     W = 24
     full = R(0, 0, W, H)
@@ -369,38 +369,51 @@ CJK_RANGES = [(0x2190, 0x21FF), (0x2500, 0x257F), (0x25A0, 0x25FF), (0x2600, 0x2
               (0xFF01, 0xFF60), (0xFF61, 0xFF9F), (0xFFE0, 0xFFEF), (0x2460, 0x24FF), (0x3200, 0x33FF)]
 
 
+class Glyphs:
+    """The glyph order, outlines, metrics and character map the font is built from."""
+
+    def __init__(self):
+        self.order, self.glyphs, self.metrics, self.cmap = [], {}, {}, {}
+
+    def add(self, name, glyph, advance, lsb=0, codepoint=None):
+        self.order.append(name)
+        self.glyphs[name] = glyph
+        self.metrics[name] = (advance, lsb)
+        if codepoint is not None:
+            self.cmap[codepoint] = name
+
+    def add_heavy(self, cp, shape, full_width):
+        """A glyph in the heavy-dot style at code point cp (half or full width)."""
+        self.add(f"uni{cp:04X}" if cp <= 0xFFFF else f"u{cp:05X}", draw(shape), 1000 if full_width else 500, 0, cp)
+
+
 def main():
     dg_path = sys.argv[1] if len(sys.argv) > 1 else next((p for p in DG_PATHS if os.path.exists(p)), None)
     if not dg_path:
         sys.exit("DotGothic16 not found: give its path (fonts-dotgothic16 / ttf-dotgothic16)")
-    order, glyphs, metrics, cmap = [".notdef"], {}, {}, {}
+    g = Glyphs()
     nd = R(1, 0, 15, H).difference(R(4, 3, 12, H - 3))
-    glyphs[".notdef"] = draw(nd, U, SB * U)
-    metrics[".notdef"] = (round((16 + 2 * SB) * U), round(SB * U))
+    g.add(".notdef", draw(nd, U, SB * U), round((16 + 2 * SB) * U), round(SB * U))
 
     # Latin: one glyph per distinct shape, several code points can share it
     seen = {}
     for ch, (w, shape) in latin().items():
         key = id(shape) if shape is not None else ("space", w)
         if key in seen:
-            cmap[ord(ch)] = seen[key]
+            g.cmap[ord(ch)] = seen[key]
             continue
         name = f"uni{ord(ch):04X}"
         seen[key] = name
-        order.append(name)
-        glyphs[name] = draw(shape, U, SB * U)
-        metrics[name] = (round((w + 2 * SB) * U), round(SB * U) if shape is not None else 0)
-        cmap[ord(ch)] = name
+        g.add(name, draw(shape, U, SB * U), round((w + 2 * SB) * U),
+              round(SB * U) if shape is not None else 0, ord(ch))
 
     dg = TTFont(dg_path)
     dcm, dgs = dg.getBestCmap(), dg.getGlyphSet()
     done = 0
     for lo, hi in CJK_RANGES:
         for cp in range(lo, hi + 1):
-            if cp in cmap or cp not in dcm:
+            if cp in g.cmap or cp not in dcm:
                 continue
-            adv = dg["hmtx"][dcm[cp]][0]
-            name = f"uni{cp:04X}"
             if cp == 0x3000:                      # ideographic space
                 shape = None
             else:
@@ -408,23 +421,15 @@ def main():
                 if bm is None:
                     continue
                 shape = heavy(bm)
-            order.append(name)
-            glyphs[name] = draw(shape)
-            metrics[name] = (1000 if adv >= 900 else 500, 0)
-            cmap[cp] = name
+            g.add_heavy(cp, shape, dg["hmtx"][dcm[cp]][0] >= 900)
             done += 1
     # everything else DotGothic16 has (Greek and Cyrillic of JIS, maths, letterlike, radicals,
     # vertical forms, the rest of Latin-1/Extended): same heavy conversion, so the JIS set is complete
     for cp in sorted(dcm):
-        if cp < 0xA0 or cp in cmap:
+        if cp < 0xA0 or cp in g.cmap:
             continue
         bm = dot_bitmap(dgs, dcm[cp])
-        shape = heavy(bm) if bm else None
-        name = f"uni{cp:04X}" if cp <= 0xFFFF else f"u{cp:05X}"
-        order.append(name)
-        glyphs[name] = draw(shape)
-        metrics[name] = (1000 if dg["hmtx"][dcm[cp]][0] >= 900 else 500, 0)
-        cmap[cp] = name
+        g.add_heavy(cp, heavy(bm) if bm else None, dg["hmtx"][dcm[cp]][0] >= 900)
         done += 1
     # JIS X 0208 characters DotGothic16 lacks (牙): drawn from Noto Sans CJK JP (OFL-1.1) at 16 px,
     # then the same heavy conversion
@@ -435,7 +440,7 @@ def main():
                 jis.add(ord(bytes([a, b]).decode("euc_jp")))
             except UnicodeDecodeError:
                 pass
-    gaps = sorted(c for c in jis if c not in cmap)
+    gaps = sorted(c for c in jis if c not in g.cmap)
     noto = next((p for p in NOTO_PATHS if os.path.exists(p)), None)
     if gaps and noto:
         from PIL import Image, ImageDraw, ImageFont
@@ -444,21 +449,16 @@ def main():
             im = Image.new("L", (16, 16), 0)
             ImageDraw.Draw(im).text((0, -5), chr(cp), font=nf, fill=255)
             bm = [[im.getpixel((i, 15 - k)) > 140 for i in range(16)] for k in range(16)]
-            shape = heavy(bm)
-            name = f"uni{cp:04X}"
-            order.append(name)
-            glyphs[name] = draw(shape)
-            metrics[name] = (1000, 0)
-            cmap[cp] = name
+            g.add_heavy(cp, heavy(bm), True)
             done += 1
         print("from Noto Sans CJK JP:", "".join(chr(c) for c in gaps))
     print(f"latin {len(seen)} glyphs · japanese + rest {done} glyphs")
 
     fb = FontBuilder(UPM, isTTF=True)
-    fb.setupGlyphOrder(order)
-    fb.setupCharacterMap(cmap)
-    fb.setupGlyf(glyphs)
-    fb.setupHorizontalMetrics(metrics)
+    fb.setupGlyphOrder(g.order)
+    fb.setupCharacterMap(g.cmap)
+    fb.setupGlyf(g.glyphs)
+    fb.setupHorizontalMetrics(g.metrics)
     fb.setupHorizontalHeader(ascent=920, descent=-200)
     fb.setupNameTable({
         "familyName": "shdntw sakura",

@@ -241,7 +241,7 @@ the splash, the login picture, the lock-screen clock, the wallpapers, the clock 
 notification titles and the titles of the drawer, settings and fix center.
 Use it anywhere as **`shdntw sakura`** (CSS `font-family: "shdntw sakura"`, Inkscape, LibreOffice, kitty...).
 It is OFL-1.1 (`fonts/shdntw-sakura/OFL.txt`): the Japanese glyphs are derived from DotGothic16.
-Rebuild after changing a letter: `pip install fonttools shapely && python3 fonts/build.py`.
+Rebuild after changing a letter: `pip install fonttools shapely pillow && python3 fonts/build.py`.
 
 ## What's included
 
