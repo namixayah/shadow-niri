@@ -8,3 +8,5 @@
 Thumbs.db
 # python bytecode
 __pycache__/
+# desloppify local state
+.desloppify/
