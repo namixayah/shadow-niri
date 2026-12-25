@@ -27,6 +27,7 @@ ok()   { printf '  %s✓%s %s\n' "$S" "$Z" "$*"; }
 bad()  { printf '  %s✗ %s%s\n' "$A" "$*" "$Z"; PROBLEMS=$((PROBLEMS + 1)); }
 note() { printf '  %s· %s%s\n' "$D" "$*" "$Z"; }
 head_() { printf '\n%s%s%s\n' "$W" "$*" "$Z"; }
+has() { command -v "$1" >/dev/null 2>&1; }
 PROBLEMS=0; FIXES=()
 
 printf '%s診断 SHADOW-DOCTOR%s  %s%s%s\n' "$W" "$Z" "$D" "$REPO" "$Z"
@@ -197,15 +198,76 @@ if [[ -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]] \
 else bad "open / save dialogs don't use the shdntw chooser (GNOME's never opens without Nautilus)"
      FIXES+=("shadow-fix apply picker"); fi
 
+# ------------------------------------------------------------------ 4b. this system: what differs between machines
+# and makes the desktop hard to use: no seat, a non-UTF-8 locale (kanji labels turn into ???), missing
+# fonts (boxes instead of 桜 / icons), no portal for Wayfire, no terminal for the terminal tools, a full disk
+head_ "SYSTEM"
+if has loginctl && loginctl show-session "${XDG_SESSION_ID:-self}" -p Seat --value 2>/dev/null | grep -q .; then
+  ok "seat: $(loginctl show-session "${XDG_SESSION_ID:-self}" -p Seat --value 2>/dev/null) (systemd-logind)"
+elif pgrep -x seatd >/dev/null 2>&1; then
+  ok "seat: seatd"
+  id -nG | grep -qw seat || id -nG | grep -qw video \
+    || { bad "seatd runs but you're in neither the seat nor the video group — Wayfire can't open the screen"; FIXES+=("rootrun usermod -aG seat,video,input '$USER'"); }
+else
+  note "no logind seat for this login (ssh / su / a container?) — Wayfire only starts from the login screen or a local console"
+fi
+loc=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+if [[ $loc =~ [Uu][Tt][Ff]-?8 ]]; then ok "locale: $loc"
+else
+  bad "locale ${loc:-C} isn't UTF-8 — the Japanese labels and symbols show as ??? in terminals and the TUI"
+  # a UTF-8 locale this system already has (Arch generates them with locale-gen; Fedora ships glibc-langpack-*)
+  utf=$(locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' | head -n1); [[ -n $utf ]] || utf=$(locale -a 2>/dev/null | grep -iE 'utf-?8' | grep -v '^C\.' | head -n1)
+  [[ -n $utf ]] || utf=$(locale -a 2>/dev/null | grep -iE '^C\.utf-?8$' | head -n1)
+  if [[ -n $utf ]] && has localectl; then FIXES+=("rootrun localectl set-locale LANG=$utf")
+  else note "no UTF-8 locale is generated — Arch: uncomment en_US.UTF-8 in /etc/locale.gen and run locale-gen; Fedora: dnf install glibc-langpack-en"; fi
+fi
+if has fc-list; then
+  [[ -n $(fc-list :lang=ja family 2>/dev/null | head -n1) ]] && ok "Japanese font installed" \
+    || { bad "no Japanese font — 桜 / 設定 labels draw as boxes"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes noto-fonts-cjk"); }
+  fc-list : family 2>/dev/null | grep -i 'jetbrains' >/dev/null && ok "JetBrains Mono installed (the bar and terminals)" \
+    || { bad "JetBrains Mono missing — the bar and the terminal tools fall back to another font"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes ttf-jetbrains-mono"); }
+  [[ -n $(fc-list :charset=1f600 family 2>/dev/null | head -n1) ]] || note "no emoji font — emoji show as boxes (noto-fonts-emoji)"
+else
+  bad "fontconfig (fc-list) missing — fonts can't be found"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes fontconfig")
+fi
+[[ -d /usr/share/X11/xkb/symbols ]] && ok "keyboard layouts (xkeyboard-config)" \
+  || { bad "no keyboard layouts (xkeyboard-config) — Wayfire can't start the keyboard"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes xkeyboard-config"); }
+if [[ -n ${XDG_RUNTIME_DIR:-} && -d ${XDG_RUNTIME_DIR:-} && -w ${XDG_RUNTIME_DIR:-} ]]; then ok "runtime folder $XDG_RUNTIME_DIR"
+else bad "XDG_RUNTIME_DIR is unset or not writable — Wayland apps can't find the desktop (log in through the login screen, not su)"; fi
+has wlr-randr && ok "wlr-randr (screen scale / resolution under Wayfire)" \
+  || { bad "wlr-randr missing — Settings → DISPLAY can't change screens under Wayfire"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes wlr-randr"); }
+if "$REPO/bin/shadow-pkg" has xdg-desktop-portal-wlr; then ok "screen sharing portal for Wayfire (xdg-desktop-portal-wlr)"
+else bad "xdg-desktop-portal-wlr missing — screen sharing (Discord, browsers, OBS) and screenshots fail under Wayfire"
+     FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes xdg-desktop-portal-wlr"); fi
+has Xwayland || has xwayland-satellite || { bad "no Xwayland — X11-only apps (Steam, Wine, older Electron) can't open"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes xorg-xwayland"); }
+term=""; for t in ${TERMINAL:-} kitty foot alacritty wezterm ghostty konsole gnome-terminal; do has "$t" && { term=$t; break; }; done
+if [[ $term == kitty ]]; then ok "terminal: kitty"
+elif [[ -n $term ]]; then note "terminal: $term — the shdntw terminal tools are styled for kitty (they still open in $term)"
+else bad "no terminal emulator — the terminal tools (TUI, update, btop) can't open"; FIXES+=("rootrun $REPO/bin/shadow-pkg install --yes kitty"); fi
+if [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} ]] && [[ ! -S ${XDG_RUNTIME_DIR:-/nonexistent}/bus ]]; then
+  bad "no D-Bus session bus — notifications, the file chooser and password prompts can't connect"
+fi
+free_kb=$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')
+if [[ -n $free_kb ]] && (( free_kb < 512000 )); then
+  bad "only $((free_kb / 1024)) MB free in your home — settings and the desktop's state may fail to save"
+fi
+if [[ $("$REPO/bin/shadow-pkg" distro) == unknown ]]; then
+  note "not Arch or Fedora ($( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")) — install missing packages by hand; names follow Arch"
+fi
+if has getenforce && [[ $(getenforce 2>/dev/null) == Enforcing ]] && has ausearch; then
+  den=$(sudo -n ausearch -m avc -ts today 2>/dev/null | grep -cE 'greetd|regreet|wayfire')
+  [[ ${den:-0} -gt 0 ]] && bad "SELinux blocked the login screen / Wayfire $den time(s) today — sudo ausearch -m avc -ts today"
+fi
+
 # ------------------------------------------------------------------ 4c. graphics card
 head_ "GPU"
 while IFS= read -r l; do note "${l#  }"; done < <("$REPO/bin/shadow-gpu" 2>/dev/null | grep -E '^  card[0-9]')
 while IFS='|' read -r id what _; do
   [[ -z $id ]] && continue
-  case $id in reboot|virtual|legacy|nouveau|nodrm) note "$what" ;; *) bad "$what" ;; esac
+  case $id in reboot|virtual|legacy|nouveau) note "$what" ;; *) bad "$what" ;; esac
 done < <("$REPO/bin/shadow-gpu" --list 2>/dev/null)
 if "$REPO/bin/shadow-gpu" --check 2>/dev/null; then FIXES+=("'$REPO/bin/shadow-gpu' --fix")
-else ok "graphics driver ready for Wayfire"; fi
+elif [[ -e /dev/dri ]] || [[ -n $(ls "${SHADOW_SYSFS:-/sys}"/class/drm 2>/dev/null) ]]; then ok "graphics driver ready for Wayfire"; fi
 
 # ------------------------------------------------------------------ 4d. sound
 head_ "SOUND"
