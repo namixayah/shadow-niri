@@ -95,7 +95,7 @@ NAMED_KEYS = ("space", "return", "escape", "tab", "backspace", "delete", "home",
 
 def _split_combo(k: str) -> List[str]:
     """'Mod+Shift++' and 'Super + =' split into their parts; a trailing '+' is the plus key."""
-    k = k.strip()
+    k = k.replace("\t", "Tab").strip()          # a recorder can hand over the Tab key as a tab character
     plus_key = k.endswith("+") and (len(k) == 1 or k[-2] in "+ ")
     parts = [p for p in re.split(r"\s*\+\s*", k.rstrip("+ ") if plus_key else k) if p]
     return parts + (["plus"] if plus_key else [])
@@ -103,11 +103,14 @@ def _split_combo(k: str) -> List[str]:
 
 def norm_key(k: Optional[str]) -> str:
     """Canonical spelling of a key combo: modifiers in a fixed order, then the physical key ('mod+shift+q' →
-    Mod+Shift+Q, 'super+~' → Mod+Shift+Grave, 'Mod+ISO_Left_Tab' → Mod+Shift+Tab)."""
+    Mod+Shift+Q, 'super+~' → Super+Shift+Grave, 'Mod+ISO_Left_Tab' → Mod+Shift+Tab). '' when it isn't a key
+    combo (unknown modifier, or only modifiers). Super stays Super here; key_id treats it as Mod."""
     parts = _split_combo(k or "")
     if not parts:
         return ""
     mods, key = [], parts[-1]
+    if key.lower() in MODS:                     # 'Mod' or 'Ctrl+Shift' alone: no key to press
+        return ""
     alias = KEY_ALIASES.get(key) or KEY_ALIASES.get(key.lower())
     if alias:
         key, needs_shift = alias
@@ -262,7 +265,9 @@ def wf_key(k: Optional[str]) -> str:
         if not w:
             return ""
         out.append(w)
-    kc = WF_KEYS.get(key.lower()) or ("KEY_" + key.upper() if re.fullmatch(r"[A-Za-z0-9]+", key) else "")
+    # letters, digits and F1–F24 have the same name in Wayfire; anything else must be in WF_KEYS (mouse wheel
+    # "keys" and media names Wayfire doesn't know come back empty instead of a made-up KEY_ name)
+    kc = WF_KEYS.get(key.lower()) or ("KEY_" + key.upper() if re.fullmatch(r"[A-Za-z0-9]|F([1-9]|1[0-9]|2[0-4])", key) else "")
     return " ".join(out + [kc]) if kc else ""
 
 

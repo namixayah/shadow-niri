@@ -197,6 +197,16 @@ if [[ -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]] \
 else bad "open / save dialogs don't use the shdntw chooser (GNOME's never opens without Nautilus)"
      FIXES+=("shadow-fix apply picker"); fi
 
+# ------------------------------------------------------------------ 4c. graphics card
+head_ "GPU"
+while IFS= read -r l; do note "${l#  }"; done < <("$REPO/bin/shadow-gpu" 2>/dev/null | grep -E '^  card[0-9]')
+while IFS='|' read -r id what _; do
+  [[ -z $id ]] && continue
+  case $id in reboot|virtual|legacy|nouveau|nodrm) note "$what" ;; *) bad "$what" ;; esac
+done < <("$REPO/bin/shadow-gpu" --list 2>/dev/null)
+if "$REPO/bin/shadow-gpu" --check 2>/dev/null; then FIXES+=("'$REPO/bin/shadow-gpu' --fix")
+else ok "graphics driver ready for Wayfire"; fi
+
 # ------------------------------------------------------------------ 4d. sound
 head_ "SOUND"
 while IFS='|' read -r id what _; do

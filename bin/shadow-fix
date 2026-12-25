@@ -59,6 +59,7 @@ issue session  SYSTEM "Apps from the drawer / D-Bus never open: session env not 
 issue polkit   SYSTEM "No polkit agent — password prompts fail"              "! pkg polkit-gnome"   "pac polkit-gnome" y
 issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-satellite" "! has xwayland-satellite" "pac xwayland-satellite" y
 issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
+issue gpu      SYSTEM "Black screen / Wayfire won't start on NVIDIA (driver, modeset, suspend; hybrid laptops)" "\"\$HERE_FIX/shadow-gpu\" --check" "\"\$HERE_FIX/shadow-gpu\" --fix" y
 issue audio    SYSTEM "No sound / only \"Dummy Output\" / no speakers or mic (Intel audio firmware, PipeWire)" "\"\$HERE_FIX/shadow-audio\" --check" "\"\$HERE_FIX/shadow-audio\" --fix" y
 issue dark     SYSTEM "Light GTK apps → dark colour scheme"                  "[[ \$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) != \"'prefer-dark'\" ]]" "gsettings set org.gnome.desktop.interface color-scheme prefer-dark" n
 issue qtwl     APPS   "Qt apps (OBS, VLC, KeePassXC) blurry through X11 → qt-wayland" "(pkg qt6-base && ! pkg qt6-wayland) || (pkg qt5-base && ! pkg qt5-wayland)" "fix_qtwl" y

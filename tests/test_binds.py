@@ -121,3 +121,14 @@ def test_plugin_hotkeys_follow_turned_off_moved_and_taken_keys():
     assert any(ln.startswith("toggle = hotspot top-left 10x10 400") for ln in lines)     # expo keeps its corner
     assert any(ln.startswith("activate = none") for ln in lines)                          # Alt+Tab switched off
     assert any(ln.startswith("toggle_all = <super> <ctrl> KEY_TAB") for ln in lines)      # moved
+
+
+@pytest.mark.parametrize("k,want", [("Mod+WheelScrollDown", ""), ("Mod", ""), ("Mod+F12", "<super> KEY_F12"),
+                                    ("Mod+\t", "<super> KEY_TAB"), ("Ctrl+Shift", ""), ("Mod+F25", "")])
+def test_wf_key_only_writes_keys_wayfire_knows(k, want):
+    assert binds.wf_key(k) == want
+
+
+def test_a_bare_modifier_is_not_a_hotkey():
+    assert not binds.valid_key("Mod") and not binds.valid_key("Ctrl+Shift")
+    assert binds.valid_key("Mod+\t") and binds.norm_key("Mod+\t") == "Mod+Tab"

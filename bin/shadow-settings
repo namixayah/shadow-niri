@@ -244,7 +244,7 @@ DURATIONS = [(0, "NEVER"), (60, "1 MIN"), (120, "2 MIN"), (300, "5 MIN"), (600, 
 
 def key_note(text):
     """What the editor tells you about a typed combo: how it will be saved when you typed it another way
-    (Super+~ → Mod+Shift+Grave), or that Wayfire has no name for that key."""
+    (Super+~ → Super+Shift+Grave), or that Wayfire has no name for that key."""
     n = norm_key(text)
     if not n:
         return ""

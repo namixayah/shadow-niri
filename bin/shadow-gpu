@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# shadow-gpu — 画 GPU: makes the graphics card work with the Wayfire desktop (Arch and Fedora), NVIDIA
+# included: desktop cards and hybrid laptops (Intel / AMD + NVIDIA, e.g. the RTX A2000 8 GB laptop GPU).
+#
+#   shadow-gpu              report the cards, their drivers and what's wrong (nothing changes)
+#   shadow-gpu --check      exit 0 when something needs fixing (fix center / doctor)
+#   shadow-gpu --list       the problems, one per line: id|what|needs root (y/n)
+#   shadow-gpu --fix        fix it: driver packages, kernel module options, the boot image, suspend
+#                           services (asks for your password); says when a reboot is needed
+#   shadow-gpu --system     the same, for the installer
+#   shadow-gpu --env        the environment the Wayfire session needs on this machine (sh syntax; the
+#                           session script evals it at every login)
+#   shadow-gpu run CMD…     run CMD on the NVIDIA card of a hybrid laptop (PRIME render offload)
+#
+# Wayfire (wlroots) needs the kernel's mode setting: on NVIDIA that's the proprietary driver with
+# nvidia_drm modeset=1 (nouveau works, slowly, without a fix). Turing and newer cards (RTX 20xx / A-series,
+# Ampere: the A2000, Ada, Blackwell) use NVIDIA's open kernel modules: nvidia-open on Arch, RPM Fusion's
+# akmod-nvidia on Fedora. Hybrid laptops draw the desktop on the built-in GPU and run chosen apps on the
+# NVIDIA card; the NVIDIA-only settings a desktop card wants (GBM_BACKEND…) would break that, so they are
+# only used when NVIDIA is the only card. Everything is read from /sys: no lspci needed.
+set -uo pipefail
+HERE="$(dirname "$(readlink -f "$0")")"
+PKG="$HERE/shadow-pkg"
+SYS=${SHADOW_SYSFS:-/sys}                   # (override for tests)
+MODCONF=${SHADOW_GPU_MODCONF:-/etc/modprobe.d/shdntw-nvidia.conf}
+STAMP=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri/gpu-reboot
+has() { command -v "$1" >/dev/null 2>&1; }
+rootrun() {
+  if [[ $EUID -eq 0 ]]; then "$@"
+  elif has sudo && { [[ -t 0 ]] || sudo -n true 2>/dev/null; }; then sudo "$@"
+  elif has pkexec; then pkexec "$@"
+  else sudo "$@"; fi
+}
+if [[ -t 1 ]]; then A=$'\e[38;5;202m'; G=$'\e[38;5;114m'; D=$'\e[2m'; Z=$'\e[0m'; else A='' G='' D='' Z=''; fi
+
+# ---------------------------------------------------------------- what is in the machine
+# one line per display card: "cardN vendor device driver boot_vga" (vendor 10de NVIDIA, 8086 Intel,
+# 1002 AMD; driver - when none is bound)
+cards() {
+  local c dev v d drv bv
+  for c in "$SYS"/class/drm/card[0-9]*; do
+    [[ $c =~ card[0-9]+$ ]] || continue
+    dev=$c/device
+    [[ -r $dev/vendor ]] || continue
+    v=$(cat "$dev/vendor" 2>/dev/null); d=$(cat "$dev/device" 2>/dev/null); d=${d:-0x0000}
+    drv=$(basename "$(readlink -f "$dev/driver" 2>/dev/null)" 2>/dev/null); [[ -n $drv && $drv != . ]] || drv=-
+    bv=$(cat "$dev/boot_vga" 2>/dev/null || echo 0)
+    echo "${c##*/} ${v#0x} ${d#0x} $drv $bv"
+  done
+}
+nvidia_cards() { cards | awk '$2=="10de"'; }
+other_cards()  { cards | awk '$2!="10de"'; }
+module_loaded() { [[ -d $SYS/module/$1 ]]; }
+modeset_on() { [[ $(cat "$SYS/module/nvidia_drm/parameters/modeset" 2>/dev/null) == Y ]]; }
+virtual_only() {     # only VM / firmware framebuffers: no GPU acceleration to speak of
+  local c; c=$(cards); [[ -n $c ]] || return 0
+  ! awk '{print $4}' <<<"$c" | grep -qvE '^(virtio_gpu|virtio-pci|bochs-drm|bochs|vmwgfx|qxl|cirrus|simpledrm|vboxvideo|hyperv_drm|-)$'
+}
+# Turing (0x1e..) and newer can use the open kernel modules; older cards need NVIDIA's legacy driver
+open_capable() { local id; id=$(nvidia_cards | awk 'NR==1{print $3}'); [[ -n $id ]] && (( 16#$id >= 16#1e00 )); }
+secure_boot() { has mokutil && mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; }
+laptop() { compgen -G "$SYS/class/power_supply/BAT*" >/dev/null; }
+
+nvidia_pkgs() {      # Arch names (shadow-pkg leaves them as they are on Arch; Fedora below)
+  case $("$PKG" distro) in
+    arch)
+      local k kernels=() only_linux=1
+      for k in /usr/lib/modules/*/pkgbase; do [[ -r $k ]] && kernels+=("$(<"$k")"); done
+      for k in "${kernels[@]}"; do [[ $k == linux ]] || only_linux=0; done
+      if (( only_linux )) && (( ${#kernels[@]} )); then echo nvidia-open
+      else echo nvidia-open-dkms; for k in "${kernels[@]}"; do echo "$k-headers"; done; fi
+      echo nvidia-utils egl-wayland libva-nvidia-driver
+      laptop && other_cards | grep -q . && echo nvidia-prime ;;
+    fedora)
+      echo akmod-nvidia xorg-x11-drv-nvidia-cuda egl-wayland libva-nvidia-driver ;;
+  esac
+}
+missing_pkgs() {
+  local p
+  for p in $(nvidia_pkgs); do
+    case $("$PKG" distro) in
+      arch)   pacman -Q "$p" >/dev/null 2>&1 || echo "$p" ;;
+      fedora) rpm -q "$p" >/dev/null 2>&1 || echo "$p" ;;
+    esac
+  done
+}
+rpmfusion_on() { [[ $("$PKG" distro) != fedora ]] || rpm -q rpmfusion-nonfree-release >/dev/null 2>&1; }
+akmods_key() { echo /etc/pki/akmods/certs/public_key.der; }
+key_enrolled() { has mokutil && [[ -r $(akmods_key) ]] && mokutil --test-key "$(akmods_key)" 2>/dev/null | grep -qi 'already enrolled'; }
+
+# a reboot clears the "reboot needed" note
+if [[ -f $STAMP ]] && boot=$(date -d "$(uptime -s 2>/dev/null)" +%s 2>/dev/null) && (( $(stat -c %Y "$STAMP") < boot )); then
+  rm -f "$STAMP"
+fi
+
+# ---------------------------------------------------------------- problems
+problems() {
+  local c; c=$(cards)
+  if [[ -z $c ]]; then
+    echo "nodrm|no graphics device (/dev/dri) at all: Wayfire can't start (a VM without a display device?)|n"
+    return 0
+  fi
+  if virtual_only; then
+    echo "virtual|only a virtual / firmware display: Wayfire runs with software drawing (slow but works)|n"
+  fi
+  if [[ -n $(nvidia_cards) ]]; then
+    if ! open_capable; then
+      echo "legacy|this NVIDIA card is older than Turing: it needs NVIDIA's legacy 580 driver (AUR nvidia-580xx-dkms / RPM Fusion akmod-nvidia-580xx); nouveau is used meanwhile|n"
+    else
+      rpmfusion_on || echo "rpmfusion|NVIDIA's driver comes from RPM Fusion, which isn't enabled|y"
+      local m; m=$(missing_pkgs | tr '\n' ' ')
+      [[ -n ${m// } ]] && echo "pkgs|NVIDIA driver packages missing: ${m% }|y"
+      [[ -f $MODCONF ]] || echo "modconf|nvidia_drm modeset / fbdev and suspend options aren't set|y"
+      if module_loaded nouveau && nvidia_cards | awk '$4=="nouveau"' | grep -q .; then
+        echo "nouveau|the card runs on nouveau (slow, no power management): the NVIDIA driver loads after a reboot|n"
+      fi
+      if module_loaded nvidia_drm && ! modeset_on; then
+        echo "modeset|nvidia_drm modeset is off: Wayfire can't use the NVIDIA card|y"
+      fi
+      if has systemctl && [[ -e /usr/lib/systemd/system/nvidia-suspend.service ]] \
+         && ! systemctl is-enabled -q nvidia-suspend.service 2>/dev/null; then
+        echo "suspend|NVIDIA's suspend / resume services are off (black screen after sleep)|y"
+      fi
+      if [[ $("$PKG" distro) == fedora ]] && secure_boot && ! key_enrolled; then
+        echo "mok|Secure Boot is on and the key that signs the NVIDIA module isn't enrolled: the driver won't load|y"
+      fi
+    fi
+  fi
+  [[ -f $STAMP ]] && echo "reboot|graphics driver / settings changed: reboot to load them|n"
+  return 0
+}
+
+report() {
+  echo "${A}画 GPU${Z}"
+  local c n v d drv bv kind
+  c=$(cards)
+  [[ -z $c ]] && echo "  ${A}✗ no graphics device${Z}"
+  while read -r n v d drv bv; do
+    [[ -z ${n:-} ]] && continue
+    case $v in 10de) kind=NVIDIA ;; 8086) kind=Intel ;; 1002) kind=AMD ;; 1af4) kind=virtio ;; *) kind=$v ;; esac
+    echo "  $n  $kind [$v:$d]  driver: $drv$([[ $bv == 1 ]] && echo '  (boot display)')"
+  done <<<"$c"
+  if [[ -n $(nvidia_cards) && -n $(other_cards) ]]; then
+    echo "  ${D}hybrid graphics: the desktop draws on the built-in GPU; shadow-gpu run APP puts APP on the NVIDIA card${Z}"
+  fi
+  local id what root
+  while IFS='|' read -r id what root; do
+    [[ -z $id ]] && continue
+    if is_note "$id"; then echo "  ${D}· $what${Z}"; else echo "  ${A}✗ $what${Z}"; fi
+  done < <(problems)
+  if needs_fix; then echo "  → shadow-gpu --fix"; else echo "  ${G}✓ graphics are set up${Z}"; fi
+}
+
+# notes: worth knowing, nothing --fix can do about them (a reboot, a VM, an old card, nouveau until reboot)
+is_note() { [[ $1 =~ ^(reboot|virtual|legacy|nouveau|nodrm)$ ]]; }
+needs_fix() { local id; while IFS='|' read -r id _; do [[ -n $id ]] && ! is_note "$id" && return 0; done < <(problems); return 1; }
+
+# ---------------------------------------------------------------- the session's environment
+# printed as sh assignments; the Wayfire session script evals them. Only what this machine needs.
+session_env() {
+  local nv others first_other
+  nv=$(nvidia_cards | awk 'NR==1{print $1}')
+  others=$(other_cards | awk '{print $1}')
+  if virtual_only; then
+    echo "export WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_NO_HARDWARE_CURSORS=1"
+    return 0
+  fi
+  [[ -n $nv ]] && module_loaded nvidia_drm || return 0
+  if [[ -z $others ]]; then
+    # NVIDIA is the only card: its own GBM / GLX / VA-API, and software cursors (an invisible cursor otherwise)
+    echo "export GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia LIBVA_DRIVER_NAME=nvidia NVD_BACKEND=direct"
+    echo "export WLR_NO_HARDWARE_CURSORS=1"
+  else
+    # hybrid: draw on the built-in GPU (the one the boot screen used, else the first), NVIDIA second so
+    # screens wired to it still work; cursors in software (they vanish on NVIDIA-driven screens otherwise)
+    first_other=$(other_cards | awk '$5==1{print $1; exit}')
+    [[ -n $first_other ]] || first_other=$(head -n1 <<<"$others")
+    echo "export WLR_DRM_DEVICES=/dev/dri/$first_other:/dev/dri/$nv WLR_NO_HARDWARE_CURSORS=1"
+  fi
+}
+
+run_offload() {
+  [[ $# -gt 0 ]] || { echo "shadow-gpu run: which program?" >&2; exit 2; }
+  if [[ -n $(nvidia_cards) ]] && module_loaded nvidia; then
+    export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only
+    export __NV_PRIME_RENDER_OFFLOAD_PROVIDER=NVIDIA-G0 DRI_PRIME=1
+  fi
+  exec "$@"
+}
+
+# ---------------------------------------------------------------- fixing
+fix_root() {
+  local need; need=$(problems | awk -F'|' '$3=="y"{print $1}')
+  [[ -z $need ]] && return 0
+  echo "■ setting up the NVIDIA driver (asks for your password)"
+  rootrun bash "$0" --root-part $need
+  local rc=$?
+  grep -qxE 'pkgs|modconf|modeset|rpmfusion' <<<"$need" && mkdir -p "${STAMP%/*}" && : > "$STAMP"
+  return $rc
+}
+
+root_part() {   # runs as root; args: the problem ids to fix
+  local need=" $* " distro; distro=$("$PKG" distro)
+  if [[ $need == *" rpmfusion "* ]]; then
+    local f; f=$(rpm -E %fedora)
+    echo "  enabling RPM Fusion (free + nonfree) for Fedora $f"
+    dnf install -y "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$f.noarch.rpm" \
+      "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$f.noarch.rpm" || return 1
+  fi
+  if [[ $need == *" pkgs "* || $need == *" rpmfusion "* ]]; then
+    local pkgs; pkgs=$(missing_pkgs | tr '\n' ' ')
+    echo "  installing: $pkgs"
+    case $distro in
+      arch)   pacman -S --needed --noconfirm $pkgs || return 1 ;;
+      fedora)
+        # akmods builds the kernel module against the running kernel's headers
+        dnf install -y $pkgs "kernel-devel-$(uname -r)" || dnf install -y $pkgs kernel-devel || return 1
+        echo "  building the NVIDIA kernel module (a few minutes)"
+        akmods --force --kernels "$(uname -r)" >/dev/null 2>&1 || akmods --force >/dev/null 2>&1 || true ;;
+    esac
+  fi
+  if [[ $need == *" modconf "* || $need == *" modeset "* ]]; then
+    printf '%s\n' "# shdntw//sakura (shadow-gpu): what Wayfire needs from the NVIDIA driver. Delete to undo." \
+      "# modeset: the kernel drives the screens (wlroots can't start without it); fbdev: the console and" \
+      "# boot splash on NVIDIA; PreserveVideoMemoryAllocations: windows come back after suspend." \
+      "options nvidia_drm modeset=1 fbdev=1" \
+      "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp" > "$MODCONF"
+    echo "  wrote $MODCONF"
+    if [[ $distro == arch && -f /etc/mkinitcpio.conf ]]; then
+      # early loading: the driver is up before the splash and the login screen
+      grep -qE '^MODULES=.*nvidia_drm' /etc/mkinitcpio.conf || \
+        sed -i -E '/^MODULES=/ s/\)$/ nvidia nvidia_modeset nvidia_uvm nvidia_drm)/; /^MODULES=/ s/\( /(/' /etc/mkinitcpio.conf
+      # the kms hook would pull nouveau in first on some setups
+      sed -i -E '/^HOOKS=/ s/ kms / /' /etc/mkinitcpio.conf
+      mkinitcpio -P >/dev/null 2>&1 || echo "  ▲ mkinitcpio -P failed — run it in a terminal"
+    elif has dracut; then
+      dracut -f --regenerate-all >/dev/null 2>&1 || dracut -f >/dev/null 2>&1 || echo "  ▲ dracut -f failed — run it in a terminal"
+    fi
+  fi
+  if [[ $need == *" suspend "* || $need == *" pkgs "* ]] && has systemctl; then
+    local s; for s in nvidia-suspend nvidia-resume nvidia-hibernate; do
+      systemctl enable "$s.service" >/dev/null 2>&1 || true; done
+    # laptops: Dynamic Boost (shares power between CPU and GPU) on Ampere and newer
+    laptop && systemctl enable nvidia-powerd.service >/dev/null 2>&1 || true
+  fi
+  if [[ $need == *" mok "* ]]; then
+    has kmodgenca && kmodgenca -a >/dev/null 2>&1
+    if [[ -t 0 ]] && has mokutil && [[ -r $(akmods_key) ]]; then
+      echo "  Secure Boot: enrolling the key that signs the NVIDIA module."
+      echo "  Choose a one-time password now; after the reboot a blue screen (MOK manager) asks for it:"
+      echo "  Enroll MOK → Continue → Yes → type it → Reboot."
+      mokutil --import "$(akmods_key)" || echo "  ▲ mokutil --import failed"
+    else
+      echo "  ▲ Secure Boot: run in a terminal:  sudo mokutil --import $(akmods_key)  then reboot and enroll it"
+    fi
+  fi
+  return 0
+}
+
+case ${1:-} in
+  --check)  needs_fix ;;
+  --list)   problems ;;
+  --env)    session_env ;;
+  --system) fix_root ;;
+  --fix)
+    fix_root || echo "  ▲ the driver step failed — see above"
+    if [[ -f $STAMP ]]; then echo "${A}■ reboot to load the graphics driver — the desktop uses it after that${Z}"
+    else report; fi ;;
+  --root-part) shift; root_part "$@" ;;
+  --clear-reboot) rm -f "$STAMP" ;;
+  run) shift; run_offload "$@" ;;
+  -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  "") report ;;
+  *) echo "shadow-gpu: unknown option $1 (see --help)" >&2; exit 2 ;;
+esac

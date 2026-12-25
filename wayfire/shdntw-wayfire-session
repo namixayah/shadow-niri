@@ -44,6 +44,16 @@ export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=gtk3 QT_WAYLAND_DISABL
 export MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto _JAVA_AWT_WM_NONREPARENTING=1
 export CRAFT_WAYLAND=1 WORDCRAFT_WAYLAND=1 LIGHTCRAFT_WAYLAND=1 DESIGNCRAFT_WAYLAND=1 SOUNDCRAFT_WAYLAND=1 DECKCRAFT_WAYLAND=1
 export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+# the graphics card: NVIDIA-only machines get NVIDIA's GBM / GLX, hybrid laptops (Intel/AMD + NVIDIA,
+# e.g. an RTX A2000) draw on the built-in GPU, VMs draw in software (shadow-gpu --env says what applies)
+GPU_TOOL=$(command -v shadow-gpu 2>/dev/null)
+if [ -x "$GPU_TOOL" ]; then
+  GPU_ENV=$("$GPU_TOOL" --env 2>/dev/null)
+  if [ -n "$GPU_ENV" ]; then
+    eval "$GPU_ENV"
+    echo "$(date '+%F %T') gpu: $GPU_ENV" >> "$STATE/wayfire.log"
+  fi
+fi
 # the bar: the same waybar config, with Wayfire's workspace and window modules in place of niri's
 WB=${XDG_CONFIG_HOME:-$HOME/.config}/waybar
 if [ -f "$WB/config.jsonc" ]; then

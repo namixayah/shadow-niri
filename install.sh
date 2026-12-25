@@ -72,6 +72,9 @@ system_part() {
       google-noto-sans-jp-fonts || true
   fi
 
+  echo "■ graphics card (NVIDIA driver, modeset, suspend — nothing to do on Intel / AMD)"
+  bash "$HERE/bin/shadow-gpu" --system | sed 's/^/  /' || true
+
   echo "■ sound (Intel audio firmware, speaker / mic config, kernel driver choice)"
   bash "$HERE/bin/shadow-audio" --system | sed 's/^/  /' || true
 
