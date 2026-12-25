@@ -94,9 +94,7 @@ system_part() {
   $SUDO install -Dm644 "$HERE/system/portal/shdntw.portal" /usr/share/xdg-desktop-portal/portals/shdntw.portal
   $SUDO install -Dm644 "$HERE/system/portal/org.freedesktop.impl.portal.desktop.shdntw.service" \
     /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.shdntw.service
-  $SUDO install -Dm755 -o root -g root "$HERE/system/artcraft/artcraft-root" /usr/lib/shadow-niri/artcraft-root
-  $SUDO install -Dm644 "$HERE/system/artcraft/org.shdntw.sakura.artcraft.policy" /usr/share/polkit-1/actions/org.shdntw.sakura.artcraft.policy
-  $SUDO install -Dm644 "$HERE/system/artcraft/49-shdntw-artcraft.rules" /etc/polkit-1/rules.d/49-shdntw-artcraft.rules
+  $SUDO sh "$HERE/system/artcraft/install-root.sh"
 
   # the shdntw//sakura display face (Latin + Japanese) for everyone, the login and boot renders too
   echo "■ font: shdntw sakura → /usr/local/share/fonts"

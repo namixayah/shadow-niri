@@ -259,6 +259,16 @@ if has getenforce && [[ $(getenforce 2>/dev/null) == Enforcing ]] && has ausearc
   [[ ${den:-0} -gt 0 ]] && bad "SELinux blocked the login screen / Wayfire $den time(s) today — sudo ausearch -m avc -ts today"
 fi
 
+if has pacman; then
+  case $("$REPO/bin/shadow-artcraft" status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("root",""))' 2>/dev/null) in
+    ready) ok "ArtCraft installs need no password" ;;
+    setup) bad "ArtCraft installs ask for a password (the helper or its polkit rule is missing or old)"
+           FIXES+=("'$REPO/bin/shadow-artcraft' setup") ;;
+    group) bad "you aren't in the wheel group — ArtCraft installs and every admin prompt ask for root's password"
+           FIXES+=("rootrun usermod -aG wheel '$USER'") ;;
+  esac
+fi
+
 # ------------------------------------------------------------------ 4c. graphics card
 head_ "GPU"
 while IFS= read -r l; do note "${l#  }"; done < <("$REPO/bin/shadow-gpu" 2>/dev/null | grep -E '^  card[0-9]')

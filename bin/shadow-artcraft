@@ -12,11 +12,14 @@ Vanta's ArtCraft page (saibatekku): name, command, memory cap, NATIVE (Wayland) 
     shadow-artcraft remove NAME
     shadow-artcraft set NAME mem 12G | mode x11 | mode native
     shadow-artcraft launch NAME
+    shadow-artcraft setup                  make installs password-free for sudo users (asks your password once)
+    shadow-artcraft status [--json]        whether installs need a password
 
 Apps are kept in ~/.config/shadow-niri/artcraft.json. They show in 始 START under 芸 ART,
 and on 設定 SETTINGS → 芸 ARTCRAFT.
 """
 import contextlib
+import grp
 import json
 import os
 import re
@@ -157,13 +160,45 @@ def download_pkg(repo):
 
 
 ROOT_HELPER = "/usr/lib/shadow-niri/artcraft-root"
+ROOT_RULE = "/usr/share/polkit-1/rules.d/49-shdntw-artcraft.rules"
+REPO_ROOT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "system", "artcraft")
+
+
+def _same_file(a, b):
+    try:
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            return fa.read() == fb.read()
+    except OSError:
+        return False
+
+
+def in_sudo_group():
+    mine = set(os.getgroups())
+    for g in ("wheel", "sudo"):
+        with contextlib.suppress(KeyError):
+            if grp.getgrnam(g).gr_gid in mine:
+                return True
+    return False
+
+
+def root_status():
+    """How installs ask: 'ready' (no password), 'setup' (helper / rule missing or older than this version: one
+    password sets it up), 'group' (you aren't in wheel / sudo, so polkit asks every time), 'arch' (Arch only)."""
+    if not shutil.which("pacman"):
+        return "arch"
+    if not (_same_file(ROOT_HELPER, os.path.join(REPO_ROOT, "artcraft-root"))
+            and _same_file(ROOT_RULE, os.path.join(REPO_ROOT, "49-shdntw-artcraft.rules"))):
+        return "setup"
+    return "ready" if in_sudo_group() else "group"
 
 
 def as_root(argv):
-    """Run argv as root: directly when we are root, else with sudo at a terminal, else pkexec (its password
-    dialog; polkit lets sudo users run the root helper without one). Returns the exit code."""
+    """Run argv as root: directly when we are root; pkexec for the root helper (polkit lets sudo users run it
+    without a password, also from a terminal); otherwise sudo at a terminal, else pkexec. Returns the exit code."""
     if os.geteuid() == 0:
         return subprocess.run(argv).returncode
+    if argv[0] == ROOT_HELPER and shutil.which("pkexec"):
+        return subprocess.run(["pkexec", *argv]).returncode
     if not (sys.stdin.isatty() and shutil.which("sudo")) and shutil.which("pkexec"):
         return subprocess.run(["pkexec", *argv]).returncode
     return subprocess.run(["sudo", *argv]).returncode
@@ -188,6 +223,11 @@ def install_craft(keys, apps, only_newer=False):
     if not shutil.which("pacman"):
         raise ArtcraftError("the Crafting Apps are packaged for Arch only — on Fedora use their AppImages "
                             "from getartcraft.com/apps")
+    if root_status() == "setup" and os.geteuid() != 0:
+        try:
+            cmd_setup(apps, [])                          # one password now, none for this or later installs
+        except ArtcraftError as e:
+            print(f"  ▲ {e} — installing with a password instead", file=sys.stderr)
     helper = os.access(ROOT_HELPER, os.X_OK)
     todo, pkgs = [], []
     for k in keys:
@@ -385,7 +425,34 @@ def cmd_set(apps, rest):
     save(apps)
 
 
+def cmd_setup(_apps, _rest):
+    """Install (or bring up to date) the root helper and its polkit rule: asks your password this once."""
+    st = root_status()
+    if st == "arch":
+        raise ArtcraftError("the Crafting Apps are packaged for Arch only")
+    if st in ("ready", "group"):
+        print("  password-free installs are already set up")
+    else:
+        print("■ setting up password-free ArtCraft installs (asks your password this once)", flush=True)
+        if as_root(["sh", os.path.join(REPO_ROOT, "install-root.sh")]) != 0:
+            raise ArtcraftError("the setup didn't finish — see above")
+    if not in_sudo_group():
+        print("  ▲ you aren't in the wheel group, so installs still ask: "
+              "sudo usermod -aG wheel $USER, then log out and back in")
+
+
+def cmd_status(_apps, rest):
+    st = root_status()
+    if "--json" in rest:
+        print(json.dumps({"root": st}))
+        return
+    print({"ready": "■ installs need no password", "setup": "▲ shadow-artcraft setup (one password) makes "
+           "installs password-free", "group": "▲ not in the wheel group: installs ask for a password",
+           "arch": "· Arch only"}[st])
+
+
 COMMANDS = {
+    "setup": cmd_setup, "status": cmd_status,
     "list": cmd_list, "catalog": cmd_catalog, "install": cmd_install,
     "update": lambda apps, rest: cmd_install(apps, rest, update=True),
     "add": cmd_add, "remove": cmd_remove, "set": cmd_set,

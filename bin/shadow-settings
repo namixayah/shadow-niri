@@ -1041,6 +1041,7 @@ class ArtcraftPage(Page):
         add = card(setrow("ADD YOUR OWN", hbox(self.art_name, self.art_exec,
                                                button("ADD", self.art_add, "accent-btn")),
                           "any program; it launches with a memory cap like the others"))
+        self.art_root = vbox(spacing=0)
         self.art_refresh()
         bulk = hbox(button("INSTALL ALL", lambda: self.art_install("all"), "accent-btn"),
                     button("UPDATE INSTALLED", lambda: (self.notify("■ checking for newer releases…"),
@@ -1049,18 +1050,43 @@ class ArtcraftPage(Page):
                           "Installed from their GitHub releases (no checksum step), launched in their own "
                           "memory-capped scope so one huge canvas can't freeze the machine. NATIVE = Wayland, "
                           "X11 = through xwayland-satellite. They show in 始 START under 芸 ART.", "dim", wrap=True),
-                    section("CRAFT APPS"), bulk, self.art_catalog,
+                    self.art_root, section("CRAFT APPS"), bulk, self.art_catalog,
                     section("YOUR ARTCRAFT APPS"), self.art_list, add, spacing=6)
 
     def art_refresh(self):
         def work():
             cat = json.loads(sh([self.art_tool, "catalog", "--json"], timeout=15) or "[]")
             mine = json.loads(sh([self.art_tool, "list", "--json"], timeout=10) or "[]")
-            return cat, mine
+            root = json.loads(sh([self.art_tool, "status", "--json"], timeout=10) or "{}").get("root", "")
+            return cat, mine, root
         bg(work, self._art_fill)
 
+    def _art_root_card(self, root):
+        """How installs ask for a password, and the one-click way to stop it."""
+        while (c := self.art_root.get_first_child()):
+            self.art_root.remove(c)
+        self.art_root_state = root
+        if root == "ready":
+            self.art_root.append(label("■ installs and updates need no password (you're in the wheel group)", "ok"))
+        elif root == "setup":
+            self.art_root.append(card(setrow("NO PASSWORD", button("SET UP", lambda: (
+                self.notify("■ setting up — the password dialog asks this once"), self.art_run(["setup"])),
+                "accent-btn"), "one password now; after that installs and updates never ask")))
+        elif root == "group":
+            self.art_root.append(card(setrow("NO PASSWORD", button("ADD ME TO WHEEL", self.art_wheel, "accent-btn"),
+                                             "you aren't in the wheel group, so every install asks; "
+                                             "log out and back in after this")))
+
+    def art_wheel(self):
+        user = os.environ.get("USER") or ""
+        self.notify("■ adding you to wheel — asks your password once")
+        bg(lambda: run_ok(["pkexec", "usermod", "-aG", "wheel", user], timeout=120),
+           lambda r: self.notify("■ added — log out and back in, then installs need no password" if r[0]
+                                 else "▲ couldn't add you to wheel", bad=not r[0]))
+
     def _art_fill(self, res):
-        cat, mine = res
+        cat, mine, root = res
+        self._art_root_card(root)
         names = {a["name"].lower() for a in mine}
         for box in (self.art_catalog, self.art_list):
             while (c := box.get_first_child()):
@@ -1107,7 +1133,11 @@ class ArtcraftPage(Page):
         bg(lambda: run_ok([self.art_tool, *args], timeout=900), done)
 
     def art_install(self, key):
-        self.notify("■ installing — the password dialog may ask once")
+        state = getattr(self, "art_root_state", "")
+        # in the setup state the install first puts the password-free helper in place: one password, then never
+        self.notify({"ready": "■ installing…",
+                     "setup": "■ installing — the password dialog asks this once, never again after"}.get(
+                         state, "■ installing — the password dialog may ask"))
         self.art_run(["install", key])
 
     def art_set(self, name, what, value):

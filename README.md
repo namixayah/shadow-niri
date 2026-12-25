@@ -137,9 +137,11 @@ TextureCraft, MaterialCraft, SoundCraft, WordCraft, DeckCraft, CADCraft, GridCra
 ArtCraft Launcher and ArtCraft Studio, one by one or with INSTALL ALL. Each comes from its newest GitHub
 release as an Arch package and goes straight to `pacman -U` (no `SHA256SUMS.txt` check: those files were often
 missing or stale and blocked updates). If you're in
-the `wheel` or `sudo` group and sitting at the machine, there's no password: a small root helper
-(`/usr/lib/shadow-niri/artcraft-root`) is allowed to run without one, and it only installs or removes the
-`ai.storyteller.*` Crafting App packages it downloaded itself (it checks the package's name). Anyone else gets the admin password box.
+the `wheel` or `sudo` group there's no password, from Settings, the start menu or a terminal: a small root
+helper (`/usr/lib/shadow-niri/artcraft-root`) is allowed to run without one, and it only installs or removes the
+`ai.storyteller.*` Crafting App packages it downloaded itself (it checks the package's name). The ARTCRAFT
+page shows whether installs ask; if the helper isn't set up yet, SET UP (or the first install, or
+`shadow-artcraft setup`) puts it in place with one password. Anyone outside wheel gets the admin password box.
 They open from 始 START → 芸 ART, each in its own memory-capped scope (NATIVE Wayland or X11 per app).
 
 ```sh

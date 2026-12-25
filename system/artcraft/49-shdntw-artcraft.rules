@@ -1,9 +1,11 @@
-// shdntw//sakura: sudo users (wheel / sudo group) install and remove ArtCraft apps without a password.
-// Only this one action: /usr/lib/shadow-niri/artcraft-root, which installs nothing but the Craft apps'
-// own packages from their GitHub releases, checked to be those apps (pacman name). Only at the machine
-// itself (local, active).
+// shdntw//sakura: sudo users (wheel / sudo group) install, update and remove ArtCraft apps without a password.
+// Only this one action: /usr/lib/shadow-niri/artcraft-root, which installs nothing but the Craft apps' own
+// packages from their GitHub releases, checked to be those apps (pacman name).
+// No local / active test: the settings app, the bar and the start menu run their programs from the user's
+// systemd service, outside the login session, where polkit sees neither — the password came back. A wheel
+// user can sudo anything already; this only skips typing the password for this fixed helper.
 polkit.addRule(function(action, subject) {
-    if (action.id == "org.shdntw.sakura.artcraft" && subject.local && subject.active &&
+    if (action.id == "org.shdntw.sakura.artcraft" &&
         (subject.isInGroup("wheel") || subject.isInGroup("sudo"))) {
         return polkit.Result.YES;
     }
