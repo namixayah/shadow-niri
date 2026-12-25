@@ -62,12 +62,57 @@ MODS = {"mod": "Mod", "super": "Super", "win": "Super", "ctrl": "Ctrl", "control
 MOD_ORDER = ["Mod", "Super", "Hyper", "Ctrl", "Alt", "Shift", "ISO_Level3_Shift", "Mod5"]
 
 
+# A key can arrive under several names: typed as a symbol (Super+~, Mod+`), from a key recorder that reports
+# the shifted symbol (asciitilde, ISO_Left_Tab, exclam) or from another tool (quoteleft, dead_grave). They all
+# mean one physical key; the ones that need Shift say so. niri and Wayfire both bind the physical key.
+KEY_ALIASES = {
+    "`": ("grave", False), "~": ("grave", True), "quoteleft": ("grave", False), "asciitilde": ("grave", True),
+    "dead_grave": ("grave", False), "dead_tilde": ("grave", True),
+    "iso_left_tab": ("tab", True), "\t": ("tab", False),
+    "-": ("minus", False), "_": ("minus", True), "underscore": ("minus", True),
+    "=": ("equal", False), "plus": ("equal", True),
+    "[": ("bracketleft", False), "{": ("bracketleft", True), "braceleft": ("bracketleft", True),
+    "]": ("bracketright", False), "}": ("bracketright", True), "braceright": ("bracketright", True),
+    ";": ("semicolon", False), ":": ("semicolon", True), "colon": ("semicolon", True),
+    "'": ("apostrophe", False), '"': ("apostrophe", True), "quotedbl": ("apostrophe", True),
+    ",": ("comma", False), "<": ("comma", True), "less": ("comma", True),
+    ".": ("period", False), ">": ("period", True), "greater": ("period", True),
+    "/": ("slash", False), "?": ("slash", True), "question": ("slash", True),
+    "\\": ("backslash", False), "|": ("backslash", True), "bar": ("backslash", True),
+    "!": ("1", True), "exclam": ("1", True), "@": ("2", True), "at": ("2", True),
+    "#": ("3", True), "numbersign": ("3", True), "$": ("4", True), "dollar": ("4", True),
+    "%": ("5", True), "percent": ("5", True), "^": ("6", True), "asciicircum": ("6", True),
+    "&": ("7", True), "ampersand": ("7", True), "*": ("8", True), "asterisk": ("8", True),
+    "(": ("9", True), "parenleft": ("9", True), ")": ("0", True), "parenright": ("0", True),
+    "enter": ("return", False), "esc": ("escape", False), "del": ("delete", False),
+    "pgup": ("page_up", False), "prior": ("page_up", False), "pgdn": ("page_down", False),
+    "next": ("page_down", False), "sysrq": ("print", False),
+}
+NAMED_KEYS = ("space", "return", "escape", "tab", "backspace", "delete", "home", "end", "print", "left", "right",
+              "up", "down", "comma", "period", "slash", "minus", "equal", "grave", "bracketleft", "bracketright",
+              "semicolon", "apostrophe", "backslash", "insert", "page_up", "page_down")
+
+
+def _split_combo(k: str) -> List[str]:
+    """'Mod+Shift++' and 'Super + =' split into their parts; a trailing '+' is the plus key."""
+    k = k.strip()
+    plus_key = k.endswith("+") and (len(k) == 1 or k[-2] in "+ ")
+    parts = [p for p in re.split(r"\s*\+\s*", k.rstrip("+ ") if plus_key else k) if p]
+    return parts + (["plus"] if plus_key else [])
+
+
 def norm_key(k: Optional[str]) -> str:
-    """Canonical spelling of a key combo: modifiers in a fixed order, then the key ('mod+shift+q' → Mod+Shift+Q)."""
-    parts = [p for p in re.split(r"\s*\+\s*", (k or "").strip()) if p]
+    """Canonical spelling of a key combo: modifiers in a fixed order, then the physical key ('mod+shift+q' →
+    Mod+Shift+Q, 'super+~' → Mod+Shift+Grave, 'Mod+ISO_Left_Tab' → Mod+Shift+Tab)."""
+    parts = _split_combo(k or "")
     if not parts:
         return ""
     mods, key = [], parts[-1]
+    alias = KEY_ALIASES.get(key) or KEY_ALIASES.get(key.lower())
+    if alias:
+        key, needs_shift = alias
+        if needs_shift:
+            parts = parts[:-1] + ["shift", key]
     for p in parts[:-1]:
         m = MODS.get(p.lower())
         if not m:
@@ -77,16 +122,21 @@ def norm_key(k: Optional[str]) -> str:
     mods.sort(key=MOD_ORDER.index)
     if len(key) == 1:
         key = key.upper()
-    elif key.lower() in ("space", "return", "escape", "tab", "backspace", "delete", "home", "end", "print",
-                         "left", "right", "up", "down", "comma", "period", "slash", "minus", "equal", "grave",
-                         "bracketleft", "bracketright", "semicolon", "apostrophe", "backslash", "insert"):
+    elif key.lower() in NAMED_KEYS:
         key = key[0].upper() + key[1:].lower()
-        key = {"Bracketleft": "BracketLeft", "Bracketright": "BracketRight"}.get(key, key)
+        key = {"Bracketleft": "BracketLeft", "Bracketright": "BracketRight", "Page_up": "Page_Up",
+               "Page_down": "Page_Down"}.get(key, key)
     return "+".join(mods + [key])
 
 
 def key_id(k: Optional[str]) -> str:
-    return norm_key(k).lower()
+    """Identity of a combo for finding clashes: case-free, and Super is Mod (niri's Mod is the Super key on a
+    real session, and Wayfire writes both as <super>), so Super+Tab clashes with a built-in Mod+Tab."""
+    parts = norm_key(k).lower().split("+")
+    if "super" in parts[:-1]:
+        parts = [p for p in parts[:-1] if p not in ("super", "mod")] + [parts[-1]]
+        parts.insert(0, "mod")
+    return "+".join(parts)
 
 
 def valid_key(k: Optional[str]) -> bool:

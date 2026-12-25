@@ -274,7 +274,7 @@ class _WayfireRender:
             tail.insert(0, self.out.pop())
         for k, v in self.want.get(self.section, {}).items():
             if k not in self.seen.get(self.section, set()):
-                self.out.append(f"{k} = {v}")
+                self.out.append(self._checked(f"{k} = {v}", k, str(v)))
         if self.section == "command":
             if self.custom:
                 self.out.append("# ---- your hotkeys (設定 SETTINGS → 鍵 KEYS)")
@@ -283,14 +283,32 @@ class _WayfireRender:
         self.out.extend(tail)
 
     def _binding(self, ln: str, k: str, v: str) -> Optional[str]:
-        kid = binds.niri_key_of_wf(v)
-        if kid in self.disabled:
-            return f"# off in 設定 SETTINGS: {ln}"
-        if kid in self.remap and binds.wf_key(self.remap[kid]):
-            return f"{k} = {binds.wf_key(self.remap[kid])}   # was {v}"
-        if kid and kid in self.mine:
-            return f"# replaced by your hotkey: {ln}"
-        return None
+        """A built-in hotkey, in [command] or any plugin (scale, expo, switcher…): every alternative of it
+        (a | b) that you turned off or took for your own hotkey goes, a moved one gets its new key. When
+        nothing is left the option becomes `none` in a plugin (left out, the plugin's own default key —
+        possibly the very key you took — would come back) and is commented out in [command]."""
+        kept, notes, changed = [], [], False
+        for alt in (a.strip() for a in v.split("|")):
+            kid = binds.niri_key_of_wf(alt)
+            if kid and kid in self.disabled:
+                notes.append(f"{alt} off in 設定 SETTINGS")
+                changed = True
+            elif kid and kid in self.remap and binds.wf_key(self.remap[kid]):
+                kept.append(binds.wf_key(self.remap[kid]))
+                notes.append(f"was {alt}")
+                changed = True
+            elif kid and kid in self.mine:
+                notes.append(f"{alt} is your hotkey now")
+                changed = True
+            else:
+                kept.append(alt)
+        if not changed:
+            return None
+        if kept:
+            return f"{k} = {' | '.join(kept)}   # " + "; ".join(notes)
+        if self.section == "command":
+            return f"# {'; '.join(notes)}: {ln}"
+        return f"{k} = none   # " + "; ".join(notes)
 
     def line(self, ln: str) -> None:
         m = re.match(r"^\[([^\]]+)\]\s*$", ln)
@@ -304,14 +322,20 @@ class _WayfireRender:
             k, v = m.group(1), m.group(2)
             if k in self.want.get(self.section, {}):
                 self.seen.setdefault(self.section, set()).add(k)
-                self.out.append(f"{k} = {self.want[self.section][k]}")
+                v = str(self.want[self.section][k])
+                self.out.append(self._checked(f"{k} = {v}", k, v))
                 return
-            if self.section == "command" and k.startswith("binding_"):
-                changed = self._binding(ln, k, v)
-                if changed is not None:
-                    self.out.append(changed)
-                    return
+            self.out.append(self._checked(ln, k, v))
+            return
         self.out.append(ln)
+
+    def _checked(self, ln: str, k: str, v: str) -> str:
+        """The line as written, or changed by your turned-off / moved / taken hotkeys when it is a binding."""
+        if self.section == "command" and k.startswith("binding_") or _is_binding(v):
+            changed = self._binding(ln, k, v)
+            if changed is not None:
+                return changed
+        return ln
 
     def text(self, lines: List[str]) -> str:
         for ln in lines:
@@ -320,6 +344,11 @@ class _WayfireRender:
         header = [f"{WF_MARK} 設定 SETTINGS from " + WF_TEMPLATE,
                   "# Change things in Settings (Mod+Comma) or in the template; edits here are overwritten."]
         return "\n".join(header + self.out) + "\n"
+
+
+def _is_binding(value: str) -> bool:
+    """A Wayfire key binding or activator (<super> KEY_TAB, <alt> KEY_TAB | hotspot top-left 10x10 400)."""
+    return any(re.fullmatch(r"(<\w+>\s*)*KEY_[A-Z0-9_]+", a.strip()) for a in value.split("|"))
 
 
 def render_wayfire(s: Mapping) -> str:

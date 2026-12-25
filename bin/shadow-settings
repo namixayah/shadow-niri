@@ -242,6 +242,18 @@ DURATIONS = [(0, "NEVER"), (60, "1 MIN"), (120, "2 MIN"), (300, "5 MIN"), (600, 
              (1800, "30 MIN"), (3600, "1 HOUR")]
 
 
+def key_note(text):
+    """What the editor tells you about a typed combo: how it will be saved when you typed it another way
+    (Super+~ → Mod+Shift+Grave), or that Wayfire has no name for that key."""
+    n = norm_key(text)
+    if not n:
+        return ""
+    if IN_WF and not binds.wf_key(n):
+        return f"▲ Wayfire can't bind {n} (only Mod / Super, Ctrl, Alt and Shift with a normal key) — niri still can"
+    typed = "+".join(p.strip() for p in str(text).split("+"))
+    return "" if typed.lower() == n.lower() else f"saved as {n}"
+
+
 class Page:
     """One page of the window. It reads and writes the settings through the window (win.s, win.save,
     win.set_value) and reports through win.notify; build() returns its widgets, built on first view."""
@@ -835,7 +847,8 @@ class KeysPage(Page):
         ctl.connect("key-pressed", pressed)
         rec.connect("toggled", lambda w: w.set_label("PRESS KEYS…" if w.get_active() else "● RECORD"))
         entry.connect("changed", lambda e: on_change(e.get_text()))
-        # niri grabs Mod+… combos it already uses before an app sees them; typing them always works
+        # the compositor grabs combos it already uses (Mod+Tab, Mod+`) before an app sees them: RECORD can't
+        # catch those, typing them always works (Mod+Tab, Super+~, Mod+Shift+Grave are all understood)
         return hbox(entry, rec, spacing=6), ctl, rec
 
     def small_dialog(self, title):
@@ -862,7 +875,8 @@ class KeysPage(Page):
                 warn.set_label("▲ not a key combo — e.g. Mod+Shift+B, Ctrl+Alt+T, Mod+WheelScrollDown")
             else:
                 o = self.owner_of(text, skip_builtin=builtin_key) if text else None
-                warn.set_label(f"▲ {norm_key(text)} is used by {o} — that one will be switched off" if o else "")
+                warn.set_label(" · ".join(filter(None, [
+                    key_note(text), f"▲ {norm_key(text)} is used by {o} — that one will be switched off" if o else ""])))
 
         rec_box, ctl, rec = self.key_recorder(cur, changed)
         dlg.add_controller(ctl)
@@ -894,10 +908,11 @@ class KeysPage(Page):
         def key_changed(text):
             b["key"] = text
             if text and not valid_key(text):
-                warn.set_label("▲ not a key combo — e.g. Mod+Shift+B, Ctrl+Alt+T, XF86AudioPlay")
+                warn.set_label("▲ not a key combo — e.g. Mod+Shift+B, Ctrl+Alt+T, Mod+Tab, Mod+`, XF86AudioPlay")
             else:
                 o = self.owner_of(text, skip_custom=index) if text else None
-                warn.set_label(f"▲ {norm_key(text)} is taken by {o} — yours will win" if o else "")
+                warn.set_label(" · ".join(filter(None, [key_note(text),
+                                                        f"▲ {norm_key(text)} is taken by {o} — yours will win" if o else ""])))
 
         rec_box, ctl, rec = self.key_recorder(b.get("key"), key_changed)
         dlg.add_controller(ctl)

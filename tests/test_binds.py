@@ -18,7 +18,8 @@ def test_norm_key(raw, want):
 
 def test_valid_key_refuses_odd_characters():
     assert binds.valid_key("Mod+T")
-    assert not binds.valid_key("Mod+{")
+    assert not binds.valid_key("Mod+é")
+    assert not binds.valid_key("Mod+Nope+T")
     assert not binds.valid_key("")
 
 
@@ -71,3 +72,52 @@ def test_template_binds_read_the_shipped_config():
     keys = {b["key"] for b in binds.template_binds()}
     assert "Mod+Return" in keys or "Mod+T" in keys
     assert all(binds.valid_key(k) for k in keys)
+
+
+@pytest.mark.parametrize("typed,canonical,wayfire", [
+    ("Mod+Tab", "Mod+Tab", "<super> KEY_TAB"),
+    ("Mod+ISO_Left_Tab", "Mod+Shift+Tab", "<super> <shift> KEY_TAB"),   # GTK's name for Shift+Tab
+    ("Super+`", "Super+Grave", "<super> KEY_GRAVE"),
+    ("Super+~", "Super+Shift+Grave", "<super> <shift> KEY_GRAVE"),
+    ("Mod+asciitilde", "Mod+Shift+Grave", "<super> <shift> KEY_GRAVE"),
+    ("Mod+Shift+asciitilde", "Mod+Shift+Grave", "<super> <shift> KEY_GRAVE"),
+    ("Mod+quoteleft", "Mod+Grave", "<super> KEY_GRAVE"),
+    ("Mod+dead_grave", "Mod+Grave", "<super> KEY_GRAVE"),
+    ("Mod+?", "Mod+Shift+Slash", "<super> <shift> KEY_SLASH"),
+    ("Mod+Shift+exclam", "Mod+Shift+1", "<super> <shift> KEY_1"),
+    ("Mod++", "Mod+Shift+Equal", "<super> <shift> KEY_EQUAL"),
+    ("Super + =", "Super+Equal", "<super> KEY_EQUAL"),
+    ("Mod+Page_Up", "Mod+Page_Up", "<super> KEY_PAGEUP"),
+])
+def test_every_spelling_of_a_key_binds_the_physical_key(typed, canonical, wayfire):
+    assert binds.valid_key(typed)
+    assert binds.norm_key(typed) == canonical
+    assert binds.wf_key(typed) == wayfire
+
+
+def test_a_custom_super_tab_or_grave_replaces_the_wayfire_built_in():
+    from shdntw import compositor, settings
+    s = settings.deep_merge(settings.DEFAULTS, {"binds": {"custom": [
+        {"key": "Super+Tab", "type": "command", "command": "kitty"},
+        {"key": "Mod+`", "type": "command", "command": "foot"}]}})
+    text = compositor.render_wayfire(s)
+    assert "binding_mine0 = <super> KEY_TAB" in text and "binding_mine1 = <super> KEY_GRAVE" in text
+    active = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    assert sum(ln.endswith("= <super> KEY_TAB") for ln in active) == 1
+    assert sum(ln.endswith("= <super> KEY_GRAVE") for ln in active) == 1
+
+
+def test_super_and_mod_are_the_same_key():
+    assert binds.key_id("Super+Tab") == binds.key_id("Mod+Tab") == "mod+tab"
+    assert binds.key_id("Super+Mod+Shift+Q") == "mod+shift+q"
+
+
+def test_plugin_hotkeys_follow_turned_off_moved_and_taken_keys():
+    from shdntw import compositor, settings
+    s = settings.deep_merge(settings.DEFAULTS, {"appearance": {"hot_corner": True}, "binds": {
+        "custom": [{"key": "Mod+O", "type": "command", "command": "x"}],
+        "disabled": ["Alt+Tab"], "remap": {"Mod+Shift+Tab": "Mod+Ctrl+Tab"}}})
+    lines = compositor.render_wayfire(s).splitlines()
+    assert any(ln.startswith("toggle = hotspot top-left 10x10 400") for ln in lines)     # expo keeps its corner
+    assert any(ln.startswith("activate = none") for ln in lines)                          # Alt+Tab switched off
+    assert any(ln.startswith("toggle_all = <super> <ctrl> KEY_TAB") for ln in lines)      # moved
