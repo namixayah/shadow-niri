@@ -32,7 +32,7 @@ D=$(distro)
 declare -A FEDORA=(
   [python]=python3 [python-gobject]=python3-gobject [python-cairo]=python3-cairo
   [qt5-wayland]=qt5-qtwayland [qt6-wayland]=qt6-qtwayland [qt5-base]=qt5-qtbase [qt6-base]=qt6-qtbase
-  [adw-gtk-theme]=adw-gtk3-theme [networkmanager]=NetworkManager [network-manager-applet]=network-manager-applet
+  [adw-gtk-theme]=adw-gtk3-theme [networkmanager]=NetworkManager [nm-connection-editor]=nm-connection-editor
   [pipewire-pulse]=pipewire-pulseaudio [libpulse]=pulseaudio-libs [bluez-utils]=bluez
   [pacman-contrib]=- [librsvg]=librsvg2-tools [swaync]=SwayNotificationCenter
   [ttf-jetbrains-mono]=jetbrains-mono-fonts-all [ttf-jetbrains-mono-nerd]=-

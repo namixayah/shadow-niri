@@ -23,16 +23,17 @@ case ${1:-home} in
 esac
 tool=${1:-home}
 
-# GTK needs a display and the program; without either, the TUI is the fallback
-if [[ $mode == gui ]] && [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
+# One version of each tool: on a desktop always the window (GTK), in a terminal or on a text console
+# shadow-tui. (The old UI MODE switch still answers --mode / --toggle for the niri fallback's bar.)
+if [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
   case $tool in
     apps|home)  exec "$HERE/shadow-apps" ;;
     settings|system) exec "$HERE/shadow-settings" ;;
     wallpaper)  exec "$HERE/shadow-settings" --page wallpaper ;;
     artcraft)   exec "$HERE/shadow-settings" --page artcraft ;;
     fix)        exec "$HERE/shadow-fix" ;;
-    network)    exec kitty --class shadow-net -e "$HERE/shadow-net" ;;
-    update)     exec kitty --class shadow-update -e "$HERE/shadow-update" ;;
+    network)    exec "$HERE/shadow-settings" --page network ;;
+    update)     exec "$HERE/shadow-settings" --page update ;;
   esac
 fi
 [[ $tool == settings ]] && tool=system

@@ -119,7 +119,7 @@ fix_sdl() {
 
 fix_core() {
   local p miss=()
-  for p in niri waybar swaync swaybg swayidle hyprlock fuzzel kitty jq librsvg libnotify python-gobject gtk4 \
+  for p in niri waybar swaync swaybg swayidle hyprlock kitty jq librsvg libnotify python-gobject gtk4 \
            gtk4-layer-shell papirus-icon-theme adwaita-icon-theme xwayland-satellite polkit-gnome; do
     pkg "$p" || miss+=("$p")
   done

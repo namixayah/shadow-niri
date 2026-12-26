@@ -6,7 +6,6 @@
   shadow-hybrid cube                           minimize the focused window to the shelf (Mod+Z)
   shadow-hybrid restore [ID]                   bring a window back, newest first     (Mod+Shift+Z)
   shadow-hybrid shelf [--toggle]               the shelf (started by the daemon)     (Mod+Alt+Z)
-  shadow-hybrid palette                        open anything, in either face         (Mod+P)
   shadow-hybrid below [--cancel]               niri: the next window opens below this one (Mod+B)
   shadow-hybrid mode [gui|hybrid|tui|cycle]    print or set the mode                 (Mod+Ctrl+T cycles)
   shadow-hybrid status [--waybar]              mode + shelf count (the bar's 端/窓 button)
@@ -36,7 +35,7 @@ import time
 import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import desktop, gtkboot, niri, notices, paths, runlog, session, settings, uimode  # noqa: E402
+from shdntw import gtkboot, niri, notices, paths, runlog, session, settings, uimode  # noqa: E402
 from shdntw.niri import NiriError  # noqa: E402
 
 HOME = paths.HOME
@@ -47,8 +46,8 @@ LOG = runlog.log_path("shadow-hybrid")
 BOX = "箱"                                              # the workspace name the shelf lives on
 MODES = uimode.HYBRID_MODES
 TERM_IDS = re.compile(r"^(kitty|foot|footclient|Alacritty|alacritty|org\.wezfurlong\.wezterm|"
-                      r"com\.mitchellh\.ghostty|shdntw\.tui\..*|shadow-tui|shadow-net|shadow-update|"
-                      r"shadow-widgets|shadow-tasks)$")
+                      r"com\.mitchellh\.ghostty|shdntw\.tui\..*|shadow-tui|shadow-music|shadow-update|"
+                      r"shadow-tasks)$")
 SHELLS = {"bash", "zsh", "fish", "sh", "dash", "nu", "elvish"}
 
 # Windows the hybrid layer never moves, floats, parks or flips. These are the apps with known trouble
@@ -791,7 +790,7 @@ def cmd_status(args):
     n = len(peek_state().get("cubes", {})) if hy else 0
     text = MODE_LABELS[m] + (f" · 箱{n}" if n else "")
     if "--waybar" in args:
-        tip = ("HYBRID · click: GUI → HYBRID → TUI · right-click: palette" if hy else
+        tip = ("HYBRID · click: GUI → HYBRID → TUI · right-click: the 始 drawer" if hy else
                "UI MODE — click or Mod+Ctrl+T switches what the hotkeys open")
         print(json.dumps({"text": text, "class": m, "tooltip": tip}, ensure_ascii=False))
     else:
@@ -987,12 +986,12 @@ def cmd_daemon(_args):
     return Daemon().run()
 
 
-# ---------------------------------------------------------------- GTK: shelf + palette
+# ---------------------------------------------------------------- GTK: the shelf
 CAIRO_OK = True
 
 
 def gtk():
-    """GTK 4 for the shelf and the palette (the layer-shell preload happens first, in main)."""
+    """GTK 4 for the shelf (the layer-shell preload happens first, in main)."""
     global CAIRO_OK
     import gi
     try:
@@ -1011,14 +1010,9 @@ window.shdntw { background: transparent; }
 .cube { background: transparent; border: none; padding: 2px 6px; box-shadow: none; }
 .cube:hover { background: rgba(236,236,232,0.06); }
 .cube-name { color: #ECECE8; font-family: "JetBrains Mono", monospace; font-size: 10px; }
-.palette { background: #101010; border: 1px solid #ECECE8; }
-.palette entry { background: #141414; color: #ECECE8; border: none; border-bottom: 1px solid #2C2C2C;
                  font-family: "JetBrains Mono", monospace; font-size: 16px; padding: 12px 14px; border-radius: 0; }
 .col-title { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 2px; padding: 10px 12px 4px 12px; }
 .col-gui { color: #FFB31A; } .col-tui { color: #22E5F0; }
-.palette list { background: transparent; }
-.palette row { padding: 6px 10px; color: #ECECE8; font-family: "JetBrains Mono", monospace; font-size: 12px; border-radius: 0; }
-.palette row:selected { background: #2C2C2C; }
 .col-active row:selected { background: @accent; color: #141414; }
 .hint { color: #8E8E8A; font-family: "JetBrains Mono", monospace; font-size: 10px; padding: 8px 12px; border-top: 1px solid #2C2C2C; }
 """
@@ -1204,227 +1198,6 @@ class ShelfWindow:
         return True
 
 
-# ---------------------------------------------------------------- palette
-KNOWN_TUI = [("btop", "system monitor"), ("htop", "processes"), ("nvim", "editor"), ("hx", "editor"),
-             ("vim", "editor"), ("micro", "editor"), ("nano", "editor"), ("yazi", "files"), ("ranger", "files"),
-             ("lf", "files"), ("nnn", "files"), ("w3m", "web"), ("lynx", "web"), ("cmus", "music"),
-             ("ncmpcpp", "music"), ("aerc", "mail"), ("neomutt", "mail"), ("lazygit", "git"), ("tig", "git"),
-             ("ncdu", "disk usage"), ("nmtui", "network"), ("pulsemixer", "audio"), ("wiremix", "audio"),
-             ("bluetuith", "bluetooth"), ("shadow-tui", "shdntw//sakura hub"), ("shadow-net", "network"),
-             ("shadow-update", "updates"), ("shadow-widgets", "widgets"), ("calcurse", "calendar"),
-             ("newsboat", "news"), ("bc", "calculator"), ("qalc", "calculator")]
-
-
-def palette_items():
-    """(GUI apps, TUI apps) for the palette: menu entries, plus well-known terminal programs that have
-    none (btop, yazi, …). Each item: name, about, and app (a desktop.App) or bin (a program name)."""
-    gui, tui = [], []
-    for a in desktop.apps():
-        (tui if a.terminal else gui).append({"name": a.name, "about": a.about, "app": a})
-    names = {t["name"].lower() for t in tui}
-    for b, about in KNOWN_TUI:
-        if shutil.which(b) and b not in names:
-            tui.append({"name": b, "about": about, "bin": b})
-    tui.sort(key=lambda t: t["name"].lower())
-    return gui, tui
-
-
-def launch_gui(item):
-    app = item["app"]
-    spawn(["gtk-launch", app.launch_id] if shutil.which("gtk-launch") else desktop.exec_argv(app.exec))
-
-
-def launch_tui(item):
-    if item.get("bin"):
-        argv = [item["bin"]]
-        cls = "shdntw.tui." + next((f["name"] for f in load_faces() if item["bin"] in f["tui_bins"]), item["bin"])
-    else:
-        argv = desktop.exec_argv(item["app"].exec)
-        cls = "shdntw.tui." + re.sub(r"[^a-z0-9]", "", item["name"].lower())[:20]
-    t = terminal_argv(cls, HOME, argv)
-    if t:
-        spawn(t)
-    else:
-        notify("◆ PALETTE", "install kitty to open terminal apps", urgent=True)
-
-
-def cmd_palette(_args):
-    try:
-        Gtk, Gdk, GLib, LS = gtk()
-    except (ImportError, ValueError) as e:
-        log("palette: no GTK4 for Python:", e)
-        notify("◆ PALETTE NEEDS GTK4", "shadow-pkg install python-gobject gtk4 gtk4-layer-shell python-cairo", urgent=True)
-        return 1
-    return Palette(Gtk, Gdk, LS).run()
-
-
-class Palette:
-    """Mod+P: one search box over two lists, 窓 GUI apps and 端 TUI apps. Tab switches the active list,
-    ↑↓ move, ↵ opens the highlighted app (or the first match of the other list), Esc closes. In hybrid
-    mode typing an app's kind (files, web, …) switches to the face you used last for it."""
-    APP_ID = "org.shdntw.sakura.Palette"
-    SIZE = (760, 460)
-
-    def __init__(self, Gtk, Gdk, LS):
-        self.Gtk, self.Gdk, self.LS = Gtk, Gdk, LS
-        try:
-            from gi.repository import Graphene
-        except ImportError:
-            Graphene = None
-        self.Graphene = Graphene
-        from gi.repository import GLib
-        GLib.set_prgname(self.APP_ID)    # the window's app id even when D-Bus registration fails
-        self.app = Gtk.Application(application_id=self.APP_ID)
-        self.app.connect("activate", self.build)
-        self.items = dict(zip(("gui", "tui"), palette_items()))
-        self.mode = uimode.hybrid_mode()
-        self.faces_used = peek_state().get("faces_used", {})
-        self.active = "tui" if self.mode == "tui" else "gui"
-        self.lists = {}                  # "gui" / "tui" → (ListBox, its column box)
-        self.entry = None
-
-    def run(self):
-        return self.app.run([sys.argv[0]])
-
-    # ---- building
-    def build(self, app):
-        if app.get_windows():          # Mod+P again: close it
-            app.quit()
-            return
-        Gtk, LS = self.Gtk, self.LS
-        gtkboot.apply_css(CSS)
-        win = Gtk.ApplicationWindow(application=app, title="◆ palette")
-        win.add_css_class("shdntw")
-        win.set_default_size(*self.SIZE)
-        if LS:
-            LS.init_for_window(win)
-            LS.set_namespace(win, "shdntw-palette")
-            LS.set_layer(win, LS.Layer.OVERLAY)
-            LS.set_keyboard_mode(win, LS.KeyboardMode.EXCLUSIVE)
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        outer.add_css_class("palette")
-        outer.set_size_request(*self.SIZE)
-        self.entry = Gtk.Entry(placeholder_text="❯ open… (Tab: other face · ↵ open · Esc close)")
-        cols = Gtk.Box(homogeneous=True, vexpand=True)
-        for key, title in (("gui", "窓 GUI"), ("tui", "端 TUI")):
-            cols.append(self.column(key, title))
-        hint = Gtk.Label(xalign=0, label=f"MODE {self.mode.upper()} · Tab switches face · ↵ open · Esc close")
-        hint.add_css_class("hint")
-        for w in (self.entry, cols, hint):
-            outer.append(w)
-        win.set_child(outer)
-        # CAPTURE: the keys reach the palette before the search box (which would swallow ↵, Tab and ↑↓)
-        kc = Gtk.EventControllerKey()
-        kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        kc.connect("key-pressed", self.on_key)
-        win.add_controller(kc)
-        self.entry.connect("activate", lambda *_a: self.open_highlighted())
-        self.entry.connect("changed", lambda *_a: self.filter())
-        self.filter()
-        win.present()
-        self.entry.grab_focus()
-
-    def column(self, key, title):
-        Gtk = self.Gtk
-        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        t = Gtk.Label(label=title, xalign=0)
-        t.add_css_class("col-title")
-        t.add_css_class("col-" + key)
-        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-        for it in self.items[key]:
-            r = Gtk.ListBoxRow()
-            r.set_child(Gtk.Label(label=it["name"] + (f"  · {it['about'][:40]}" if it.get("about") else ""),
-                                  xalign=0, ellipsize=3))
-            r.item = it
-            lb.append(r)
-        lb.connect("row-activated", lambda _l, r: self.launch(r, key))
-        sc = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        sc.set_child(lb)
-        col.append(t)
-        col.append(sc)
-        self.lists[key] = (lb, col)
-        return col
-
-    # ---- state
-    def visible_rows(self, key):
-        lb, out = self.lists[key][0], []
-        r = lb.get_first_child()
-        while r:
-            if isinstance(r, self.Gtk.ListBoxRow) and r.get_child_visible():
-                out.append(r)
-            r = r.get_next_sibling()
-        return out
-
-    def mark(self):
-        """Highlight the active list, and make sure it has a highlighted row."""
-        for key, (lb, col) in self.lists.items():
-            (col.add_css_class if key == self.active else col.remove_css_class)("col-active")
-            rows = self.visible_rows(key)
-            if rows and lb.get_selected_row() not in rows:
-                lb.select_row(rows[0])
-
-    def filter(self):
-        q = self.entry.get_text().strip().lower()
-        for lb, _col in self.lists.values():
-            lb.set_filter_func(lambda r: not q or q in (r.item["name"] + " " + r.item.get("about", "")).lower())
-            lb.invalidate_filter()
-        if self.mode == "hybrid" and q:      # the face you used last for this kind of app
-            face = next((f for f in load_faces() if q in f["name"] or any(q in b for b in f["tui_bins"])), None)
-            if face:
-                self.active = self.faces_used.get(face["name"], self.active)
-        self.mark()
-
-    # ---- keys and actions
-    def on_key(self, _c, kv, _code, _state):
-        name = self.Gdk.keyval_name(kv)
-        if name == "Escape":
-            self.app.quit()
-        elif name in ("Tab", "ISO_Left_Tab"):
-            self.active = "tui" if self.active == "gui" else "gui"
-            self.mark()
-        elif name in ("Up", "Down"):
-            self.move(1 if name == "Down" else -1)
-        elif name in ("Return", "KP_Enter"):
-            self.open_highlighted()
-        else:
-            return False
-        return True
-
-    def move(self, step):
-        lb, rows = self.lists[self.active][0], self.visible_rows(self.active)
-        if not rows:
-            return
-        cur = lb.get_selected_row()
-        i = rows.index(cur) if cur in rows else -1
-        row = rows[max(0, min(len(rows) - 1, i + step))]
-        lb.select_row(row)
-        self.scroll_to(lb, row)
-
-    def scroll_to(self, lb, row):
-        """Keep the highlighted row in view while ↑↓ moves past the visible part."""
-        sc = lb.get_ancestor(self.Gtk.ScrolledWindow)
-        pt = row.compute_point(lb, self.Graphene.Point()) if self.Graphene else None
-        if sc and pt and pt[0]:
-            y = pt[1].y
-            sc.get_vadjustment().clamp_page(y, y + row.get_height())
-
-    def open_highlighted(self):
-        """The highlighted row of the active list; with no match there, the first match of the other."""
-        lb, rows = self.lists[self.active][0], self.visible_rows(self.active)
-        row = lb.get_selected_row()
-        if rows:
-            return self.launch(row if row in rows else rows[0], self.active)
-        other = "tui" if self.active == "gui" else "gui"
-        rows = self.visible_rows(other)
-        if rows:
-            self.launch(rows[0], other)
-
-    def launch(self, row, key):
-        if row is not None:
-            (launch_tui if key == "tui" else launch_gui)(row.item)
-            self.app.quit()
-
-
 # ---------------------------------------------------------------- check
 def cmd_check(_args):
     ok = lambda b: "✓" if b else "✗"   # noqa: E731
@@ -1436,7 +1209,7 @@ def cmd_check(_args):
          os.path.exists("/usr/share/wayland-sessions/shdntw-wayfire.desktop")),
         ("niri (the fallback)", bool(shutil.which("niri"))),
         ("kitty (TUI faces, text bar)", bool(shutil.which("kitty"))),
-        ("gtk4-layer-shell (shelf, palette)", bool(gtkboot.layer_lib())),
+        ("gtk4-layer-shell (shelf)", bool(gtkboot.layer_lib())),
         ("notify-send", bool(shutil.which("notify-send"))),
     ]
     for name, good in rows:
@@ -1453,13 +1226,13 @@ def main():
         print(__doc__.strip())
         return 0
     cmds = {"flip": cmd_flip, "cube": cmd_cube, "restore": cmd_restore, "shelf": cmd_shelf,
-            "palette": cmd_palette, "below": cmd_below, "mode": cmd_mode, "status": cmd_status, "textbar": cmd_textbar,
+            "below": cmd_below, "mode": cmd_mode, "status": cmd_status, "textbar": cmd_textbar,
             "daemon": cmd_daemon, "stop": cmd_stop, "check": cmd_check}
     if a[0] not in cmds:
         sys.exit(f"shadow-hybrid: unknown command {a[0]} (see --help)")
-    opens_window = a[0] == "palette" or (a[0] == "shelf" and not {"--toggle", "--show", "--hide"} & set(a[1:]))
+    opens_window = (a[0] == "shelf" and not {"--toggle", "--show", "--hide"} & set(a[1:]))
     if opens_window:
-        gtkboot.preload_layer_shell()      # before GTK loads: the shelf and palette are layer-shell surfaces
+        gtkboot.preload_layer_shell()      # before GTK loads: the shelf is a layer-shell surface
     try:
         return cmds[a[0]](a[1:]) or 0
     except NiriError as e:

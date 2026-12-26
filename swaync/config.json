@@ -15,12 +15,13 @@
   "fit-to-screen": false,
   "hide-on-clear": true,
   "notification-icon-size": 0,
-  "widgets": ["title", "buttons-grid", "backlight", "volume", "dnd", "notifications"],
+  "widgets": ["title", "buttons-grid", "mpris", "backlight", "volume", "dnd", "notifications"],
   "widget-config": {
     "title": { "text": "速 QUICK SETTINGS", "clear-all-button": true, "button-text": "CLEAR" },
     "dnd": { "text": "DO NOT DISTURB" },
     "backlight": { "label": "輝 " },
     "volume": { "label": "音 " },
+    "mpris": { "image-size": 48, "image-radius": 0 },
     "buttons-grid": {
       "actions": [
         { "label": "網 WI-FI", "type": "toggle", "active": true,
@@ -33,8 +34,9 @@
           "command": "sh -c '[ \"$SWAYNC_TOGGLE_STATE\" = true ] && rfkill block all || rfkill unblock all'" },
         { "label": "音 MUTE", "type": "toggle",
           "command": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
-        { "label": "網 NETWORK", "command": "kitty --class shadow-net -e shadow-net" },
-        { "label": "更新 UPDATE", "command": "kitty --class shadow-update -e shadow-update" },
+        { "label": "網 NETWORK", "command": "sh -c 'swaync-client -cp; shadow-open network'" },
+        { "label": "更新 UPDATE", "command": "sh -c 'swaync-client -cp; shadow-open update'" },
+        { "label": "音 MUSIC", "command": "sh -c 'swaync-client -cp; kitty --class shadow-music -e shadow-music'" },
         { "label": "電 POWER", "command": "shadow-power cycle" },
         { "label": "設定 SETTINGS", "command": "sh -c 'swaync-client -cp; shadow-settings'" },
         { "label": "壁紙 WALLPAPER", "command": "shadow-wallpaper next" },

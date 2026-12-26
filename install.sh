@@ -78,12 +78,16 @@ system_part() {
   echo "■ sound (Intel audio firmware, speaker / mic config, kernel driver choice)"
   bash "$HERE/bin/shadow-audio" --system | sed 's/^/  /' || true
 
-  echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · 壁紙 wallpaper · 網 net · 修理 fix · 更新 update · 電 power · 卓 widgets)"
+  echo "■ Shadow tools into /usr/local/bin (始 apps · 設定 settings · ファイル files · 修理 fix · 音 music · 更新 update · 電 power)"
   chmod +x "$HERE"/bin/* "$HERE"/boot/*.sh "$HERE"/boot/*/pieces.sh
   # on PATH for everything niri spawns, unlike ~/.local/bin
   for t in "$HERE"/bin/*; do
     [[ -f $t && -x $t ]] || continue          # commands only (shared code lives in lib/shdntw)
     $SUDO ln -sfn "$t" "/usr/local/bin/$(basename "$t")"
+  done
+  # tools that were merged into others (one launcher, one version of each): links left by older installs
+  for t in /usr/local/bin/shadow-*; do
+    [[ -L $t && $(readlink "$t") == "$HERE/bin/"* && ! -e $t ]] && $SUDO rm -f "$t"
   done
 
   # 施錠 the lock screen's password rules, and passwordless ArtCraft installs for sudo (wheel) users: only the
@@ -161,7 +165,6 @@ user_part() {
   echo "■ linking configs for $USER"
   link waybar/config.jsonc  "$CFG/waybar/config.jsonc"
   link waybar/style.css     "$CFG/waybar/style.css"
-  link fuzzel/fuzzel.ini    "$CFG/fuzzel/fuzzel.ini"
   link swaync/config.json   "$CFG/swaync/config.json"
   link swaync/style.css     "$CFG/swaync/style.css"
   link kitty/kitty.conf     "$CFG/kitty/kitty.conf"

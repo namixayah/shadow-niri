@@ -53,7 +53,7 @@ ArtCraft apps, Electron apps and games have under tiling, and Wayfire adds what 
 | Ctrl+Alt+drag, Mod+Ctrl+H/L | the desktop cube |
 | Mod+1…9, Mod+Shift+1…9 | workspace, send the window there |
 
-Everything else (the bar, ✦ drawer, 箱 shelf with Mod+Z, Mod+X flip, Mod+P palette, Mod+Ctrl+T TUI mode,
+Everything else (the bar, ✦ drawer, 箱 shelf with Mod+Z, Mod+X flip, Mod+Ctrl+T TUI mode,
 screenshots, settings) works as on niri: the shdntw tools speak `niri msg`, and in this session a `niri` on
 PATH (`bin/shadow-wfmsg`) answers them from Wayfire's IPC. Minimized windows are the 箱 shelf.
 
@@ -239,7 +239,6 @@ turns the layer off in a running session; if it ever fails, Wayfire keeps runnin
 | **Mod+Z** | 箱 put the window on the shelf (cubes at the bottom of the screen) |
 | **Mod+Shift+Z** | bring the newest cube back (or click it; right-click closes it) |
 | **Mod+Alt+Z** | pull the shelf up (shows the windows on it, in GUI and TUI mode, even when empty) · again: put it away |
-| **Mod+P** | ◆ palette: every app in a 窓 GUI and a 端 TUI column, Tab switches face |
 | **Mod+Ctrl+T** | mode: 窓 GUI → 端窓 HYBRID → 端 TUI (whole screen text: text bar, GUI windows float on top). Leaving TUI mode puts every window back in its old column, row and width, and keeps focus; a window moved while floating floats there again next time |
 
 Nothing is lost on a flip: a face that could hold unsaved work (editor, mail, music, a browser's tabs) is
@@ -283,17 +282,14 @@ Rebuild after changing a letter: `pip install fonttools shapely pillow && python
 | `bin/shadow-settings` | 設定 SETTINGS (`Mod+Comma`, 設 in the top bar): 壁紙 wallpaper library (preview, fill/fit/center/tile, add images, random/next), 外観 accent colour, gaps, focus ring, inactive opacity, dark apps · 表示 per-monitor mode / scale / rotation / VRR · 入力 keyboard layout, variant, options, repeat, touchpad · 鍵 hotkeys: record, add, move, switch off · 音 output / input device and volume · 網 Wi-Fi list with connect + password, UC-Secure / eduroam, repair · 藍 Bluetooth power, scan, pair, connect · 電 power profile, brightness, lock / screen-off / suspend times, charge limit · 系 system info, update, fix center |
 | `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
-| `fuzzel/fuzzel.ini` | 起動 LAUNCH quick launcher (`Mod+D`) with Papirus icons |
 | `kitty/kitty.conf` | terminal with the `◢ SHADOW TUI` HUD strip on top |
 | `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper: clock and wordmark in the shdntw sakura face, a faint 桜, prism ticks, Caps Lock warning |
 | `starship.toml` | `▌SHADOW ~/ ❯` prompt |
 | `bin/shadow-wifi` | `campus ucalgary` (UC-Secure + AirUC-Secure fallback) / `campus eduroam`, PEAP/MSCHAPv2 against the system CAs + `ucalgary.ca`; `repair` ladder (CA → SECLEVEL=1 → PEAP version → MAC permanent → ARP/renew → SECLEVEL=0), stops after a rejected password; live EAP/TLS `log` |
-| `bin/shadow-net` | 網 NETWORK panel (`Mod+N`): ↵ connect · c UC-Secure · e eduroam · R repair · F fix device · L log |
 | `bin/shadow-fix` | 修理 FIX CENTER (`Mod+Shift+H`, also in quick settings and the app drawer): a window with one **FIX** button per problem, plus FIX ALL / NO-PASSWORD ONLY. Password repairs use the polkit dialog, no terminal. Tabs: 問題 issues · 更新 app caches after an update (CLEAR CACHES) · 鍵 login checks (RESET FAILED LOGINS) · 影 Shadow tools (REPAIR). Apps: file pickers that never open, Discord / Slack / Spotify / Electron Wayland + screen-share flags, keyring for saved logins, emoji fonts, default browser, Discord update loop, VS Code keyring, Chromium flags, VA-API. System: polkit, xwayland-satellite, portals, PipeWire, dark GTK, PAM keyring. `shadow-fix --tui` is the terminal version; `list --json` / `apply ID` for scripts |
 | `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
 | `bin/shadow-music` | 音 MUSIC (`Mod+M`): the track, progress and controls of any player (playerctl), over a full-size visualizer of the computer's sound (cava on PipeWire); `--waybar` feeds the bar's ♪ visualizer |
-| `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
 | `art/wallpapers/*.svg` | prism (default), 桜 kanji, stencil rows, type specimen, contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers`. `art/make-art.py` draws the kanji / stencil / specimen ones and the login picture |
 | `boot/` | prism GRUB theme (wordmark, glass panels, ember selection), Plymouth splash (prism panels + ember ring, LUKS prompt), greetd + tuigreet login with the 端 terminal session — `boot/install-boot.sh` |
 
@@ -422,11 +418,11 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 
 | Key | Action |
 |-----|--------|
-| `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 app drawer / 起動 quick launcher |
+| `Mod+Return` / `Mod+Space` (also `Mod+D`, `Mod+P`, ✦) | 端末 terminal / 始 app drawer: the one launcher, with a 端 TERMINAL tab for terminal programs |
 | `Mod+Comma` · `Mod+Shift+W` | 設定 settings · 壁紙 next wallpaper |
-| `Mod+A` · `Mod+W` | 速 quick settings · 卓 widgets |
+| `Mod+A` · `Mod+W` | 速 quick settings: toggles, brightness, volume, what's playing, notifications |
 | `Mod+M` | 音 music + visualizer (the bar's ♪ also: click opens it, right-click play / pause, scroll next / previous) |
-| `Mod+N` · `Mod+Shift+H` · `Mod+U` | 網 network · 修理 fix center · 更新 update |
+| `Mod+N` · `Mod+Shift+H` · `Mod+U` | Settings → 網 network · 修理 fix center · Settings → 更新 update |
 | `Ctrl+Shift+Esc` | 処理 tasks (btop) |
 | `Mod+H` `Mod+L` / `Mod+J` `Mod+K` | focus column / window |
 | `Mod+Ctrl+H/L` | move column |
@@ -471,10 +467,10 @@ Design boards for every screen (desktop, system kit, apps, GRUB, Plymouth) live 
 ## Layout of this repository
 
 ```
-niri/ waybar/ swaync/ fuzzel/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
+niri/ waybar/ swaync/ kitty/ hypr/ starship.toml   configs, linked into ~/.config
 fonts/      shdntw sakura (TTF, OFL) + build.py that draws it
 bin/        shadow-apps · shadow-settings · shadow-tui · shadow-open · shadow-wallpaper · shadow-idle · shadow-doctor
-            shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-net · shadow-update · shadow-power · shadow-widgets
+            shadow-fix (+ shadow-fix-gui) · shadow-wifi · shadow-update · shadow-power · shadow-music
             shadow-polkit (認証 password box) · shadow-lock (施錠 lock screen) · shadow-files (ファイル FILES)
 lib/shdntw/  the shared Python package every tool uses: settings.json (one owner, locked writes), XDG paths,
             logs, GTK start-up and crash notices, niri msg, key binds, screens, the niri / Wayfire config

@@ -22,7 +22,7 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import binds, compositor, config_cli, gtkboot, paths, runlog, session, settings, uimode  # noqa: E402
+from shdntw import binds, compositor, config_cli, gtkboot, paths, runlog, session, settings  # noqa: E402
 from shdntw.binds import key_id, norm_key, valid_key  # noqa: E402
 
 if __name__ == "__main__" and config_cli.handles(sys.argv[1:]):
@@ -1169,9 +1169,8 @@ class NetworkPage(Page):
                           "PEAP / MSCHAPv2, asks for user + password"),
                    setrow("TROUBLE", hbox(button("REPAIR", lambda: term("shadow-net", "sh", "-c",
                                                  "shadow-wifi repair; read -rp '↵ close' _")),
-                                          button("NETWORK PANEL", lambda: term("shadow-net", "shadow-net")),
                                           button("ADVANCED", lambda: spawn(["nm-connection-editor"]))),
-                          "repair ladder · 網 panel (Mod+N) · NetworkManager editor"))
+                          "repair ladder · NetworkManager editor"))
         head = hbox(section("NETWORKS"), spacing=8)
         head.get_first_child().set_hexpand(True)
         rescan = button("RESCAN", self.scan_wifi)
@@ -1233,8 +1232,7 @@ class NetworkPage(Page):
 
     def wifi_connect(self, ssid, sec, known):
         if "802.1X" in sec and not known:
-            self.notify("enterprise network — use UC-SECURE / EDUROAM or the network panel")
-            term("shadow-net", "shadow-net")
+            self.notify("enterprise network — use UC-SECURE / EDUROAM above, or ADVANCED")
             return
         if known or not sec or sec in ("--",):
             cmd = ["nmcli", "connection", "up", "id", ssid] if known else ["nmcli", "device", "wifi", "connect", ssid]
@@ -1473,37 +1471,70 @@ class SystemPage(Page):
             r = compositor.apply_all(self.s)
             self.notify(r.line(), bad=not r.ok)
 
-        def set_ui(on):
-            mode = "tui" if on else "gui"
-            try:
-                uimode.set_ui(mode)
-            except settings.SettingsError as e:
-                self.notify(f"▲ {e}", bad=True)
-                return
-            self.win.adopt("ui", mode)
-            self.notify("■ UI MODE " + ("TERMINAL — hotkeys open shadow-tui" if on else "DESKTOP — hotkeys open these windows"))
-
         return vbox(section("THIS MACHINE"), info,
-                    section("端 UI MODE"),
-                    card(setrow("TERMINAL UI", switch(self.s.get("ui") == "tui", set_ui),
-                                "hotkeys + bar open shadow-tui in kitty instead of these windows · Mod+Ctrl+T"),
-                         setrow("端 OPEN THE TUI", button("OPEN", lambda: term("shadow-tui", os.path.join(HERE, "shadow-tui"))),
-                                "Mod+Shift+T · on a text console (Ctrl+Alt+F3) it runs on its own")),
                     section("MAINTENANCE"),
-                    card(setrow("更新 UPDATE", button("OPEN", lambda: term("shadow-update", "shadow-update")), "Mod+U"),
-                         setrow("修理 FIX CENTER", button("OPEN", lambda: spawn([os.path.join(HERE, "shadow-fix")])), "Mod+Shift+H"),
+                    card(setrow("修理 FIX CENTER", button("OPEN", lambda: spawn([os.path.join(HERE, "shadow-fix")])), "Mod+Shift+H"),
                          setrow("処理 TASKS", button("OPEN", lambda: term("shadow-tasks", "btop")), "Ctrl+Shift+Esc"),
-                         setrow("shdntw//sakura", button("UPDATE FROM GIT", self.self_update),
-                                "git pull in the repo, re-render configs"),
                          setrow("NIRI CONFIG", button("RE-RENDER", rerender), compositor.niri_out())),
                     spacing=4)
+
+class UpdatePage(Page):
+    """更新 UPDATE: what's ready to install (packages, AUR, Flatpak, firmware) and the two buttons. The
+    install itself runs in a terminal window: the package manager shows its progress and may ask for
+    the password there."""
+    KEY, KANJI, TITLE = "update", "更", "UPDATE"
+    UPD = os.path.join(HERE, "shadow-update")
+
+    def build(self):
+        self.upd_status = label("reading…", "dim")
+        self.upd_list = vbox()
+        top = card(setrow("READY", self.upd_status),
+                   setrow("NOW", hbox(button("CHECK", self.check), button("INSTALL", self.install, "accent-btn")),
+                          "the package manager, AUR, Flatpak and firmware · Mod+U"),
+                   setrow("shdntw//sakura", button("UPDATE FROM GIT", self.self_update),
+                          "git pull in the repo, re-render configs"))
+        self.check(refresh=False)
+        return vbox(section("UPDATES"), top, section("PACKAGES"), card(self.upd_list), spacing=4)
+
+    def check(self, refresh=True):
+        self.upd_status.set_label("checking…" if refresh else "reading…")
+
+        def work():
+            if refresh:
+                sh([self.UPD, "--refresh"], timeout=180)
+            cache = os.path.join(paths.state_dir(), "updates.list")
+            try:
+                with open(cache) as f:
+                    return [ln.rstrip("\n") for ln in f if ln.strip()]
+            except OSError:
+                return None
+        bg(work, self.fill)
+
+    def fill(self, lines):
+        while (c := self.upd_list.get_first_child()):
+            self.upd_list.remove(c)
+        if lines is None:
+            self.upd_status.set_label("not checked yet — press CHECK")
+            return
+        kernel = any(re.match(r"(linux(-zen|-lts)?|kernel(-core)?) ", ln) for ln in lines)
+        self.upd_status.set_label(f"{len(lines)} ready" + (" · kernel included: reboot afterwards" if kernel else "")
+                                  if lines else "up to date")
+        for ln in lines[:60]:
+            self.upd_list.append(label(ln, "dim", selectable=True))
+        if len(lines) > 60:
+            self.upd_list.append(label(f"… and {len(lines) - 60} more", "dim"))
+
+    def install(self):
+        term("shadow-update", self.UPD, "--install")
+        self.notify("■ updating in the terminal window — CHECK again when it's done")
 
     def self_update(self):
         term("shadow-update", "sh", "-c",
              f'cd "{REPO}" && git pull --ff-only && ./install.sh && bin/shadow-doctor; printf "↵ close"; read _')
 
 
-PAGES = [WallpaperPage, AppearancePage, DisplayPage, InputPage, KeysPage, SoundPage, ArtcraftPage, NetworkPage, BluetoothPage, PowerPage, SystemPage]
+PAGES = [WallpaperPage, AppearancePage, DisplayPage, InputPage, KeysPage, SoundPage, ArtcraftPage, NetworkPage,
+         BluetoothPage, PowerPage, UpdatePage, SystemPage]
 
 
 class Settings(Gtk.ApplicationWindow):

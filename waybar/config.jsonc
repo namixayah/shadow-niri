@@ -12,7 +12,7 @@
     "modules-center": ["clock#hud", "custom/date"],
     "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "custom/music", "pulseaudio", "custom/update", "custom/settings"],
 
-    // 窓 GUI · 端窓 HYBRID · 端 TUI (+ 箱N cubes on the shelf). Click: next mode · right-click: ◆ palette.
+    // 窓 GUI · 端窓 HYBRID · 端 TUI (+ 箱N cubes on the shelf). Click: next mode · right-click: the 始 drawer.
     // In plain niri it is the old 端 / 窓 switch (which face the Shadow tools open).
     "custom/mode": {
       "exec": "shadow-hybrid status --waybar",
@@ -20,7 +20,7 @@
       "interval": 5,
       "signal": 10,
       "on-click": "shadow-hybrid mode cycle; pkill -RTMIN+10 waybar",
-      "on-click-right": "shadow-hybrid palette"
+      "on-click-right": "shadow-open apps"
     },
 
     "niri/workspaces": {
@@ -40,11 +40,10 @@
         "firefox": "▌閲覧 BROWSER",
         "(code|code-oss|Code)": "▌符号 CODE",
         "yazi": "▌書類 FILES",
+        "shadow-music": "▌音 MUSIC",
         "shadow-tasks": "▌処理 TASKS",
-        "shadow-net": "▌網 NETWORK",
         "shadow-fix": "▌修理 FIX CENTER",
         "shadow-update": "▌更新 UPDATE",
-        "shadow-widgets": "▌卓 WIDGETS",
         "shadow\\.niri\\.Settings": "▌設定 SETTINGS",
         "shadow\\.niri\\.Apps": "▌始 START",
         "shadow\\.niri\\.Fix": "▌修理 FIX CENTER"
@@ -52,13 +51,13 @@
     },
 
     "clock#hud": { "interval": 1, "format": "{:%H:%M:%S}", "tooltip": false,
-                   "on-click": "kitty --class shadow-widgets -e shadow-widgets" },
+                   "on-click": "swaync-client -t -sw" },
     // date with the Japanese weekday (月 火 水 …), no ja_JP locale needed
     "custom/date": {
       "exec": "set -- 月 火 水 木 金 土 日; shift $(( $(date +%u) - 1 )); echo \"$(date +%m-%d) $1\"",
       "interval": 60,
       "tooltip": false,
-      "on-click": "kitty --class shadow-widgets -e shadow-widgets"
+      "on-click": "swaync-client -t -sw"
     },
     // ♪ + a small live visualizer + the track while something plays (hidden otherwise).
     // Click: the 音 MUSIC window · right-click: play / pause · scroll: next / previous
@@ -110,14 +109,14 @@
       "exec": "shadow-wifi waybar",
       "return-type": "json",
       "interval": 10,
-      "on-click": "kitty --class shadow-net -e shadow-net"
+      "on-click": "shadow-open network"
     },
 
     "custom/start": {
       "format": "✦",
-      "tooltip-format": "始 START — app drawer (Mod+Space) · right-click: quick launch",
+      "tooltip-format": "始 START — every app (Mod+Space) · right-click: quick settings",
       "on-click": "shadow-open apps",
-      "on-click-right": "fuzzel --prompt='起動 ❯ '"
+      "on-click-right": "swaync-client -t -sw"
     },
     "custom/settings": {
       "format": "設",

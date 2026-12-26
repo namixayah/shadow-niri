@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shadow-tui — shdntw//sakura in the terminal: the same hub as the desktop (apps, ArtCraft, wallpaper,
+"""shadow-tui — shdntw//sakura in the terminal: the same hub as the desktop (ArtCraft, wallpaper,
 network, fix center, update, system) as a keyboard-only text UI. Plain curses, no extra packages, so it
 also runs on a bare Linux console (the 端 TERMINAL session at login) and over SSH.
 
@@ -8,7 +8,7 @@ also runs on a bare Linux console (the 端 TERMINAL session at login) and over S
     shadow-tui --session          the login session without niri: QUIT logs out, START DESKTOP runs niri
     shadow-tui ui [gui|tui]       show / set which UI the hotkeys open (same as SYSTEM → UI MODE)
 
-Keys: ←/→ or Tab page · ↑/↓ or j/k move · ↵ run · / filter (apps) · q back / quit · ? help
+Keys: ←/→ or Tab page · ↑/↓ or j/k move · ↵ run · q back / quit · ? help
 """
 import curses
 import json
@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import desktop, paths, session, settings, uimode  # noqa: E402
+from shdntw import paths, session, settings, uimode  # noqa: E402
 
 HERE = paths.bin_dir()
 HOME = paths.HOME
@@ -50,7 +50,7 @@ def lines_of(*cmd):
 
 # ------------------------------------------------------------------ the UI
 class TUI:
-    PAGES = [("home", "家", "HOME"), ("apps", "始", "APPS"), ("artcraft", "芸", "ARTCRAFT"),
+    PAGES = [("home", "家", "HOME"), ("artcraft", "芸", "ARTCRAFT"),
              ("wallpaper", "壁紙", "WALLPAPER"), ("network", "網", "NETWORK"), ("fix", "修理", "FIX"),
              ("update", "更新", "UPDATE"), ("system", "設定", "SYSTEM")]
 
@@ -59,7 +59,6 @@ class TUI:
         self.page = next((i for i, p in enumerate(self.PAGES) if p[0] == page), 0)
         self.sel = 0
         self.top = 0
-        self.filter = ""
         self.msg = ""
         self.cache = {}
         self.exit_code = 0
@@ -169,8 +168,7 @@ class TUI:
     def items_home(self):
         it = []
         for i, (k, ic, name) in enumerate(self.PAGES[1:]):
-            it.append((f"{ic} {name}", {"apps": "every installed app · / to search",
-                                       "artcraft": "PhotoCraft, VectorCraft, FilmCraft… one key installs",
+            it.append((f"{ic} {name}", {"artcraft": "PhotoCraft, VectorCraft, FilmCraft… one key installs",
                                        "wallpaper": "pick the desktop background",
                                        "network": "Wi-Fi, campus networks, repair",
                                        "fix": "known problems and their repairs",
@@ -184,21 +182,6 @@ class TUI:
         if "art" not in self.cache:
             self.cache["art"] = json_of(tool("shadow-artcraft"), "list", "--json") or []
         return self.cache["art"]
-
-    def items_apps(self):
-        if "apps" not in self.cache:
-            self.cache["apps"] = desktop.apps()
-        out = []
-        for a in self.art_apps():
-            out.append(("芸 " + a.get("name", "?"), "ArtCraft · " + str(a.get("mem", "")), "ember",
-                        ("art", a.get("name"))))
-        for a in self.cache["apps"]:
-            tag = "TERMINAL · " if a.terminal else ""
-            out.append((a.name, tag + (a.about or a.id), "fg", ("app", a)))
-        f = self.filter.lower()
-        if f:
-            out = [o for o in out if f in o[0].lower() or f in o[1].lower()]
-        return out
 
     def items_artcraft(self):
         if "catalog" not in self.cache:
@@ -230,7 +213,7 @@ class TUI:
     def items_network(self):
         st = (lines_of(tool("shadow-wifi"), "status") or ["—"])[0]
         return [("網 NETWORK PANEL", "Wi-Fi list, connect, campus, repair · now: " + st, "cyan",
-                 ("run", [tool("shadow-net")], False)),
+                 ("run", ["nmtui"], False)),
                 ("接続 CONNECT (nmtui)", "pick a network and type its password", "cyan", ("run", ["nmtui-connect"], False)),
                 ("修理 REPAIR WI-FI", "restart the radio + NetworkManager, fix conflicts", "amber",
                  ("run", [tool("shadow-wifi"), "repair"]))]
@@ -282,15 +265,6 @@ class TUI:
         kind = a[0]
         if kind == "page":
             self.goto(a[1])
-        elif kind == "app":
-            app = a[1]
-            argv = desktop.exec_argv(app.exec)
-            if app.terminal:
-                self.foreground(argv, pause=False)
-            elif graphical():
-                self.msg = ("■ started " if self.detach(argv) else "▲ couldn't start ") + app.name
-            else:
-                self.msg = f"▲ {app['name']} needs the desktop — SYSTEM → START DESKTOP"
         elif kind == "art":
             if graphical():
                 self.detach([tool("shadow-artcraft"), "launch", a[1]])
@@ -320,7 +294,7 @@ class TUI:
             self.cache.pop("walls", None)
         elif kind == "run":
             self.foreground(a[1], pause=a[2] if len(a) > 2 else True)
-            for k in ("fix", "catalog", "art", "apps"):
+            for k in ("fix", "catalog", "art"):
                 self.cache.pop(k, None)
         elif kind == "run_bg":
             rc = subprocess.call(a[1], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -360,7 +334,6 @@ class TUI:
     def goto(self, i):
         self.page = i % len(self.PAGES)
         self.sel = self.top = 0
-        self.filter = ""
 
     # ---- drawing
     def draw(self):
@@ -389,9 +362,6 @@ class TUI:
         x0 = side + 4
         k, ic, name = self.PAGES[self.page]
         self.put(3, x0, f"{ic} {name}", self.c["ember"] | curses.A_BOLD)
-        if k == "apps":
-            self.put(3, x0 + 12, ("/ " + self.filter + "▏") if self.filter else "/ type to search",
-                     self.c["fg"] if self.filter else self.c["dim"])
         rows = h - 8
         self.sel = max(0, min(self.sel, len(items) - 1))
         if self.sel < self.top:
@@ -412,7 +382,7 @@ class TUI:
                 self.put(y, x0, lab, self.c.get(col, self.c["fg"]), lw)
                 self.put(y, x0 + lw + 2, det, self.c["dim"])
         if not items:
-            self.put(5, x0, "nothing here" + (" — no match" if self.filter else ""), self.c["dim"])
+            self.put(5, x0, "nothing here", self.c["dim"])
         if len(items) > rows:
             self.put(h - 3, w - 14, f"{self.sel + 1}/{len(items)}", self.c["dim"])
         # prism ticks + footer
@@ -440,20 +410,6 @@ class TUI:
             items = self.draw()
             ch = self.scr.get_wch()
             self.msg = ""
-            k = self.PAGES[self.page][0]
-            if isinstance(ch, str) and k == "apps" and (ch.isprintable() and ch not in "\t") and \
-                    (self.filter or ch not in "q? "):
-                if ch == "/" and not self.filter:
-                    continue
-                self.filter += ch
-                self.sel = 0
-                continue
-            if ch in (curses.KEY_BACKSPACE, "\x7f", "\b") and k == "apps" and self.filter:
-                self.filter = self.filter[:-1]
-                continue
-            if ch == "\x1b" and self.filter:
-                self.filter = ""
-                continue
             if ch in (curses.KEY_DOWN, "j"):
                 self.sel += 1
             elif ch in (curses.KEY_UP, "k"):

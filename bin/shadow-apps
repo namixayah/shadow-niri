@@ -4,6 +4,8 @@
     shadow-apps            open the drawer (run it again to close it)
     shadow-apps --window   open as a normal window even when gtk4-layer-shell is installed
 
+The one app launcher (Mod+Space, Mod+D, Mod+P, ✦): every app once, the Shadow tools first, and a
+端 TERMINAL tab with terminal programs (btop, yazi, nvim…) even when they have no menu entry.
 Type to search (name, keywords, description, command) · ↵ launch the first / selected app ·
 ←↑↓→ move · Tab next category · right-click or Ctrl+P pin / unpin · Esc close.
 Full-screen overlay through gtk4-layer-shell when it is installed, a floating niri window otherwise.
@@ -12,6 +14,7 @@ Pinned apps are kept in ~/.config/shadow-niri/settings.json (drawer.pinned).
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -46,6 +49,10 @@ LayerShell = gtkboot.layer_shell() if WANT_LAYER else None
 
 TERMINAL = ["kitty", "-e"]
 
+
+def TERMINAL_CLASS(name):     # noqa: N802 — a terminal window the hybrid layer knows as a 端 face
+    return ["kitty", "--class", "shdntw.tui." + name, "-e"]
+
 # freedesktop main categories → drawer tabs
 CATS = [
     ("all", "全 ALL", None),
@@ -57,31 +64,34 @@ CATS = [
     ("media", "映 MEDIA", {"AudioVideo", "Audio", "Video", "Graphics", "Photography", "Player"}),
     ("office", "書 OFFICE", {"Office", "Education", "Science", "Documentation"}),
     ("games", "遊 GAMES", {"Game"}),
+    ("tui", "端 TERMINAL", None),
     ("system", "系 SYSTEM", {"System", "Settings", "Utility", "Monitor", "FileManager", "TerminalEmulator",
                             "Accessibility", "Security", "HardwareSettings", "PackageManager"}),
 ]
 
-# the Shadow tools, even before their .desktop files exist
+# the Shadow tools, one tile each (their own .desktop files are skipped below, so nothing shows twice).
+# Network and updates live in Settings; widgets in quick settings (Mod+A).
 SHADOW_TOOLS = [
     ("設定 SETTINGS", "shadow-settings preferences-system", ["shadow-settings"],
-     "wallpaper display sound network power settings"),
-    ("網 NETWORK", "shadow-network network-wireless", ["kitty", "--class", "shadow-net", "-e", "shadow-net"],
-     "wifi eduroam uc-secure"),
+     "wallpaper display sound network wifi bluetooth power update upgrade settings"),
+    ("ファイル FILES", "system-file-manager folder", ["shadow-files"], "files folders yazi file manager"),
     ("修理 FIX CENTER", "shadow-fix applications-utilities",
      ["shadow-fix"], "repair fix discord firefox electron problems"),
-    ("更新 UPDATE", "shadow-update system-software-update",
-     ["kitty", "--class", "shadow-update", "-e", "shadow-update"], "system upgrade (pacman / dnf, flatpak, firmware)"),
-    ("卓 WIDGETS", "shadow-widgets preferences-desktop",
-     ["kitty", "--class", "shadow-widgets", "-e", "shadow-widgets"], "clock calendar"),
-    ("端 TERMINAL UI", "shadow-tui utilities-terminal", ["kitty", "--class", "shadow-tui", "-e", "shadow-tui"],
-     "tui terminal text console keyboard ui mode cli"),
     ("芸 ARTCRAFT", "applications-graphics krita", ["shadow-settings", "--page", "artcraft"],
      "art krita gimp inkscape blender paint draw install"),
+    ("音 MUSIC", "multimedia-audio-player audio-x-generic", ["kitty", "--class", "shadow-music", "-e", "shadow-music"],
+     "music visualizer now playing spotify cava"),
     ("処理 TASKS", "utilities-system-monitor org.gnome.SystemMonitor",
-     ["kitty", "--class", "shadow-tasks", "-e", "btop"], "btop processes"),
-    ("書類 FILES", "system-file-manager folder", ["kitty", "--class", "yazi", "-e", "yazi"], "yazi files"),
+     ["kitty", "--class", "shadow-tasks", "-e", "btop"], "btop processes task manager"),
     ("端末 TERMINAL", "kitty utilities-terminal", ["kitty"], "kitty shell"),
 ]
+# terminal programs that have no menu entry of their own: listed under 端 TERMINAL when installed
+KNOWN_TUI = [("btop", "system monitor"), ("htop", "processes"), ("nvim", "editor"), ("hx", "editor"),
+             ("vim", "editor"), ("micro", "editor"), ("yazi", "files"), ("ranger", "files"), ("lf", "files"),
+             ("nnn", "files"), ("w3m", "web"), ("lynx", "web"), ("cmus", "music"), ("ncmpcpp", "music"),
+             ("aerc", "mail"), ("neomutt", "mail"), ("lazygit", "git"), ("tig", "git"), ("ncdu", "disk usage"),
+             ("nmtui", "network"), ("pulsemixer", "audio"), ("wiremix", "audio"), ("bluetuith", "bluetooth"),
+             ("calcurse", "calendar"), ("newsboat", "news"), ("qalc", "calculator")]
 
 CSS = """
 window.drawer { background: transparent; }
@@ -150,7 +160,7 @@ def artcraft_apps():
 
 
 def collect():
-    items, seen_ids = [], set()
+    items, seen_ids, exes = [], set(), set()
     for name, icon, cmd, kw in SHADOW_TOOLS:
         items.append(Entry("shadow:" + name, name, Gio.ThemedIcon.new_from_names(icon.split()), f"{name} {kw} shadow",
                            {"shadow"}, lambda c=cmd: spawn(c), "shdntw//sakura"))
@@ -165,11 +175,13 @@ def collect():
         if not isinstance(app, Gio.DesktopAppInfo) or not app.should_show():
             continue
         aid = app.get_id() or app.get_name()
-        if aid in seen_ids or (aid or "").startswith("shadow."):
+        # the Shadow tools' own entries (org.shdntw.sakura.*, shadow.*) are the tiles above already
+        if aid in seen_ids or (aid or "").startswith(("shadow.", "shadow-", "org.shdntw.sakura.")):
             continue
         seen_ids.add(aid)
+        exes.add(os.path.basename(app.get_executable() or ""))
         raw = set(filter(None, (app.get_categories() or "").split(";")))
-        cats = {key for key, _t, fd in CATS if fd and raw & fd}
+        cats = {key for key, _t, fd in CATS if fd and raw & fd} | ({"tui"} if app.get_boolean("Terminal") else set())
         kw = " ".join(app.get_keywords() or [])
         hay = " ".join(filter(None, [app.get_display_name() or app.get_name(), app.get_generic_name() or "",
                                      kw, app.get_description() or "", app.get_executable() or "", aid]))
@@ -187,6 +199,11 @@ def collect():
             continue
         items.append(Entry(aid, app.get_display_name() or app.get_name(), app.get_icon(), hay, cats,
                            lambda a=app: launch_app(a), app.get_description() or app.get_generic_name() or ""))
+    for b, about in KNOWN_TUI:                   # terminal programs without a menu entry of their own
+        if shutil.which(b) and b not in exes:
+            items.append(Entry("tui:" + b, b, Gio.ThemedIcon.new_from_names([b, "utilities-terminal"]),
+                               f"{b} {about} terminal tui", {"tui"}, lambda b=b: spawn(TERMINAL_CLASS(b) + [b]),
+                               f"端 {about} · in kitty"))
     for a in art.values():                       # ArtCraft apps with no .desktop file
         icon = a.get("icon") or os.path.basename((shlex.split(a["exec"]) or ["applications-graphics"])[0])
         items.append(Entry("art:" + a["name"], a["name"], Gio.ThemedIcon.new_from_names([icon, "applications-graphics"]),

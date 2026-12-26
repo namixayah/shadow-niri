@@ -6,6 +6,7 @@
 #   shadow-update            interactive
 #   shadow-update --check    list what's ready (one per line) and exit
 #   shadow-update --waybar   badge for the top HUD (cached for an hour)
+#   shadow-update --refresh  check now (Settings → UPDATE)      --install  update now, then triage
 set -uo pipefail
 W=$'\e[38;2;232;236;236m'; D=$'\e[38;2;139;147;147m'; G=$'\e[38;2;212;170;90m'; Z=$'\e[0m'
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri; mkdir -p "$STATE"
@@ -59,6 +60,15 @@ if [[ ${1:-} == --waybar ]]; then
   if (( n > 0 )); then printf '{"text":"更新 %s","class":"ready","tooltip":"%s updates ready — click to install"}\n' "$n" "$n"
   else printf '{"text":"","class":"none"}\n'; fi
   exit 0
+fi
+
+# Settings → 更新 UPDATE runs these in a terminal window (the package manager may ask for the password)
+if [[ ${1:-} == --refresh ]]; then REFRESH=--refresh refresh; pkill -RTMIN+8 waybar 2>/dev/null; exit 0; fi
+if [[ ${1:-} == --install ]]; then
+  upgrade; refresh; pkill -RTMIN+8 waybar 2>/dev/null
+  echo; echo "  ■ triage (after the update, never during):"
+  rm -f "$STATE/pacman-db.stamp"; "$HERE/shadow-fix" triage
+  read -rp "  ↵ close" _; exit 0
 fi
 
 src="$DISTRO"; [[ $DISTRO == arch && -n $AUR ]] && src+=" + AUR ($AUR)"
