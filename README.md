@@ -48,9 +48,12 @@ ArtCraft apps, Electron apps and games have under tiling, and Wayfire adds what 
 |---|---|
 | Mod+←/→/↑/↓, drag to an edge | snap to a half; Mod+↑ / Mod+F maximize |
 | Mod+T | tile the workspace (simple-tile), again to float |
-| Mod+O | expo: every workspace in a grid |
-| Mod+Tab | scale: every window side by side, type to filter |
+| Mod+J / Mod+K | next / previous window (hold Mod, tap to keep going); Alt+Tab too |
+| Mod+S | scale: every window side by side, type to filter (Mod+Alt+S: every workspace) |
+| Mod+O, Mod+Tab | expo: every workspace in a grid |
 | Ctrl+Alt+drag, Mod+Ctrl+H/L | the desktop cube |
+
+Nothing that switches apps depends on Tab, so a dead or missing Tab key never strands you.
 | Mod+1…9, Mod+Shift+1…9 | workspace, send the window there |
 
 Everything else (the bar, ✦ drawer, 箱 shelf with Mod+Z, Mod+X flip, Mod+Ctrl+T TUI mode,
@@ -436,8 +439,7 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Ctrl+Shift+Esc` | 処理 tasks (btop) |
 | `Mod+H` `Mod+L` / `Mod+J` `Mod+K` | focus column / window |
 | `Mod+Ctrl+H/L` | move column |
-| `Mod+Tab` | next window |
-| `Mod+O` | overview |
+| `Mod+O` · `Mod+S` · `Mod+Tab` | overview |
 | `Mod+T` | tabbed column |
 | `Mod+R` / `Mod+F` | cycle width / maximize column |
 | `Mod+B` | ▤ the next window opens **below** this one, in its column (`Mod+B` again cancels) |

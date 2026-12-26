@@ -252,7 +252,7 @@ def _wayfire_values(s: Mapping) -> Dict[str, Dict[str, object]]:
                   "cursor_size": clamp_num(ap.get("cursor_size"), 16, 96)},
         "decoration": {"active_color": f"\\#{accent}FF", "border_size": max(1, clamp_num(ap.get("ring_width"), 0, 8))},
         "simple-tile": {"inner_gap_size": gaps // 2, "outer_horiz_gap_size": gaps, "outer_vert_gap_size": gaps},
-        "expo": {"toggle": "<super> KEY_O" + (" | hotspot top-left 10x10 400" if ap.get("hot_corner") else "")},
+        "expo": {"toggle": "<super> KEY_O | <super> KEY_TAB" + (" | hotspot top-left 10x10 400" if ap.get("hot_corner") else "")},
     }
 
 

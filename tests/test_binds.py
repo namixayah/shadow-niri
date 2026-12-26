@@ -1,4 +1,8 @@
+import os
+import re
 import pytest
+
+from conftest import REPO
 
 from shdntw import binds
 
@@ -116,11 +120,32 @@ def test_plugin_hotkeys_follow_turned_off_moved_and_taken_keys():
     from shdntw import compositor, settings
     s = settings.deep_merge(settings.DEFAULTS, {"appearance": {"hot_corner": True}, "binds": {
         "custom": [{"key": "Mod+O", "type": "command", "command": "x"}],
-        "disabled": ["Alt+Tab"], "remap": {"Mod+Shift+Tab": "Mod+Ctrl+Tab"}}})
+        "disabled": ["Alt+Tab", "Mod+Tab"], "remap": {"Mod+Alt+S": "Mod+Ctrl+S"}}})
     lines = compositor.render_wayfire(s).splitlines()
     assert any(ln.startswith("toggle = hotspot top-left 10x10 400") for ln in lines)     # expo keeps its corner
-    assert any(ln.startswith("activate = none") for ln in lines)                          # Alt+Tab switched off
-    assert any(ln.startswith("toggle_all = <super> <ctrl> KEY_TAB") for ln in lines)      # moved
+    assert any(ln.startswith("activate = <super> KEY_J") and "TAB" not in ln.split("#")[0] for ln in lines)  # Alt+Tab off, Mod+J stays
+    assert any(ln.startswith("toggle_all = <super> <ctrl> KEY_S") for ln in lines)       # moved
+
+
+def test_switching_windows_never_needs_tab():
+    """A dead Tab key must not strand you: every way to reach another window has a binding without Tab."""
+    from shdntw import compositor, settings
+    text = compositor.render_wayfire(settings.DEFAULTS)
+    sect = {}
+    cur = None
+    for ln in text.splitlines():
+        if ln.startswith("["):
+            cur = ln.strip("[]")
+        elif "=" in ln and cur:
+            k, v = ln.split("=", 1)
+            sect[(cur, k.strip())] = v.strip()
+    for key in (("fast-switcher", "activate"), ("fast-switcher", "activate_backward"), ("scale", "toggle")):
+        alts = [a.strip() for a in sect[key].split("|")]
+        assert any(a and "KEY_TAB" not in a for a in alts), (key, sect[key])
+    with open(os.path.join(REPO, "niri", "config.kdl")) as f:
+        niri = f.read()
+    assert "Mod+Tab repeat=false { toggle-overview; }" in niri and "focus-window-down-or-column-right" not in niri.split("Mod+Tab")[1].split("\n")[0]
+    assert re.search(r"Mod\+J\s+\{ focus-window", niri)
 
 
 @pytest.mark.parametrize("k,want", [("Mod+WheelScrollDown", ""), ("Mod", ""), ("Mod+F12", "<super> KEY_F12"),

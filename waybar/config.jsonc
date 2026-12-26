@@ -1,6 +1,6 @@
 // shdntw//sakura — waybar   (~/.config/waybar/config.jsonc)
 // No taskbar, no dock: one top HUD holds every readout (each shown once), the drawer, settings and the tray.
-// Windows are reached with Mod+Space (drawer), Mod+Tab and the overview (Mod+O).
+// Windows are reached with Mod+Space (drawer), Mod+J / Mod+K and the overview (Mod+S, Mod+O).
 [
   {
     "name": "hud",

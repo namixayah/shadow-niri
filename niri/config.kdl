@@ -328,8 +328,9 @@ binds {
     Mod+Alt+Right { focus-monitor-right; }
     Mod+Home { focus-column-first; }
     Mod+End  { focus-column-last; }
-    Mod+Tab  { focus-window-down-or-column-right; }
-    Mod+Shift+Tab { focus-window-up-or-column-left; }
+    // switching windows never needs Tab (Mod+H/J/K/L and the arrows do it); Mod+Tab only opens the overview
+    Mod+Tab repeat=false { toggle-overview; }
+    Mod+S repeat=false hotkey-overlay-title="OVERVIEW: EVERY WINDOW" { toggle-overview; }
 
     // ▤ stacking: windows share a column, one under the other
     Mod+B hotkey-overlay-title="▤ NEXT WINDOW OPENS BELOW THIS ONE" { spawn "shadow-hybrid" "below"; }
