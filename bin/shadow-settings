@@ -229,6 +229,7 @@ class Page:
 
     def __init__(self, win):
         self.win = win
+        self.data = {}                  # what probe() read
 
     @property
     def s(self):
@@ -242,6 +243,11 @@ class Page:
 
     def notify(self, text, bad=False):
         self.win.notify(text, bad)
+
+    def probe(self):
+        """What build() needs from slow system tools (nmcli, bluetoothctl, wpctl…), read in a thread so
+        opening the page never freezes the window. None: nothing to read."""
+        return None
 
     def build(self):
         raise NotImplementedError
@@ -950,9 +956,17 @@ class KeysPage(Page):
 class SoundPage(Page):
     KEY, KANJI, TITLE = "sound", "音", "SOUND"
 
+    def probe(self):
+        out = {}
+        for title, target in (("OUTPUT", "@DEFAULT_AUDIO_SINK@"), ("INPUT", "@DEFAULT_AUDIO_SOURCE@")):
+            kind = "sinks" if title == "OUTPUT" else "sources"
+            out[title] = (self.wp_volume(target), self.pa_devices(kind),
+                          sh(["pactl", "get-default-sink" if title == "OUTPUT" else "get-default-source"]))
+        return out
+
     def build(self):
         self.sound_box = vbox(spacing=4)
-        self.fill_sound()
+        self.fill_sound(self.data)
         return vbox(self.sound_box,
                     section("MORE"),
                     card(setrow("MIXER", button("OPEN PAVUCONTROL", lambda: spawn(["pavucontrol"])),
@@ -965,11 +979,11 @@ class SoundPage(Page):
         m = re.search(r"Volume:\s*([\d.]+)", out)
         return (float(m.group(1)) if m else 0.0), ("MUTED" in out), bool(out)
 
-    def fill_sound(self):
+    def fill_sound(self, data):
         while (c := self.sound_box.get_first_child()):
             self.sound_box.remove(c)
         for title, target in (("OUTPUT", "@DEFAULT_AUDIO_SINK@"), ("INPUT", "@DEFAULT_AUDIO_SOURCE@")):
-            vol, muted, ok = self.wp_volume(target)
+            (vol, muted, ok), devs, default = data.get(title) or ((0.0, False, False), [], "")
             self.sound_box.append(section(title))
             if not ok:
                 self.sound_box.append(card(label("no device (is PipeWire running?)", "dim")))
@@ -981,10 +995,8 @@ class SoundPage(Page):
             sc.connect("value-changed", lambda w, t=target: spawn(["wpctl", "set-volume", "-l", "1.0", t,
                                                                     f"{int(w.get_value())}%"]))
             mute = switch(muted, lambda v, t=target: spawn(["wpctl", "set-mute", t, "1" if v else "0"]))
-            devs = self.pa_devices("sinks" if title == "OUTPUT" else "sources")
             rows = [setrow("VOLUME", sc), setrow("MUTE", mute)]
             if devs:
-                default = sh(["pactl", "get-default-sink" if title == "OUTPUT" else "get-default-source"])
                 rows.insert(0, setrow("DEVICE", dropdown(devs, default, lambda v, k=title: spawn(
                     ["pactl", "set-default-sink" if k == "OUTPUT" else "set-default-source", v]))))
             self.sound_box.append(card(*rows))
@@ -1129,9 +1141,13 @@ class ArtcraftPage(Page):
 class NetworkPage(Page):
     KEY, KANJI, TITLE = "network", "網", "NETWORK"
 
+    def probe(self):
+        return {"wifi": sh(["nmcli", "radio", "wifi"]) == "enabled",
+                "status": sh([os.path.join(HERE, "shadow-wifi"), "status"])}
+
     def build(self):
-        wifi_on = sh(["nmcli", "radio", "wifi"]) == "enabled"
-        self.net_status = label(sh([os.path.join(HERE, "shadow-wifi"), "status"]) or "—", "ok")
+        wifi_on = self.data.get("wifi", False)
+        self.net_status = label(self.data.get("status") or "—", "ok")
         self.net_list = vbox()
         top = card(setrow("WI-FI", switch(wifi_on, self.set_wifi)),
                    setrow("CONNECTED", self.net_status),
@@ -1247,8 +1263,11 @@ class NetworkPage(Page):
 class BluetoothPage(Page):
     KEY, KANJI, TITLE = "bluetooth", "藍", "BLUETOOTH"
 
+    def probe(self):
+        return {"powered": "Powered: yes" in sh(["bluetoothctl", "show"], timeout=4)}
+
     def build(self):
-        powered = "Powered: yes" in sh(["bluetoothctl", "show"])
+        powered = self.data.get("powered", False)
         self.bt_list = vbox()
         head = hbox(section("DEVICES"), spacing=8)
         head.get_first_child().set_hexpand(True)
@@ -1263,9 +1282,11 @@ class BluetoothPage(Page):
                     head, card(self.bt_list), spacing=4)
 
     def bt_power(self, on):
-        if on:
-            sh(["rfkill", "unblock", "bluetooth"])
-        bg(lambda: run_ok(["bluetoothctl", "power", "on" if on else "off"]),
+        def work():
+            if on:
+                sh(["rfkill", "unblock", "bluetooth"])
+            return run_ok(["bluetoothctl", "power", "on" if on else "off"])
+        bg(work,
            lambda r: (self.notify("■ Bluetooth " + ("on" if on else "off")) if r[0] else self.notify("▲ " + r[1], True),
                       self.bt_fill()))
 
@@ -1329,9 +1350,14 @@ class BluetoothPage(Page):
 class PowerPage(Page):
     KEY, KANJI, TITLE = "power", "電", "POWER"
 
+    def probe(self):
+        return {"prof": sh(["powerprofilesctl", "get"]), "bl": sh(["brightnessctl", "-m"]),
+                "bat": sh("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1"),
+                "limit": sh("cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n1")}
+
     def build(self):
         idle = self.s["idle"]
-        prof = sh(["powerprofilesctl", "get"])
+        prof = self.data.get("prof", "")
         pbox = hbox(spacing=6)
         group = None
         for val, text in (("power-saver", "QUIET"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE")):
@@ -1346,7 +1372,7 @@ class PowerPage(Page):
 
         rows = [setrow("PROFILE", pbox if prof else label("power-profiles-daemon isn't running", "dim"),
                        "power-profiles-daemon")]
-        bl = sh(["brightnessctl", "-m"])
+        bl = self.data.get("bl", "")
         if bl:
             try:
                 pct = int(bl.split(",")[3].rstrip("%"))
@@ -1365,8 +1391,7 @@ class PowerPage(Page):
             spawn([os.path.join(HERE, "shadow-idle"), "restart"])
             self.notify("■ idle times applied")
 
-        bat = sh("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1")
-        limit = sh("cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n1")
+        bat, limit = self.data.get("bat", ""), self.data.get("limit", "")
         batt = [setrow("BATTERY", label(f"{bat}%" if bat else "no battery", "mono-big"))]
         if limit:
             lim = dropdown([(str(v), f"{v} %") for v in (60, 70, 80, 90, 100)], limit,
@@ -1390,7 +1415,7 @@ class PowerPage(Page):
 
     def set_profile(self, v):
         bg(lambda: run_ok(["powerprofilesctl", "set", v]),
-           lambda r: (self.notify(("■ profile " + v) if r[0] else "▲ " + r[1], not r[0]), sh("pkill -RTMIN+9 waybar")))
+           lambda r: (self.notify(("■ profile " + v) if r[0] else "▲ " + r[1], not r[0]), spawn(["pkill", "-RTMIN+9", "waybar"])))
 
     def confirm(self, text, cmd):
         dlg = Gtk.AlertDialog(message=text, buttons=["CANCEL", "YES"], cancel_button=0, default_button=0)
@@ -1651,10 +1676,20 @@ class Settings(Gtk.ApplicationWindow):
         key = row.key
         if key not in self.pages:
             cls = next(c for c in PAGES if c.KEY == key)
-            self.pages[key] = cls(self)
-            body = self.pages[key].build()
+            pg = self.pages[key] = cls(self)
             head = vbox(label(f"{cls.KANJI} {cls.TITLE}", "page-title"), spacing=2)
-            page = vbox(head, body, spacing=6)
+            page = vbox(head, spacing=6)
+            if type(pg).probe is Page.probe:
+                page.append(pg.build())
+            else:                       # read the slow tools in a thread; "reading…" until then
+                wait = label("reading…", "dim")
+                page.append(wait)
+
+                def ready(data, pg=pg, page=page, wait=wait):
+                    page.remove(wait)
+                    pg.data = data
+                    page.append(pg.build())
+                bg(pg.probe, ready, lambda _e, ready=ready: ready({}))
             page.set_margin_top(26)
             page.set_margin_bottom(40)
             page.set_margin_start(32)
