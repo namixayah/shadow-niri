@@ -8,6 +8,9 @@ if [ -n "$SHELL" ] && grep -q "$SHELL" /etc/shells 2>/dev/null && [ "$1" != '-l'
   exec bash -c "exec -l '$SHELL' -c '$0 -l'"
 fi
 [ "$1" = '-l' ] && shift
+# between the login and Wayfire's first frame the console shows for a moment: keep it blank (no cursor,
+# no leftover text or picture from the splash)
+if [ -t 1 ]; then printf '\033[?25l\033[H\033[2J\033[3J'; fi
 LIB=/usr/local/lib/shdntw
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/shadow-niri
 mkdir -p "$STATE"

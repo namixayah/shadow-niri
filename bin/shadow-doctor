@@ -168,6 +168,22 @@ if command -v plymouth >/dev/null && [[ -d /usr/share/plymouth/themes/shadow-nir
   [[ -e /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf ]] \
     || { note "the splash blanks before the login (black flash between them)"; FIXES+=("$BOOTFIX --plymouth"); }
   [[ -e /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf ]] && ok "splash: drawn for this screen, hands over to the login"
+  # the Arch logo: a stock plymouth theme's picture, shown when the stock theme runs instead of ours
+  mark=/usr/share/plymouth/themes/shadow-niri/logo.png; arch_left=""
+  for f in /usr/share/plymouth/arch-logo.png /usr/share/plymouth/themes/*/watermark.png /usr/share/plymouth/themes/*/bgrt-fallback.png; do
+    [[ -f $f && -f $mark ]] && ! cmp -s "$mark" "$f" && arch_left=$f && break
+  done
+  [[ -n $arch_left ]] && { bad "the Arch logo is still in plymouth's stock themes ($arch_left) — it shows when one of them runs"; FIXES+=("rootrun /usr/local/lib/shdntw-sakura/hide-arch-logo.sh" "rootrun plymouth-set-default-theme -R shadow-niri"); }
+  grep -qs '^Theme=shadow-niri' /etc/plymouth/plymouthd.conf \
+    || { bad "plymouth's theme isn't set to shadow-niri (the stock one with the Arch logo runs)"; FIXES+=("$BOOTFIX --plymouth"); }
+  # a boot image (initramfs) older than the theme still carries the stock splash with the Arch logo
+  for img in /boot/initramfs-*.img; do
+    [[ -f $img && $img != *fallback* ]] || continue
+    if [[ /usr/share/plymouth/themes/shadow-niri/shadow-niri.script -nt $img || /etc/plymouth/plymouthd.conf -nt $img ]]; then
+      bad "$(basename "$img") was built before the splash theme — the boot starts with the stock splash (Arch logo)"
+      FIXES+=("rootrun plymouth-set-default-theme -R shadow-niri"); break
+    fi
+  done
 fi
 [[ -e /var/lib/regreet/.software-rendering ]] \
   && note "the login screen starts with software rendering (its GPU start failed on this kernel)"
