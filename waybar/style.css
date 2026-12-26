@@ -67,6 +67,10 @@ window#waybar.empty #window { padding: 0; }
   padding: 0 10px; color: @dim; border-left: 1px solid @line;
 }
 #custom-wifi.ok      { color: @signal; }
+/* 音 the live visualizer: ember while playing, dim when paused, gone when silent */
+#custom-music         { color: @signal; padding: 0 10px; }
+#custom-music.paused  { color: @dim; }
+#custom-music.idle, #custom-music.missing { padding: 0; }
 #custom-wifi.repair  { color: @gold; }
 #custom-wifi.down    { color: @alert; }
 

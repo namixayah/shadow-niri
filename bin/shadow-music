@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""shadow-music — 音 MUSIC (Mod+M): what's playing, and a visualizer of the sound the computer is making.
+
+    shadow-music              the music window: track, progress, controls and a full-size visualizer
+    shadow-music --waybar     one JSON line per frame for the bar: ♪ + a small visualizer + the track
+                              (hidden while nothing plays)
+    shadow-music --check      what's missing (cava, playerctl), exit 1 when something is
+    shadow-music play-pause | next | previous      the same as the keys, for the bar and scripts
+
+The bars come from cava, reading PipeWire (so they move with any app: Spotify, Firefox, mpv, games);
+the track comes from playerctl (any app with MPRIS: Spotify, Firefox, VLC, mpv with mpris, cmus…).
+Keys: space play / pause · n next · p previous · ← → seek 5 s · + − volume · q quit.
+"""
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+
+BLOCKS = " ▁▂▃▄▅▆▇█"
+# the prism palette from low to high: dim, ember, amber, pink at the very top
+RAMP = [(142, 142, 138), (232, 73, 29), (255, 179, 26), (255, 46, 136)]
+FG, DIM, EMBER = (236, 236, 232), (142, 142, 138), (232, 73, 29)
+
+
+def rgb(c):
+    return f"\x1b[38;2;{c[0]};{c[1]};{c[2]}m"
+
+
+Z = "\x1b[0m"
+
+
+def missing():
+    return [t for t in ("cava", "playerctl") if not shutil.which(t)]
+
+
+# ---------------------------------------------------------------- the track
+class Track:
+    """Polls playerctl once a second in a thread; the drawing loop reads the latest values."""
+    FMT = "{{status}}\t{{title}}\t{{artist}}\t{{album}}\t{{position}}\t{{mpris:length}}\t{{playerName}}"
+
+    def __init__(self):
+        self.status, self.title, self.artist, self.album, self.player = "", "", "", "", ""
+        self.pos = self.length = 0.0
+        self.at = time.monotonic()
+        self.stop = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while not self.stop:
+            self.poll()
+            time.sleep(1)
+
+    def poll(self):
+        out = ""
+        if shutil.which("playerctl"):
+            try:
+                out = subprocess.run(["playerctl", "metadata", "--format", self.FMT], capture_output=True,
+                                     text=True, timeout=2).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                out = ""
+        f = (out.split("\t") + [""] * 7)[:7]
+        self.status, self.title, self.artist, self.album = f[0], f[1], f[2], f[3]
+        self.pos = _num(f[4]) / 1e6
+        self.length = _num(f[5]) / 1e6
+        self.player = f[6]
+        self.at = time.monotonic()
+
+    def position(self):
+        """The position now, counted on from the last poll while playing."""
+        p = self.pos + (time.monotonic() - self.at if self.status == "Playing" else 0)
+        return min(p, self.length) if self.length else p
+
+    def playing(self):
+        return self.status == "Playing"
+
+
+def _num(s):
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+
+def clock(sec):
+    sec = int(max(sec, 0))
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def control(cmd):
+    if cmd in ("vol+", "vol-") and shutil.which("wpctl"):
+        subprocess.run(["wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@",
+                        "5%+" if cmd == "vol+" else "5%-"], check=False)
+        return
+    if not shutil.which("playerctl"):
+        return
+    args = {"seek+": ["position", "5+"], "seek-": ["position", "5-"]}.get(cmd, [cmd])
+    subprocess.run(["playerctl", *args], capture_output=True, check=False)
+
+
+# ---------------------------------------------------------------- the bars
+def cava(bars, levels):
+    """Start cava printing one line per frame: `levels`-step heights for `bars` bars, ';'-separated."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    conf = os.path.join(run, f"shdntw-cava-{os.getpid()}-{bars}.conf")
+    with open(conf, "w") as f:
+        f.write(f"""[general]
+bars = {bars}
+framerate = 30
+autosens = 1
+[input]
+method = pipewire
+source = auto
+[output]
+method = raw
+raw_target = /dev/stdout
+data_format = ascii
+ascii_max_range = {levels}
+bar_delimiter = 59
+frame_delimiter = 10
+[smoothing]
+noise_reduction = 70
+""")
+    p = subprocess.Popen(["cava", "-p", conf], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL, text=True, bufsize=1)
+    return p, conf
+
+
+def parse(line, bars):
+    vals = [int(v) for v in line.strip().rstrip(";").split(";") if v.strip().isdigit()]
+    return (vals + [0] * bars)[:bars]
+
+
+def ramp(frac):
+    """The colour for a height from 0 (bottom) to 1 (top)."""
+    i = min(int(frac * (len(RAMP) - 1) + 0.5), len(RAMP) - 1)
+    return RAMP[i]
+
+
+def draw_bars(vals, rows, width_each, gap):
+    """The visualizer as text rows, top row first; each value is 0..rows*8."""
+    out = []
+    for r in range(rows - 1, -1, -1):
+        line = []
+        col = rgb(ramp(r / max(rows - 1, 1)))
+        for v in vals:
+            cell = v - r * 8
+            ch = BLOCKS[8] if cell >= 8 else BLOCKS[max(cell, 0)]
+            line.append(ch * width_each + " " * gap)
+        out.append(col + "".join(line) + Z)
+    return out
+
+
+# ---------------------------------------------------------------- the window
+def window():
+    miss = missing()
+    track = Track()
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    tty.setcbreak(fd)
+    sys.stdout.write("\x1b[?1049h\x1b[?25l")
+    resized = [True]
+    signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
+    proc = conf = None
+    vals, bars, rows = [], 0, 0
+    try:
+        while True:
+            if resized[0]:
+                resized[0] = False
+                cols, lines = shutil.get_terminal_size((100, 30))
+                width_each, gap = (2, 1) if cols >= 60 else (1, 0)
+                bars = max((cols - 4) // (width_each + gap), 4)
+                rows = max(lines - 10, 3)
+                if proc:
+                    proc.terminate()
+                    os.unlink(conf)
+                proc = conf = None
+                if "cava" not in miss:
+                    proc, conf = cava(bars, rows * 8)
+                vals = [0] * bars
+                sys.stdout.write("\x1b[2J")
+            watch = [fd] + ([proc.stdout] if proc else [])
+            ready, _, _ = select.select(watch, [], [], 0.1)
+            if proc and proc.stdout in ready:
+                line = proc.stdout.readline()
+                if not line:            # cava stopped (no PipeWire?): show the message, keep the rest
+                    proc = None
+                    miss = miss + ["cava-input"]
+                else:
+                    vals = parse(line, bars)
+            if fd in ready:
+                k = os.read(fd, 8).decode(errors="ignore")
+                keys = {" ": "play-pause", "n": "next", "p": "previous", "\x1b[C": "seek+", "\x1b[D": "seek-",
+                        "+": "vol+", "=": "vol+", "-": "vol-"}
+                # several keys can arrive in one read; an arrow is one escape sequence
+                presses = re.findall(r"\x1b\[[0-9;]*[A-Za-z~]|\x1b|.", k, re.S)
+                if any(x in ("q", "Q", "\x1b") for x in presses):
+                    break
+                for x in presses:
+                    if x in keys:
+                        control(keys[x])
+                if any(x in keys for x in presses):
+                    track.poll()
+            render(track, vals, rows, cols, width_each, gap, miss)
+    finally:
+        track.stop = True
+        if proc:
+            proc.terminate()
+        if conf and os.path.exists(conf):
+            os.unlink(conf)
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        sys.stdout.write("\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+
+
+def render(track, vals, rows, cols, width_each, gap, miss):
+    o = ["\x1b[H"]
+    title = track.title or ("nothing playing" if not miss or "playerctl" not in miss else "")
+    who = " — ".join(x for x in (track.artist, track.album) if x)
+    state = {"Playing": "▶", "Paused": "Ⅱ", "Stopped": "■"}.get(track.status, "·")
+    o.append(f"\x1b[K  {rgb(EMBER)}音 MUSIC{Z}  {rgb(DIM)}{track.player}{Z}\n\x1b[K\n")
+    o.append(f"\x1b[K  {rgb(FG)}{state}  {title[:cols - 8]}{Z}\n")
+    o.append(f"\x1b[K  {rgb(DIM)}   {who[:cols - 8]}{Z}\n")
+    if track.length:
+        w = max(cols - 22, 10)
+        done = int(w * track.position() / track.length)
+        o.append(f"\x1b[K  {rgb(DIM)}   {clock(track.position())} {rgb(EMBER)}{'━' * done}{rgb(DIM)}{'─' * (w - done)}"
+                 f" {clock(track.length)}{Z}\n")
+    else:
+        o.append("\x1b[K\n")
+    o.append("\x1b[K\n")
+    if "cava" in miss:
+        o += ["\x1b[K\n"] * (rows // 2)
+        o.append(f"\x1b[K  {rgb(EMBER)}the visualizer needs cava:{Z}  shadow-pkg install cava\n")
+        o += ["\x1b[K\n"] * (rows - rows // 2 - 1)
+    elif "cava-input" in miss:
+        o += ["\x1b[K\n"] * (rows // 2)
+        o.append(f"\x1b[K  {rgb(EMBER)}cava can't hear the sound (no PipeWire?):{Z}  shadow-audio --fix\n")
+        o += ["\x1b[K\n"] * (rows - rows // 2 - 1)
+    else:
+        o += [f"\x1b[K  {ln}\n" for ln in draw_bars(vals, rows, width_each, gap)]
+    o.append("\x1b[K\n")
+    hint = "space play/pause · n next · p previous · ←→ seek · +− volume · q quit"
+    if "playerctl" in miss:
+        hint = "track info and controls need playerctl:  shadow-pkg install playerctl   · q quit"
+    o.append(f"\x1b[K  {rgb(DIM)}{hint[:cols - 4]}{Z}")
+    sys.stdout.write("".join(o))
+    sys.stdout.flush()
+
+
+# ---------------------------------------------------------------- the bar
+def waybar():
+    """Streams JSON for a waybar custom module (exec, return-type json, no interval)."""
+    import json
+    track = Track()
+    if missing():
+        print(json.dumps({"text": "", "class": "missing", "tooltip": "音 needs " + " and ".join(missing())}),
+              flush=True)
+        while True:
+            time.sleep(3600)
+    bars = 8
+    proc, conf = cava(bars, 8)
+    last, shown = 0.0, None
+    try:
+        for line in proc.stdout:
+            now = time.monotonic()
+            if now - last < 0.08:        # ~12 frames a second is plenty for a bar
+                continue
+            last = now
+            vals = parse(line, bars)
+            playing = track.playing()
+            if not playing and not any(vals):
+                out = {"text": "", "class": "idle"}
+            else:
+                viz = "".join(BLOCKS[min(max(v, 0), 8)] for v in vals)
+                name = track.title[:28] + ("…" if len(track.title) > 28 else "")
+                out = {"text": f"♪ {viz}" + (f"  {name}" if name else ""),
+                       "class": "playing" if playing else "paused",
+                       "tooltip": " — ".join(x for x in (track.title, track.artist, track.album) if x) or "sound"}
+            if out != shown:
+                print(json.dumps(out, ensure_ascii=False), flush=True)
+                shown = out
+    finally:
+        proc.terminate()
+        os.unlink(conf)
+
+
+def main(argv):
+    arg = argv[1] if len(argv) > 1 else ""
+    if arg in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if arg == "--check":
+        m = missing()
+        if m:
+            print("音 MUSIC needs: " + " ".join(m) + "   →  shadow-pkg install " + " ".join(m))
+        return 1 if m else 0
+    if arg == "--waybar":
+        try:
+            waybar()
+        except (BrokenPipeError, KeyboardInterrupt):    # waybar closed or reloaded
+            pass
+        return 0
+    if arg in ("play-pause", "next", "previous"):
+        control(arg)
+        return 0
+    if arg:
+        print(f"shadow-music: unknown option {arg} (see --help)", file=sys.stderr)
+        return 2
+    if not sys.stdin.isatty():
+        os.execvp("kitty", ["kitty", "--class", "shadow-music", "-e", sys.argv[0]])
+    window()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

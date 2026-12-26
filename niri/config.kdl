@@ -246,6 +246,12 @@ window-rule {
     border { active-color "#E8491D"; }
 }
 window-rule {
+    match app-id="^shadow-music$"
+    open-floating true
+    default-column-width { fixed 960; }
+    default-window-height { fixed 560; }
+}
+window-rule {
     match app-id="^shadow-widgets$"
     default-column-width { fixed 560; }
     default-window-height { fixed 520; }
@@ -285,6 +291,7 @@ binds {
     Mod+E      hotkey-overlay-title="書類 FILES"           { spawn "kitty" "--class" "yazi" "-e" "yazi"; }
     Mod+N      hotkey-overlay-title="網 NETWORK"           { spawn "kitty" "--class" "shadow-net" "-e" "shadow-net"; }
     Mod+A      hotkey-overlay-title="速 QUICK SETTINGS"    { spawn "swaync-client" "-t" "-sw"; }
+    Mod+M      hotkey-overlay-title="音 MUSIC + visualizer"   { spawn "kitty" "--class" "shadow-music" "-e" "shadow-music"; }
     Mod+W      hotkey-overlay-title="卓 WIDGETS"           { spawn "kitty" "--class" "shadow-widgets" "-e" "shadow-widgets"; }
     Mod+U      hotkey-overlay-title="更新 UPDATE"          { spawn "kitty" "--class" "shadow-update" "-e" "shadow-update"; }
     Mod+Shift+H hotkey-overlay-title="修理 FIX CENTER"     { spawn "shadow-open" "fix"; }

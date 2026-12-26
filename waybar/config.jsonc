@@ -10,7 +10,7 @@
     "spacing": 0,
     "modules-left": ["custom/start", "niri/workspaces", "custom/mode", "niri/window"],
     "modules-center": ["clock#hud", "custom/date"],
-    "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "pulseaudio", "custom/update", "custom/settings"],
+    "modules-right": ["tray", "battery", "temperature", "custom/power", "custom/wifi", "custom/music", "pulseaudio", "custom/update", "custom/settings"],
 
     // 窓 GUI · 端窓 HYBRID · 端 TUI (+ 箱N cubes on the shelf). Click: next mode · right-click: ◆ palette.
     // In plain niri it is the old 端 / 窓 switch (which face the Shadow tools open).
@@ -59,6 +59,18 @@
       "interval": 60,
       "tooltip": false,
       "on-click": "kitty --class shadow-widgets -e shadow-widgets"
+    },
+    // ♪ + a small live visualizer + the track while something plays (hidden otherwise).
+    // Click: the 音 MUSIC window · right-click: play / pause · scroll: next / previous
+    "custom/music": {
+      "exec": "shadow-music --waybar",
+      "return-type": "json",
+      "escape": true,
+      "max-length": 48,
+      "on-click": "kitty --class shadow-music -e shadow-music",
+      "on-click-right": "shadow-music play-pause",
+      "on-scroll-up": "shadow-music previous",
+      "on-scroll-down": "shadow-music next"
     },
     "pulseaudio": {
       "format": "音 {volume}",

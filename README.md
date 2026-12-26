@@ -292,6 +292,7 @@ Rebuild after changing a letter: `pip install fonttools shapely pillow && python
 | `bin/shadow-fix` | 修理 FIX CENTER (`Mod+Shift+H`, also in quick settings and the app drawer): a window with one **FIX** button per problem, plus FIX ALL / NO-PASSWORD ONLY. Password repairs use the polkit dialog, no terminal. Tabs: 問題 issues · 更新 app caches after an update (CLEAR CACHES) · 鍵 login checks (RESET FAILED LOGINS) · 影 Shadow tools (REPAIR). Apps: file pickers that never open, Discord / Slack / Spotify / Electron Wayland + screen-share flags, keyring for saved logins, emoji fonts, default browser, Discord update loop, VS Code keyring, Chromium flags, VA-API. System: polkit, xwayland-satellite, portals, PipeWire, dark GTK, PAM keyring. `shadow-fix --tui` is the terminal version; `list --json` / `apply ID` for scripts |
 | `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
+| `bin/shadow-music` | 音 MUSIC (`Mod+M`): the track, progress and controls of any player (playerctl), over a full-size visualizer of the computer's sound (cava on PipeWire); `--waybar` feeds the bar's ♪ visualizer |
 | `bin/shadow-widgets` | 卓 WIDGETS (`Mod+W`): clock, EN/JP date, calendar, battery, Wi-Fi, update, workspaces |
 | `art/wallpapers/*.svg` | prism (default), 桜 kanji, stencil rows, type specimen, contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers`. `art/make-art.py` draws the kanji / stencil / specimen ones and the login picture |
 | `boot/` | prism GRUB theme (wordmark, glass panels, ember selection), Plymouth splash (prism panels + ember ring, LUKS prompt), greetd + tuigreet login with the 端 terminal session — `boot/install-boot.sh` |
@@ -424,6 +425,7 @@ Every edited file is backed up as `*.shadow-bak-DATE`.
 | `Mod+Return` / `Mod+Space` / `Mod+D` | 端末 terminal / 始 app drawer / 起動 quick launcher |
 | `Mod+Comma` · `Mod+Shift+W` | 設定 settings · 壁紙 next wallpaper |
 | `Mod+A` · `Mod+W` | 速 quick settings · 卓 widgets |
+| `Mod+M` | 音 music + visualizer (the bar's ♪ also: click opens it, right-click play / pause, scroll next / previous) |
 | `Mod+N` · `Mod+Shift+H` · `Mod+U` | 網 network · 修理 fix center · 更新 update |
 | `Ctrl+Shift+Esc` | 処理 tasks (btop) |
 | `Mod+H` `Mod+L` / `Mod+J` `Mod+K` | focus column / window |

@@ -27,6 +27,8 @@ zsh starship btop yazi fastfetch ttf-jetbrains-mono-nerd
 # network (UC-Secure / eduroam), audio, power, brightness, Bluetooth
 networkmanager network-manager-applet iw curl
 pipewire pipewire-pulse wireplumber libpulse pavucontrol
+# 音 MUSIC: the visualizer (cava) and the track / controls (playerctl)
+cava playerctl
 # sound on Intel Core Ultra laptops (Dell 14 Plus…): the DSP firmware, ALSA's speaker / mic config
 pipewire-alsa rtkit alsa-utils alsa-ucm-conf sof-firmware alsa-firmware
 power-profiles-daemon brightnessctl bluez bluez-utils
