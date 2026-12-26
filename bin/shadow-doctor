@@ -187,6 +187,12 @@ if command -v plymouth >/dev/null && [[ -d /usr/share/plymouth/themes/shadow-nir
     fi
   done
 fi
+# "Arch Linux" in the boot menu or on the text console
+if [[ -f /etc/default/grub ]] && grep -qs 'shadow-niri/theme.txt' /etc/default/grub && [[ -f /etc/arch-release ]] \
+   && ! grep -qs '^GRUB_DISTRIBUTOR="shdntw//sakura"' /etc/default/grub; then
+  note "the boot menu still says \"Arch Linux\""; FIXES+=("$BOOTFIX --grub")
+fi
+grep -qs 'Arch Linux' /etc/issue && { note "the text console still says \"Arch Linux\""; FIXES+=("$BOOTFIX --quiet"); }
 [[ -e /var/lib/regreet/.software-rendering ]] \
   && note "the login screen starts with software rendering (its GPU start failed on this kernel)"
 

@@ -131,6 +131,12 @@ grub() {
   if grep -qE '^GRUB_TIMEOUT=0*$' /etc/default/grub; then
     run $SUDO sed -i -E 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' /etc/default/grub
   fi
+  # the menu entries say "shdntw//sakura", not "Arch Linux" / "Advanced options for Arch Linux" (Arch's
+  # 10_linux builds them from GRUB_DISTRIBUTOR; Fedora's entries come from its BLS files instead)
+  if [[ $DISTRO == arch ]]; then
+    run $SUDO sed -i -E '/^#?GRUB_DISTRIBUTOR=/d' /etc/default/grub
+    (( DRY )) || echo 'GRUB_DISTRIBUTOR="shdntw//sakura"' | $SUDO tee -a /etc/default/grub >/dev/null
+  fi
   run $SUDO $MKCONFIG -o $GRUBCFG
 }
 
@@ -374,6 +380,20 @@ quiet() {
     run $SUDO install -Dm755 "$Q/quiet-grub.sh" /usr/local/lib/shdntw-sakura/quiet-grub.sh
     pkg_hook "$Q/95-shdntw-quiet-grub.hook" 'grub*' /usr/local/lib/shdntw-sakura/quiet-grub.sh
     run $SUDO /usr/local/lib/shdntw-sakura/quiet-grub.sh
+  fi
+  # no "Arch Linux" anywhere on screen: the text console's banner (seen on Ctrl+Alt+F3 or a text login) and
+  # systemd-boot's menu titles
+  if [[ $DISTRO == arch ]]; then
+    if [[ -f /etc/issue ]] && grep -q 'Arch Linux' /etc/issue; then
+      backup /etc/issue
+      run $SUDO sed -i 's/Arch Linux/shdntw\/\/sakura/g' /etc/issue
+    fi
+    local e
+    for e in /boot/loader/entries/*.conf /efi/loader/entries/*.conf /boot/efi/loader/entries/*.conf; do
+      [[ -f $e ]] && grep -q '^title[[:space:]].*Arch Linux' "$e" || continue
+      backup "$e"
+      run $SUDO sed -i -E '/^title/ s/Arch Linux/shdntw\/\/sakura/' "$e"
+    done
   fi
   # the shutdown / reboot splash: plymouth ships these units; make sure they are wanted
   if command -v plymouth >/dev/null; then
