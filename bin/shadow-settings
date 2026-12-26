@@ -22,7 +22,7 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import binds, compositor, config_cli, gtkboot, paths, runlog, session, settings  # noqa: E402
+from shdntw import binds, compositor, config_cli, gtkboot, niri, paths, runlog, session, settings  # noqa: E402
 from shdntw.binds import key_id, norm_key, valid_key  # noqa: E402
 from shdntw.widgets import button, hbox, label, vbox  # noqa: E402
 
@@ -539,15 +539,12 @@ class DisplayPage(Page):
         return vbox(label(note, "dim", wrap=True), self.disp_box, spacing=4)
 
     def read_screens(self):
-        bg(lambda: sh(["niri", "msg", "-j", "outputs"]), self.fill_display, lambda _e: self.fill_display(""))
+        bg(lambda: niri.try_msg("outputs") or {}, self.fill_display, lambda _e: self.fill_display({}))
 
-    def fill_display(self, raw):
+    def fill_display(self, outs):
         while (c := self.disp_box.get_first_child()):
             self.disp_box.remove(c)
-        try:
-            outs = json.loads(raw) if raw else {}
-        except ValueError:
-            outs = {}
+        outs = outs if isinstance(outs, dict) else {}
         if not outs:
             self.disp_box.append(label(("Wayfire isn't answering (is wlr-randr installed?)" if IN_WF else
                                         "niri isn't answering (not in a niri session?)") + " — saved overrides:", "dim"))
@@ -620,7 +617,7 @@ class DisplayPage(Page):
             self.s["outputs"].get(name, {}).pop("primary", None)
         self.save(niri=True)
         if on:   # niri reads focus-at-startup only at start: go there now as well
-            bg(lambda: sh(["niri", "msg", "action", "focus-monitor", name]), lambda *_: None)
+            bg(lambda: niri.try_action("focus-monitor", name), lambda *_: None)
         self.notify(f"★ {name} is the primary screen" if on else f"■ {name} is no longer primary")
         # redraw the cards from the screen list: the tag moves, the other switches turn off
         self.read_screens()
@@ -692,7 +689,7 @@ class KeysPage(Page):
         add = button("+ ADD HOTKEY", lambda: self.bind_dialog(), "accent-btn")
         add.set_valign(Gtk.Align.END)
         head.append(add)
-        tools = hbox(button("SHOW ALL  Mod+F1", lambda: spawn(["niri", "msg", "action", "show-hotkey-overlay"])),
+        tools = hbox(button("SHOW ALL  Mod+F1", lambda: bg(lambda: niri.try_action("show-hotkey-overlay"), lambda *_: None)),
                      button("RESET TO DEFAULTS", self.reset_keys))
         self.fill_keys()
         return vbox(label("Hotkeys work in Wayfire (and niri, the fallback). Yours win over a built-in one on the same"

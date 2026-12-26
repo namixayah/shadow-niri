@@ -14,12 +14,11 @@ import curses
 import json
 import locale
 import os
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import paths, proc, session, settings, uimode  # noqa: E402
+from shdntw import niri, paths, proc, session, settings, uimode  # noqa: E402
 
 HERE = paths.bin_dir()
 HOME = paths.HOME
@@ -147,13 +146,10 @@ class TUI:
 
     def detach(self, argv):
         """Start a GUI program outside this terminal (through niri when there is one)."""
-        env = proc.child_env()
-        if os.environ.get("NIRI_SOCKET") and shutil.which("niri"):
-            cmd = ["niri", "msg", "action", "spawn", "--", *argv]
-        else:
-            cmd = ["setsid", "-f", *argv]
+        if niri.spawn(argv):
+            return True
         try:
-            subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            subprocess.Popen(["setsid", "-f", *argv], env=proc.child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
             return True
         except OSError:

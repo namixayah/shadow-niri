@@ -6,12 +6,15 @@ Wayfire's IPC; under the niri fallback session it is niri itself. Either way:
     msg("windows")                 parsed JSON (raises NiriError on any failure)
     action("focus-workspace", 2)   run an action; returns its output text
     try_msg(...) / try_action(...) the same, but None on failure (for best-effort callers)
+    windows() / workspaces() / focused_window()   the common queries ([] / None when there are none)
+    spawn(argv)                    start a program through the compositor
+    event_stream()                 parsed events, one at a time
 """
 import json
 import os
 import shutil
 import subprocess
-from typing import Any, Optional
+from typing import Any, Iterator, List, Optional
 
 
 class NiriError(Exception):
@@ -64,3 +67,44 @@ def try_action(*args: Any, timeout: float = 5) -> Optional[str]:
         return action(*args, timeout=timeout)
     except NiriError:
         return None
+
+
+def windows() -> list:
+    """Every window the compositor knows (niri's JSON shape; shadow-wfmsg gives the same under Wayfire)."""
+    return msg("windows") or []
+
+
+def workspaces() -> list:
+    return msg("workspaces") or []
+
+
+def focused_window() -> Optional[dict]:
+    return msg("focused-window")
+
+
+def spawn(argv: List[str]) -> bool:
+    """Start a program through the compositor, so it gets the session's environment (not the caller's).
+    False when no compositor answers (the caller starts it itself then)."""
+    if not available():
+        return False
+    return try_action("spawn", "--", *argv) is not None
+
+
+def event_stream() -> Iterator[dict]:
+    """The compositor's events, parsed, until the stream ends (niri msg --json event-stream).
+    Raises NiriError when it can't be started."""
+    if not shutil.which("niri"):
+        raise NiriError("niri isn't on PATH")
+    try:
+        p = subprocess.Popen(["niri", "msg", "--json", "event-stream"], stdout=subprocess.PIPE, text=True)
+    except OSError as e:
+        raise NiriError(f"event stream: {e}") from e
+    try:
+        for line in p.stdout:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+    finally:
+        p.stdout.close()
+        p.wait()

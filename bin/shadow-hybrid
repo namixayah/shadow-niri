@@ -152,14 +152,9 @@ def notify(title, body="", urgent=False):
     notices.notify(title, body, urgent=urgent, replace_tag="shdntw-hybrid", timeout_ms=2500, wait=True)
 
 
-# Compositor errors, one rule: an action the command needs goes through act() and raises NiriError (main()
+# Compositor errors, one rule: an action the command needs goes through niri.action() and raises NiriError (main()
 # turns it into a notice); an action that may fail goes through soft(), which logs it; a read that only
 # feeds a display (text bar, shelf, status) catches NiriError where it is made and shows a stand-in.
-def act(*args):
-    """A compositor action that must work: raises NiriError."""
-    return niri.action(*args)
-
-
 def soft(*args):
     """A compositor action that may fail without stopping what we're doing (an older compositor without
     a flag, a window that closed meanwhile): the failure is logged, never raised."""
@@ -171,21 +166,9 @@ def soft(*args):
         return False
 
 
-def windows():
-    return niri.msg("windows") or []
-
-
-def workspaces():
-    return niri.msg("workspaces") or []
-
-
-def focused_window():
-    return niri.msg("focused-window")
-
-
 def spawn(argv):
     """Start through the compositor, so the program gets the session's environment (not ours)."""
-    act("spawn", "--", *argv)
+    niri.action("spawn", "--", *argv)
 
 
 def is_term(w):
@@ -376,7 +359,7 @@ def face_of(w, faces):
 # ---------------------------------------------------------------- the shelf (minimized windows)
 def shelf_ws(ws=None):
     """The 箱 workspace of the focused screen's list (Wayfire: where shadow-wfmsg lists minimized windows)."""
-    for w in ws if ws is not None else workspaces():
+    for w in ws if ws is not None else niri.workspaces():
         if w.get("name") == BOX:
             return w
     return None
@@ -384,7 +367,7 @@ def shelf_ws(ws=None):
 
 def ensure_shelf_ws():
     """niri fallback: name the empty workspace at the end 箱, so 1…N stay where they are."""
-    ws = workspaces()
+    ws = niri.workspaces()
     b = shelf_ws(ws)
     if b:
         return b
@@ -392,7 +375,7 @@ def ensure_shelf_ws():
     if not fo:
         raise NiriError("no focused workspace")
     mine = sorted((w for w in ws if w.get("output") == fo.get("output")), key=lambda w: w["idx"])
-    act("set-workspace-name", BOX, "--workspace", str(mine[-1]["idx"]))
+    niri.action("set-workspace-name", BOX, "--workspace", str(mine[-1]["idx"]))
     return shelf_ws() or {"name": BOX}
 
 
@@ -400,12 +383,12 @@ def park(w, twin_of=None):
     """Move a window to the shelf without following it."""
     wid = str(w["id"])
     if session.in_wayfire():
-        act("minimize-window", "--id", wid)
+        niri.action("minimize-window", "--id", wid)
     else:
         ensure_shelf_ws()
         if not soft("move-window-to-workspace", "--window-id", wid, "--focus", "false", BOX):
-            act("move-window-to-workspace", "--window-id", wid, BOX)      # niri older than --focus
-            act("focus-workspace-previous")
+            niri.action("move-window-to-workspace", "--window-id", wid, BOX)      # niri older than --focus
+            niri.action("focus-workspace-previous")
     with State() as st:
         st["cubes"][wid] = {"ws": w.get("workspace_id"), "floating": w.get("is_floating", False),
                             "at": time.time(), "app": w.get("app_id") or "", "title": w.get("title") or "",
@@ -416,12 +399,12 @@ def tidy_shelf():
     """Forget windows that closed; niri fallback: an empty 箱 workspace loses its name and goes away."""
     try:
         b = shelf_ws()
-        if b and not session.in_wayfire() and not any(w.get("workspace_id") == b["id"] for w in windows()):
+        if b and not session.in_wayfire() and not any(w.get("workspace_id") == b["id"] for w in niri.windows()):
             soft("unset-workspace-name", BOX)
     except NiriError as e:
         log("tidy shelf:", e)
     with State() as st:
-        live = {str(w["id"]) for w in windows()}
+        live = {str(w["id"]) for w in niri.windows()}
         st["cubes"] = {k: v for k, v in st["cubes"].items() if k in live}
         st["twins"] = {k: v for k, v in st["twins"].items() if k in live and str(v) in live}
         st["face_of"] = {k: v for k, v in st["face_of"].items() if k in live}
@@ -430,12 +413,12 @@ def tidy_shelf():
 def cubes():
     """The windows on the shelf, newest first, with what the state knows about them (every screen's 箱
     workspace counts)."""
-    boxes = {w["id"] for w in workspaces() if w.get("name") == BOX}
+    boxes = {w["id"] for w in niri.workspaces() if w.get("name") == BOX}
     if not boxes:
         return []
     st = peek_state().get("cubes", {})
     out = []
-    for w in windows():
+    for w in niri.windows():
         if w.get("workspace_id") in boxes:
             meta = st.get(str(w["id"]), {})
             out.append(dict(w, at=meta.get("at", 0), home_ws=meta.get("ws"), was_floating=meta.get("floating"),
@@ -446,11 +429,11 @@ def cubes():
 def bring_here(w, home_ws=None, floating=False, focus=True):
     """Move a window from the shelf to its old workspace (or the one in view) and focus it."""
     if session.in_wayfire() and home_ws is None:   # Wayfire: un-minimize, to the workspace in view, focused
-        act("restore-window", "--id", str(w["id"]))
+        niri.action("restore-window", "--id", str(w["id"]))
         if floating:
             soft("move-window-to-floating", "--id", str(w["id"]))
         return
-    ws = workspaces()
+    ws = niri.workspaces()
     fo = next((x for x in ws if x.get("is_focused")), None)
     target = None
     if home_ws is not None:
@@ -460,15 +443,15 @@ def bring_here(w, home_ws=None, floating=False, focus=True):
         raise NiriError("no workspace to bring it to")
     ref = target.get("name") or str(target["idx"])
     if not soft("move-window-to-workspace", "--window-id", str(w["id"]), "--focus", "false", ref):
-        act("move-window-to-workspace", "--window-id", str(w["id"]), ref)
+        niri.action("move-window-to-workspace", "--window-id", str(w["id"]), ref)
     if floating:
         soft("move-window-to-floating", "--id", str(w["id"]))
     if focus:
-        act("focus-window", "--id", str(w["id"]))
+        niri.action("focus-window", "--id", str(w["id"]))
 
 
 def cmd_cube(_args):
-    w = focused_window()
+    w = niri.focused_window()
     if not w:
         return notify("箱 SHELF", "no window is focused")
     if shelf_ws() and w.get("workspace_id") == shelf_ws()["id"]:
@@ -510,7 +493,7 @@ def wait_new_window(before, pattern, timeout=10.0, grace=2.0):
     while time.time() < end:
         time.sleep(0.15)
         try:
-            new = [w for w in windows() if w["id"] not in before and not never(w)]
+            new = [w for w in niri.windows() if w["id"] not in before and not never(w)]
         except NiriError:
             continue
         hit = next((w for w in new if rx.match(w.get("app_id") or "")), None)
@@ -545,17 +528,17 @@ def flip_one(w, faces, quiet=False):
 
     # the twin is waiting on the shelf: bring it back instead of starting another one
     twin = peek_state().get("twins", {}).get(wid)
-    live = {x["id"]: x for x in windows()}
+    live = {x["id"]: x for x in niri.windows()}
     if twin and int(twin) in live:
         new = live[int(twin)]
-        act("focus-window", "--id", wid)
+        niri.action("focus-window", "--id", wid)
         bring_here(new, w.get("workspace_id"), w.get("is_floating"))
     else:
         launch = _face_launch(face, other, ctx)
         if isinstance(launch, str):
             return refuse(*launch.split("|", 1))
         argv, pattern = launch
-        act("focus-window", "--id", wid)          # the new window opens next to this one
+        niri.action("focus-window", "--id", wid)          # the new window opens next to this one
         spawn(argv)
         new = wait_new_window(set(live), pattern) or _already_open(w, pattern)
         if not new:
@@ -565,7 +548,7 @@ def flip_one(w, faces, quiet=False):
             soft("move-window-to-floating", "--id", str(new["id"]))
     # the face we leave: closed if nothing can be lost, else shelved next to its twin
     if close_me:
-        act("close-window", "--id", wid)
+        niri.action("close-window", "--id", wid)
     else:
         park(w, twin_of=new["id"])
     with State() as st:
@@ -575,7 +558,7 @@ def flip_one(w, faces, quiet=False):
             st["twins"][str(new["id"])] = int(wid)
         st["faces_used"][face["name"]] = other
         st["face_of"][str(new["id"])] = face["name"]   # so it flips back whatever its app id is
-    act("focus-window", "--id", str(new["id"]))
+    niri.action("focus-window", "--id", str(new["id"]))
     tidy_shelf()
     return True
 
@@ -601,7 +584,7 @@ def _face_launch(face, side, ctx):
 def _already_open(w, pattern):
     """Single-instance apps raise the window they already have: find it and bring it next to w."""
     shelf = shelf_ws()
-    new = next((x for x in windows() if x["id"] != w["id"] and re.match(pattern, x.get("app_id") or "")
+    new = next((x for x in niri.windows() if x["id"] != w["id"] and re.match(pattern, x.get("app_id") or "")
                 and (not shelf or x.get("workspace_id") != shelf["id"])), None)
     if new and new.get("workspace_id") != w.get("workspace_id"):
         bring_here(new, w.get("workspace_id"), focus=False)
@@ -610,11 +593,11 @@ def _already_open(w, pattern):
 
 def cmd_flip(args):
     faces = load_faces()
-    w = focused_window()
+    w = niri.focused_window()
     if not w:
         return notify("⇄ FLIP", "no window is focused")
     if "--column" in args or "--workspace" in args:
-        same = [x for x in windows() if x.get("workspace_id") == w.get("workspace_id") and not x.get("is_floating")]
+        same = [x for x in niri.windows() if x.get("workspace_id") == w.get("workspace_id") and not x.get("is_floating")]
         col = (w.get("layout") or {}).get("pos_in_scrolling_layout")
         if "--column" in args and col:
             same = [x for x in same if ((x.get("layout") or {}).get("pos_in_scrolling_layout") or [None])[0] == col[0]]
@@ -646,12 +629,12 @@ def cmd_below(args):
     if "--cancel" in args:
         return
     try:
-        w = focused_window()
+        w = niri.focused_window()
     except NiriError as e:
         return notify("▤ BELOW", str(e))
     if not w or w.get("is_floating") or col_of(w) is None:
         return notify("▤ BELOW", "focus a tiled window first: the next one opens under it")
-    before = {x["id"] for x in windows()}
+    before = {x["id"] for x in niri.windows()}
     notify("▤ NEXT WINDOW OPENS BELOW", f"{w.get('app_id') or 'this window'} · Mod+B again cancels")
     if os.fork():                       # the key returns at once; a child waits for the window
         return
@@ -665,7 +648,7 @@ def cmd_below(args):
         while time.time() < end and not new:
             time.sleep(0.15)
             try:
-                new = next((x for x in windows() if x["id"] not in before and not x.get("is_floating")
+                new = next((x for x in niri.windows() if x["id"] not in before and not x.get("is_floating")
                             and x.get("workspace_id") == w.get("workspace_id") and not never(x)), None)
             except NiriError as e:       # a busy compositor misses one poll: try again until the minute is up
                 log("below: window list:", e)
@@ -673,19 +656,19 @@ def cmd_below(args):
             notify("▤ BELOW", "no new window within a minute — cancelled")
             return
         time.sleep(0.2)                 # let it settle into its column
-        target = next((x for x in windows() if x["id"] == w["id"]), None)
-        new = next((x for x in windows() if x["id"] == new["id"]), None)
+        target = next((x for x in niri.windows() if x["id"] == w["id"]), None)
+        new = next((x for x in niri.windows() if x["id"] == new["id"]), None)
         if not target or not new:
             return
-        act("focus-window", "--id", str(new["id"]))
+        niri.action("focus-window", "--id", str(new["id"]))
         # it must be the column right after the target's (it is, unless focus moved meanwhile)
         tc, nc = col_of(target), col_of(new)
         if None not in (tc, nc):
             # right of it: step left until it's next to it; left of it: step right past it
             moves = nc - tc - 1 if nc > tc else tc - nc
             for _ in range(max(0, moves)):
-                act("move-column-left" if nc > tc else "move-column-right")
-        act("consume-or-expel-window-left")
+                niri.action("move-column-left" if nc > tc else "move-column-right")
+        niri.action("consume-or-expel-window-left")
         log("below:", new.get("app_id"), "under", target.get("app_id"))
     except NiriError as e:
         log("below:", e)
@@ -718,9 +701,9 @@ def enter_tui():
     subprocess.run(["pkill", "-x", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start_textbar()
     time.sleep(0.6)                # the text bar's space is reserved first
-    here = next((w["id"] for w in workspaces() if w.get("is_focused")), None)
-    mine = [w for w in windows() if w.get("workspace_id") == here and not never(w)]
-    act("x-tui-enter", "--terms", ",".join(str(w["id"]) for w in mine if is_term(w)),
+    here = next((w["id"] for w in niri.workspaces() if w.get("is_focused")), None)
+    mine = [w for w in niri.windows() if w.get("workspace_id") == here and not never(w)]
+    niri.action("x-tui-enter", "--terms", ",".join(str(w["id"]) for w in mine if is_term(w)),
         "--gui", ",".join(str(w["id"]) for w in mine if not is_term(w)))
 
 
@@ -730,7 +713,7 @@ def leave_tui():
     if subprocess.run(["pgrep", "-x", "waybar"], stdout=subprocess.DEVNULL).returncode != 0 and shutil.which("waybar"):
         wb = os.path.join(paths.runtime_dir(), "shdntw-waybar-wayfire.jsonc")
         spawn(["waybar", "-c", wb] if os.path.exists(wb) else ["waybar"])
-    act("x-tui-leave")
+    niri.action("x-tui-leave")
 
 
 MODE_NOTES = {"gui": ("窓 GUI MODE", "everything opens as windows"),
@@ -842,7 +825,7 @@ def cmd_textbar(_args):
     while True:
         cols = shutil.get_terminal_size((160, 1)).columns
         try:
-            ws, ws_win = workspaces(), {w["id"]: w for w in windows()}
+            ws, ws_win = niri.workspaces(), {w["id"]: w for w in niri.windows()}
             fo = next((w for w in ws if w.get("is_focused")), None)
             mine = sorted((w for w in ws if fo and w.get("output") == fo.get("output") and w.get("name") != BOX),
                           key=lambda w: w["idx"])
@@ -946,16 +929,11 @@ class Daemon:
     def follow_events(self):
         """Read the compositor's event stream until it ends. False when it can't be started."""
         try:
-            ev = subprocess.Popen(["niri", "msg", "--json", "event-stream"], stdout=subprocess.PIPE, text=True)
-        except OSError as e:
-            log("daemon: event stream:", e)
+            for event in niri.event_stream():
+                self.on_event(event)
+        except NiriError as e:
+            log("daemon:", e)
             return False
-        for line in ev.stdout:
-            try:
-                self.on_event(json.loads(line))
-            except ValueError:
-                continue
-        ev.wait()
         return True
 
     def run(self):

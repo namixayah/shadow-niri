@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Mapping, Optional
 
-from . import binds, paths, screens, session, settings, theme
+from . import binds, niri, paths, screens, session, settings, theme
 from .binds import kdl_str, key_id, norm_key, valid_key
 
 NIRI_TEMPLATE = binds.TEMPLATE
@@ -224,10 +224,7 @@ def apply_niri(s: Optional[Mapping] = None) -> Result:
         return Result(False, f"niri config not written: {e}")
     if session.in_niri() and shutil.which("niri"):
         # don't wait for niri's file watcher (it can miss a replaced file): load it now
-        try:
-            subprocess.run(["niri", "msg", "action", "load-config-file"], capture_output=True, timeout=5)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        niri.try_action("load-config-file")
     return Result(True, "niri config updated")
 
 
