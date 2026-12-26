@@ -61,6 +61,7 @@ issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-s
 issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
 issue gpu      SYSTEM "Black screen / Wayfire won't start on NVIDIA (driver, modeset, suspend; hybrid laptops)" "\"\$HERE_FIX/shadow-gpu\" --check" "\"\$HERE_FIX/shadow-gpu\" --fix" y
 issue audio    SYSTEM "No sound / only \"Dummy Output\" / no speakers or mic (Intel audio firmware, PipeWire)" "\"\$HERE_FIX/shadow-audio\" --check" "\"\$HERE_FIX/shadow-audio\" --fix" y
+issue defaults APPS   "Files open in nothing / a removed app (links, text, pictures, PDFs, music, video, terminal)" "! \"\$HERE_FIX/shadow-defaults\" >/dev/null" "\"\$HERE_FIX/shadow-defaults\" --fix" n
 issue theme    SYSTEM "Bar, terminal, icons or other apps not in the Paper theme (day / night)" "\"\$HERE_FIX/shadow-theme\" check >/dev/null" "\"\$HERE_FIX/shadow-theme\" apply" n
 issue qtwl     APPS   "Qt apps (OBS, VLC, KeePassXC) blurry through X11 → qt-wayland" "(pkg qt6-base && ! pkg qt6-wayland) || (pkg qt5-base && ! pkg qt5-wayland)" "fix_qtwl" y
 issue gtk3     APPS   "GTK3 windows (pavucontrol, dialogs) don't match the theme → adw-gtk3" "! pkg adw-gtk-theme || [[ \$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null) != *adw-gtk3* ]]" "fix_gtk3" y

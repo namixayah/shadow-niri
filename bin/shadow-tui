@@ -23,7 +23,8 @@ from shdntw import niri, paths, proc, session, settings, uimode  # noqa: E402
 HERE = paths.bin_dir()
 HOME = paths.HOME
 BRAND = "shdntw//sakura"
-PRISM = ["pink", "green", "cyan", "amber"]
+# Paper: one accent. The page marks are pencil, the seal red is kept for what is current or needs a look
+PRISM = ["dim", "dim", "dim", "dim"]
 ASCII = str.maketrans({"↵": "Enter", "←": "<", "→": ">", "↑": "^", "↓": "v", "▲": "!", "✓": "+",
                        "●": "*", "▏": "_", "—": "-", "…": "...", "↩": "<", "·": "-", "─": "-", "━": "=", "▌": "|"})
 
@@ -83,19 +84,20 @@ class TUI:
             bgc = -1
         except curses.error:
             bgc = curses.COLOR_BLACK
-        rich = curses.COLORS >= 256
-        pal = {"fg": (254, curses.COLOR_WHITE), "dim": (245, curses.COLOR_WHITE),
-               "ember": (202, curses.COLOR_RED), "pink": (198, curses.COLOR_MAGENTA),
-               "green": (47, curses.COLOR_GREEN), "cyan": (51, curses.COLOR_CYAN),
-               "amber": (214, curses.COLOR_YELLOW), "line": (237, curses.COLOR_WHITE)}
-        for n, (k, (c256, c8)) in enumerate(pal.items(), 1):
-            curses.init_pair(n, c256 if rich else c8, bgc)
+        # the 16 terminal colours only: kitty maps them to Paper (day or night), so the TUI turns with the
+        # theme. -1 is the terminal's own ink; 8 (bright black) its pencil; 1 the seal red
+        many = curses.COLORS >= 16
+        pencil = 8 if many else curses.COLOR_WHITE
+        pal = {"fg": -1 if bgc == -1 else curses.COLOR_WHITE, "dim": pencil,
+               "ember": curses.COLOR_RED, "pink": curses.COLOR_RED, "green": curses.COLOR_GREEN,
+               "cyan": curses.COLOR_CYAN, "amber": curses.COLOR_YELLOW, "line": pencil}
+        for n, (k, c) in enumerate(pal.items(), 1):
+            curses.init_pair(n, c, bgc)
             self.c[k] = curses.color_pair(n)
-        curses.init_pair(20, 16 if rich else curses.COLOR_BLACK, 202 if rich else curses.COLOR_RED)
-        self.c["sel"] = curses.color_pair(20) | curses.A_BOLD
-        if not rich:
+        # the selected row: ink on paper reversed, like the drawer's highlighted entry
+        self.c["sel"] = self.c["fg"] | curses.A_REVERSE
+        if not many:
             self.c["dim"] |= curses.A_DIM
-            self.c["fg"] |= curses.A_BOLD
 
     def put(self, y, x, s, attr=0, w=None):
         h, W = self.scr.getmaxyx()

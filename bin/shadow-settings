@@ -1179,14 +1179,18 @@ class NetworkPage(Page):
         self.net_list.append(label("scanning…", "dim"))
 
         def work():
-            return sh(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list",
-                       "--rescan", "yes" if rescan else "auto"], timeout=20)
+            # everything that waits on NetworkManager runs here, off the window's thread
+            raw = sh(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list",
+                      "--rescan", "yes" if rescan else "auto"], timeout=20)
+            return {"raw": raw, "status": sh([os.path.join(HERE, "shadow-wifi"), "status"]),
+                    "known": set(sh(["nmcli", "-t", "-f", "NAME", "connection", "show"]).splitlines())}
         bg(work, self.fill_wifi)
 
-    def fill_wifi(self, raw):
+    def fill_wifi(self, data):
+        raw, known = data["raw"], data["known"]
         while (c := self.net_list.get_first_child()):
             self.net_list.remove(c)
-        self.net_status.set_label(sh([os.path.join(HERE, "shadow-wifi"), "status"]) or "—")
+        self.net_status.set_label(data["status"] or "—")
         if not raw:
             self.net_list.append(label("no networks (Wi-Fi off or no adapter)", "dim"))
             return
@@ -1201,7 +1205,6 @@ class NetworkPage(Page):
             sig = int(sig) if sig.isdigit() else 0
             if ssid not in nets or inuse == "*" or sig > nets[ssid][1]:
                 nets[ssid] = (inuse == "*", sig, sec)
-        known = set(sh(["nmcli", "-t", "-f", "NAME", "connection", "show"]).splitlines())
         for ssid, (active, sig, sec) in sorted(nets.items(), key=lambda kv: (not kv[1][0], -kv[1][1])):
             bars = "▂▄▆█"[: max(1, min(4, sig // 25 + 1))]
             l1 = label(("★ " if active else "  ") + ssid, "mono-big" if not active else "ok")

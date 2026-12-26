@@ -24,9 +24,26 @@ import time
 import tty
 
 BLOCKS = " ▁▂▃▄▅▆▇█"
-# the prism palette from low to high: dim, ember, amber, pink at the very top
-RAMP = [(142, 142, 138), (232, 73, 29), (255, 179, 26), (255, 46, 136)]
-FG, DIM, EMBER = (236, 236, 232), (142, 142, 138), (232, 73, 29)
+
+
+def _hex(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _colours():
+    """Paper (lib/shdntw/theme.py): bars from pencil to ink, the seal red only at the very top."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+        from shdntw import theme
+        p = theme.palette()
+        return _hex(p["fg"]), _hex(p["dim"]), _hex(p["signal"]), _hex(p["line"])
+    except Exception:                                   # noqa: BLE001 — the visualizer runs without the theme too
+        return (26, 26, 26), (110, 105, 95), (200, 55, 29), (221, 215, 202)
+
+
+FG, DIM, EMBER, LINE = _colours()
+RAMP = [LINE, DIM, FG, EMBER]
 
 
 def rgb(c):

@@ -195,6 +195,9 @@ EOF
   update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
   xdg-mime default org.shdntw.sakura.Files.desktop inode/directory application/x-gnome-saved-search 2>/dev/null \
     || echo "  ▲ couldn't set the default file manager (xdg-utils missing?) — 修理 FIX CENTER → Folders"
+  # every other role (links, text, pictures, PDFs, music, video, archives, the terminal): only what's unset
+  # or points at a removed app — your own choices stay
+  "$HERE/bin/shadow-defaults" --fix | sed 's/^/  /' || true
   # a desktop-specific list (niri-mimeapps.list) wins over mimeapps.list: don't let an old one keep Nautilus
   for f in "$CFG/niri-mimeapps.list" "$CFG/sakura-mimeapps.list"; do
     [[ -f $f ]] && grep -q '^inode/directory=' "$f" \
@@ -265,7 +268,14 @@ EOF
   mkdir -p "$HOME/.icons/default"
   [[ -e $HOME/.icons/default/index.theme ]] || printf '[Icon Theme]\nInherits=Adwaita\n' > "$HOME/.icons/default/index.theme"
 
-  grep -q 'starship init zsh' "$HOME/.zshrc" 2>/dev/null || echo 'eval "$(starship init zsh)"' >> "$HOME/.zshrc"
+  # the shell: Paper formatting (ls / grep / man / fzf colours, written by shadow-theme) and the prompt
+  for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    [[ $rc == *zshrc && ! -e $rc ]] && ! command -v zsh >/dev/null && continue
+    grep -q 'shdntw/shell.sh' "$rc" 2>/dev/null \
+      || printf '\n# shdntw//sakura: Paper terminal formatting\n[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/shdntw/shell.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/shdntw/shell.sh"\n' >> "$rc"
+  done
+  grep -q 'starship init zsh' "$HOME/.zshrc" 2>/dev/null || { command -v zsh >/dev/null && echo 'eval "$(starship init zsh)"' >> "$HOME/.zshrc"; }
+  grep -q 'starship init bash' "$HOME/.bashrc" 2>/dev/null || echo 'command -v starship >/dev/null && eval "$(starship init bash)"' >> "$HOME/.bashrc"
   mkdir -p "$HOME/Pictures/Screenshots"
   id -nG "$USER" | grep -qw wheel || echo "  ▲ $USER isn't in wheel: sudo usermod -aG wheel $USER (needed for sudo/polkit prompts)"
 

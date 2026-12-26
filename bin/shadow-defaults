@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""shadow-defaults — which app opens what (folders, links, text, pictures, PDFs, music, video, archives,
+the terminal), for shdntw//sakura.
+
+    shadow-defaults            what is set, and what is unset or broken
+    shadow-defaults --fix      set only what is unset or points at an app that isn't installed
+    shadow-defaults --reset    set every role to shdntw//sakura's pick (the first installed app below)
+
+Your own choices stay: --fix never replaces a default that works. Written to ~/.config/mimeapps.list (what
+every desktop reads), and stale entries are taken out of the desktop-specific lists (wayfire-, niri-,
+sakura-mimeapps.list), which would win over it. The terminal goes into xdg-terminals.list, for apps that
+open a terminal (a .desktop with Terminal=true, "open in terminal").
+"""
+import configparser
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from shdntw import paths  # noqa: E402
+
+# role → (mime types, apps in order of preference: the first installed one is the pick)
+ROLES = {
+    "folders": (["inode/directory", "application/x-gnome-saved-search"],
+                ["org.shdntw.sakura.Files", "org.gnome.Nautilus", "thunar", "pcmanfm"]),
+    "browser": (["x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml"],
+                ["firefox", "org.mozilla.firefox", "librewolf", "chromium", "brave-browser", "google-chrome"]),
+    "text": (["text/plain", "text/markdown", "text/x-python", "text/x-shellscript", "application/json",
+              "application/x-yaml", "text/x-csrc", "text/x-c++src", "application/toml"],
+             ["org.gnome.TextEditor", "org.gnome.gedit", "code", "dev.zed.Zed", "nvim", "vim"]),
+    "images": (["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "image/avif", "image/bmp"],
+               ["org.gnome.Loupe", "org.gnome.eog", "imv", "feh", "swayimg", "org.kde.gwenview"]),
+    "pdf": (["application/pdf", "application/epub+zip"],
+            ["org.gnome.Papers", "org.gnome.Evince", "org.pwmt.zathura", "zathura", "okularApplication_pdf"]),
+    "video": (["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo"],
+              ["mpv", "io.mpv.Mpv", "vlc", "org.gnome.Showtime", "org.gnome.Totem"]),
+    "music": (["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/aac", "audio/mp4"],
+              ["mpv", "io.mpv.Mpv", "vlc", "org.gnome.Decibels"]),
+    "archives": (["application/zip", "application/x-tar", "application/x-7z-compressed", "application/zstd",
+                  "application/x-compressed-tar", "application/vnd.rar"],
+                 ["org.gnome.FileRoller", "xarchiver", "engrampa", "ark"]),
+    "mail": (["x-scheme-handler/mailto"], ["thunderbird", "org.mozilla.Thunderbird", "org.gnome.Geary"]),
+}
+TERMINALS = ["kitty", "foot", "org.gnome.Console", "Alacritty", "org.wezfurlong.wezterm"]
+SECTION = "Default Applications"
+DESKTOP_LISTS = ("wayfire-mimeapps.list", "niri-mimeapps.list", "sakura-mimeapps.list")
+
+
+def app_dirs():
+    data = [paths.data_home()] + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    data += ["/var/lib/flatpak/exports/share", os.path.join(paths.data_home(), "flatpak", "exports", "share")]
+    return [os.path.join(d, "applications") for d in data if d]
+
+
+def installed(desktop: str) -> bool:
+    name = desktop if desktop.endswith(".desktop") else desktop + ".desktop"
+    for d in app_dirs():
+        f = os.path.join(d, name)
+        if os.path.isfile(f):
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    body = fh.read()
+            except OSError:
+                continue
+            return not any(ln.strip() == "Hidden=true" for ln in body.splitlines())
+    return False
+
+
+def read_list(path: str) -> configparser.ConfigParser:
+    cp = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",))
+    cp.optionxform = str                           # mime types are case-sensitive
+    try:
+        cp.read(path, encoding="utf-8")
+    except (configparser.Error, OSError):
+        pass
+    return cp
+
+
+def write_list(path: str, cp: configparser.ConfigParser) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".shadow-tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for sec in cp.sections():
+            f.write(f"[{sec}]\n")
+            for k, v in cp.items(sec):
+                f.write(f"{k}={v}\n")
+            f.write("\n")
+    os.replace(tmp, path)
+
+
+def current(cp: configparser.ConfigParser, mime: str):
+    """The first installed app mimeapps.list names for mime (None: unset; "" : set but not installed)."""
+    if not cp.has_option(SECTION, mime):
+        return None
+    for d in cp.get(SECTION, mime).split(";"):
+        d = d.strip()
+        if d and installed(d):
+            return d
+    return ""
+
+
+def pick(apps):
+    return next((a + ".desktop" for a in apps if installed(a)), None)
+
+
+def terminal_list() -> str:
+    return os.path.join(paths.config_home(), "xdg-terminals.list")
+
+
+def report_and_fix(mode: str) -> int:
+    path = os.path.join(paths.config_home(), "mimeapps.list")
+    cp = read_list(path)
+    if not cp.has_section(SECTION):
+        cp.add_section(SECTION)
+    changed = problems = 0
+    for role, (mimes, apps) in ROLES.items():
+        want = pick(apps)
+        now = current(cp, mimes[0])
+        state = "unset" if now is None else ("broken (app not installed)" if now == "" else now)
+        bad = not now
+        if bad and want:                       # unset with nothing installed for it isn't something to fix
+            problems += 1
+        if want and (mode == "reset" or (mode == "fix" and bad)):
+            for m in mimes:
+                if mode == "reset" or not current(cp, m):
+                    cp.set(SECTION, m, want)
+            changed += 1
+            print(f"  ✓ {role:9} → {want}")
+        elif bad:
+            print(f"  {'▲' if want else '·'} {role:9} {state}" + (f"   (--fix sets {want})" if want else "   (no app installed for it)"))
+        else:
+            print(f"  ✓ {role:9} {now}")
+    if changed:
+        write_list(path, cp)
+    # desktop-specific lists win over mimeapps.list: take out what points at apps that are gone
+    for name in DESKTOP_LISTS:
+        f = os.path.join(paths.config_home(), name)
+        if not os.path.exists(f):
+            continue
+        dl = read_list(f)
+        stale = [k for k in (dl.options(SECTION) if dl.has_section(SECTION) else [])
+                 if current(dl, k) == ""]
+        if stale and mode in ("fix", "reset"):
+            for k in stale:
+                dl.remove_option(SECTION, k)
+            write_list(f, dl)
+            print(f"  ✓ {name}: {len(stale)} stale entr{'y' if len(stale) == 1 else 'ies'} removed")
+        elif stale:
+            problems += 1
+            print(f"  ▲ {name}: {len(stale)} entr{'y' if len(stale) == 1 else 'ies'} point at apps that aren't installed")
+    # the terminal
+    tl = terminal_list()
+    have = open(tl, encoding="utf-8").read().split() if os.path.exists(tl) else []
+    term_now = next((t for t in have if installed(t)), None)
+    term_want = pick(TERMINALS)
+    if term_want and (mode == "reset" or (mode == "fix" and not term_now)):
+        with open(tl, "w", encoding="utf-8") as f:
+            f.write(term_want + "\n")
+        print(f"  ✓ terminal  → {term_want}")
+    elif term_now:
+        print(f"  ✓ terminal  {term_now}")
+    else:
+        problems += 1
+        print("  ▲ terminal  unset" + (f"   (--fix sets {term_want})" if term_want else ""))
+    if mode == "check" and problems:
+        print(f"■ {problems} to fix: shadow-defaults --fix")
+    return 1 if (mode == "check" and problems) else 0
+
+
+def main(argv) -> int:
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    mode = "reset" if "--reset" in argv else ("fix" if "--fix" in argv else "check")
+    print("■ default apps")
+    return report_and_fix(mode)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

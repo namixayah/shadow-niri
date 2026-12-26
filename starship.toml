@@ -1,22 +1,68 @@
-# shdntw//sakura — prompt   (~/.config/starship.toml)
-add_newline = false
-format = "[▌SHADOW](bold #E8491D) $directory$git_branch$git_status$cmd_duration$character"
+# shdntw//sakura — prompt   (template for ~/.config/starship.toml, written by shadow-theme)
+# Paper: where you are in ink, everything else in pencil, the seal only for what needs a look.
+#
+#   ~/shadow-niri · main +2                                          4s
+#   ›
+add_newline = true
+format = "$directory$git_branch$git_state$git_status$python$nodejs$rust$fill$cmd_duration$status$line_break$character"
+right_format = ""
+
+[fill]
+symbol = " "
 
 [directory]
-style = "#8E8E8A"
+style = "@fg@"
+read_only = " 鍵"
+read_only_style = "@signal@"
 truncation_length = 3
-format = "[$path]($style) "
+truncation_symbol = "…/"
+format = "[$path]($style)[$read_only]($read_only_style)"
 
 [git_branch]
-format = "[// $branch](#ECECE8) "
+symbol = ""
+format = "[ · $branch]($style)"
+style = "@dim@"
+
+[git_state]
+format = "[ · $state $progress_current/$progress_total]($style)"
+style = "@gold@"
 
 [git_status]
-format = "[$all_status$ahead_behind](#FF2E88) "
+format = "[ $all_status$ahead_behind]($style)"
+style = "@signal@"
+ahead = "↑$count"
+behind = "↓$count"
+diverged = "↕$ahead_count/$behind_count"
+modified = "~$count"
+staged = "+$count"
+untracked = "?$count"
+deleted = "-$count"
+conflicted = "!$count"
+stashed = ""
+
+[python]
+format = "[ · py $version]($style)"
+style = "@dim@"
+
+[nodejs]
+format = "[ · node $version]($style)"
+style = "@dim@"
+
+[rust]
+format = "[ · rust $version]($style)"
+style = "@dim@"
 
 [cmd_duration]
 min_time = 2000
-format = "[T+$duration](#8E8E8A) "
+format = "[$duration]($style)"
+style = "@dim@"
+
+[status]
+disabled = false
+format = "[  $status]($style)"
+style = "@signal@"
 
 [character]
-success_symbol = "[❯](bold #ECECE8)"
-error_symbol = "[❯](bold #FF2E88)"
+success_symbol = "[›](@signal@)"
+error_symbol = "[›](bold @alert@)"
+vimcmd_symbol = "[‹](@fg@)"

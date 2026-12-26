@@ -94,6 +94,11 @@ needs Sound Open Firmware (`sof-firmware` / `alsa-sof-firmware`) and ALSA's use-
 | `shadow-audio --fix` | packages + firmware, PulseAudio → PipeWire, the DSP driver if the kernel picked the old one, then PipeWire on, a real output, unmuted |
 | 修理 FIX CENTER | "No sound / only Dummy Output" does the same |
 
+`shadow-defaults` says which app opens folders, links, text, pictures, PDFs, music, video, archives and
+mail, and which terminal apps open. `shadow-defaults --fix` sets only what is unset or points at an app
+that isn't installed (your own choices stay); `--reset` sets every role to shdntw//sakura's pick. The
+installer runs `--fix`, and the doctor and 修理 FIX CENTER check it.
+
 After new firmware or a driver change it says to reboot once; `shadow-doctor` shows a SOUND section.
 
 ## 画 Graphics (NVIDIA)

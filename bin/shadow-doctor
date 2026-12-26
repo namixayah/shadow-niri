@@ -242,6 +242,8 @@ fm=$(xdg-mime query default inode/directory 2>/dev/null)
 if [[ $fm == org.shdntw.sakura.Files.desktop ]]; then ok "folders open in ファイル FILES"
 else bad "folders open in ${fm:-nothing} instead of ファイル FILES"
      FIXES+=("xdg-mime default org.shdntw.sakura.Files.desktop inode/directory"); fi
+if "$REPO/bin/shadow-defaults" >/dev/null 2>&1; then ok "default apps: every role has a working app (shadow-defaults)"
+else bad "some file types open nothing or a removed app — shadow-defaults shows which"; FIXES+=("'$REPO/bin/shadow-defaults' --fix"); fi
 [[ -f $HOME/.local/share/dbus-1/services/org.freedesktop.FileManager1.service ]] \
   || note "\"show in folder\" from other apps isn't routed to ファイル FILES yet — run ./install.sh --user"
 if [[ -f /usr/share/xdg-desktop-portal/portals/shdntw.portal ]] \

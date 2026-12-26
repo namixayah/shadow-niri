@@ -32,6 +32,8 @@ FILES = [
     ("kitty/kitty.conf", os.path.join(CFG, "kitty", "kitty.conf"), ("# ", "")),
     ("hypr/hyprlock.conf", os.path.join(CFG, "hypr", "hyprlock.conf"), ("# ", "")),
     ("starship.toml", os.path.join(CFG, "starship.toml"), ("# ", "")),
+    ("btop/shdntw.theme", os.path.join(CFG, "btop", "themes", "shdntw.theme"), ("# ", "")),
+    ("shell/paper.sh", os.path.join(CFG, "shdntw", "shell.sh"), ("# ", "")),
 ]
 ICONS_SRC = os.path.join(REPO, "icons", "hicolor", "scalable", "apps")
 ICONS_DST = os.path.join(paths.data_home(), "icons", "hicolor", "scalable", "apps")
@@ -115,6 +117,31 @@ def icons(mode: str) -> int:
     return n
 
 
+def btop_conf() -> bool:
+    """btop uses the Paper theme (your other btop settings stay; btop fills in the rest itself)."""
+    f = os.path.join(CFG, "btop", "btop.conf")
+    lines = []
+    if os.path.exists(f):
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    want = {"color_theme": '"shdntw"', "theme_background": "False", "rounded_corners": "False"}
+    for k, v in want.items():
+        for i, ln in enumerate(lines):
+            if ln.split("=", 1)[0].strip() == k:
+                lines[i] = f"{k} = {v}"
+                break
+        else:
+            lines.append(f"{k} = {v}")
+    text = "\n".join(lines) + "\n"
+    old = open(f, encoding="utf-8", errors="replace").read() if os.path.exists(f) else None
+    if old == text:
+        return False
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return True
+
+
 def reload_running(changed: "set[str]") -> None:
     def quiet(argv):
         if shutil.which(argv[0]):
@@ -168,6 +195,10 @@ def apply(mode: str) -> int:
     if os.path.isdir(f"/usr/share/icons/{ic}"):
         gsettings("icon-theme", ic)
     gtk_ini(mode)
+    try:
+        btop_conf()
+    except OSError as e:
+        print(f"▲ btop.conf: {e}", file=sys.stderr)
     r = compositor.apply_all()
     reload_running(changed)
     wallpaper(mode)
