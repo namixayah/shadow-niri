@@ -165,6 +165,8 @@ fi
 if command -v plymouth >/dev/null && [[ -d /usr/share/plymouth/themes/shadow-niri ]]; then
   grep -qs '^DeviceScale=1' /etc/plymouth/plymouthd.conf \
     || { note "the splash may be doubled and blurry on this screen (no DeviceScale=1)"; FIXES+=("$BOOTFIX --plymouth"); }
+  grep -qs '^ShowDelay=0' /etc/plymouth/plymouthd.conf && grep -qs '^DeviceTimeout=' /etc/plymouth/plymouthd.conf \
+    || { note "the splash may start late or blank when the graphics driver takes over (black or frozen screen after GRUB)"; FIXES+=("$BOOTFIX --plymouth"); }
   [[ -e /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf ]] \
     || { note "the splash blanks before the login (black flash between them)"; FIXES+=("$BOOTFIX --plymouth"); }
   [[ -e /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf ]] && ok "splash: drawn for this screen, hands over to the login"

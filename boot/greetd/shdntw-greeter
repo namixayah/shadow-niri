@@ -12,6 +12,12 @@ LOG=/var/log/regreet/cage.log
 [ -d /sys/module/nvidia_drm ] && export WLR_NO_HARDWARE_CURSORS=1
 # GTK's Vulkan renderer crashes in some kiosk / driver combinations: GL is the safe default
 export GSK_RENDERER="${GSK_RENDERER:-gl}"
+# the greeter account's home is / : Mesa and GTK can't keep their shader cache there ("Failed to create
+# //.cache … Permission denied" in the log). A cache of its own keeps start-up fast and the log quiet
+CACHE=/var/cache/regreet
+{ mkdir -p "$CACHE" && [ -w "$CACHE" ]; } 2>/dev/null || CACHE=${TMPDIR:-/tmp}/regreet-cache-$(id -u)
+mkdir -p "$CACHE" 2>/dev/null
+export XDG_CACHE_HOME="$CACHE" MESA_SHADER_CACHE_DIR="$CACHE/mesa" __GL_SHADER_DISK_CACHE_PATH="$CACHE/nv"
 # the login at the desktop's size: cage can't scale its screen, so GTK does (whole steps with GDK_SCALE,
 # the rest as text size), from the panel's density (screen.sh, the desktop's rule): 1.5 on a 14" 2560×1600
 SCALE=$(sh /usr/local/lib/shdntw-sakura/screen.sh --scale 2>/dev/null || echo 1)
@@ -56,7 +62,11 @@ try() {
   rc=$?
   echo "--- exit $rc after $(( $(date +%s) - start )) s" >>"$LOG"
   [ "$rc" -eq 0 ] && exit 0
-  # ran for a while and then stopped: not a start-up problem, let greetd start it again
+  # a crash (segfault 139, abort 134, bus error 135, FPE 136) is the GPU / driver path failing — on a
+  # laptop with an NVIDIA card that appears a few seconds into the boot (a second GPU showing up, a
+  # monitor re-set) it comes ~10 s in, not at once. Any crash counts, however long it ran
+  case $rc in 134|135|136|139) return ;; esac
+  # ran for a while and then stopped normally: not a start-up problem, let greetd start it again
   [ $(( $(date +%s) - start )) -ge 10 ] && exit "$rc"
 }
 

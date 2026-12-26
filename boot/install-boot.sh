@@ -191,9 +191,15 @@ plymouth() {
   if (( ! DRY )); then
     local pc=/etc/plymouth/plymouthd.conf
     backup "$pc"; $SUDO mkdir -p /etc/plymouth; [[ -f $pc ]] || printf '[Daemon]\n' | $SUDO tee "$pc" >/dev/null
-    if grep -q '^DeviceScale=' "$pc"; then $SUDO sed -i 's/^DeviceScale=.*/DeviceScale=1/' "$pc"
-    elif grep -q '^\[Daemon\]' "$pc"; then $SUDO sed -i '/^\[Daemon\]/a DeviceScale=1' "$pc"
-    else printf '[Daemon]\nDeviceScale=1\n' | $SUDO tee -a "$pc" >/dev/null; fi
+    grep -q '^\[Daemon\]' "$pc" || printf '[Daemon]\n' | $SUDO tee -a "$pc" >/dev/null
+    # DeviceScale=1: not doubled again. ShowDelay=0: the splash takes over from GRUB's picture at once,
+    # with no black gap. DeviceTimeout=8: wait for the real graphics driver (an NVIDIA card's comes up a few
+    # seconds in) instead of starting on the firmware screen and blanking when the driver takes it over
+    local kv
+    for kv in DeviceScale=1 ShowDelay=0 DeviceTimeout=8; do
+      if grep -q "^${kv%%=*}=" "$pc"; then $SUDO sed -i "s/^${kv%%=*}=.*/$kv/" "$pc"
+      else $SUDO sed -i "/^\[Daemon\]/a $kv" "$pc"; fi
+    done
   fi
 
   # Fedora: dracut already has plymouth and early KMS in the initramfs; only Arch's mkinitcpio needs edits
