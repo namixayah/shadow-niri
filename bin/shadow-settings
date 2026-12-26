@@ -1767,6 +1767,19 @@ class App(Gtk.Application):
         self.win.present()
         return 0
 
+    def do_activate(self):
+        """Started over D-Bus (a launcher activating org.shdntw.sakura.Settings) instead of from a command
+        line: open the window too, rather than starting with nothing on screen."""
+        if not self.win:
+            gtkboot.shadow_icons()
+            try:
+                self.win = Settings(self)
+            except Exception:  # noqa: BLE001
+                GUARD.fail("設定 SETTINGS crashed while opening")
+            self.win.connect("close-request", lambda *_: (self.quit(), False)[1])
+            self.win.show_page("wallpaper")
+        self.win.present()
+
 
 if __name__ == "__main__":
     GLib.set_prgname("org.shdntw.sakura.Settings")
