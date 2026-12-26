@@ -42,6 +42,9 @@ for a in "$@"; do
 done
 
 SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
+# the chmod +x below must never count as a local edit, or the next git pull stops with "your local
+# changes would be overwritten"
+[[ -d $HERE/.git ]] && git -C "$HERE" config core.fileMode false 2>/dev/null
 chmod +x "$HERE/bin/shadow-pkg" 2>/dev/null || true
 DISTRO=$("$HERE/bin/shadow-pkg" distro)
 DISTRO_NAME=$( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-$DISTRO}" )

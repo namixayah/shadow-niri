@@ -1499,7 +1499,7 @@ class UpdatePage(Page):
                    setrow("NOW", hbox(button("CHECK", self.check), button("INSTALL", self.install, "accent-btn")),
                           "the package manager, AUR, Flatpak and firmware · Mod+U"),
                    setrow("shdntw//sakura", button("UPDATE FROM GIT", self.self_update),
-                          "git pull in the repo, re-render configs"))
+                          "get the newest version and reinstall (your own edits are kept in a stash)"))
         self.check(refresh=False)
         return vbox(section("UPDATES"), top, section("PACKAGES"), card(self.upd_list), spacing=4)
 
@@ -1537,7 +1537,7 @@ class UpdatePage(Page):
 
     def self_update(self):
         term("shadow-update", "sh", "-c",
-             f'cd "{REPO}" && git pull --ff-only && ./install.sh && bin/shadow-doctor; printf "↵ close"; read _')
+             f'"{REPO}/bin/shadow-selfupdate" && "{REPO}/bin/shadow-doctor"; printf "↵ close"; read _')
 
 
 PAGES = [WallpaperPage, AppearancePage, DisplayPage, InputPage, KeysPage, SoundPage, ArtcraftPage, NetworkPage,

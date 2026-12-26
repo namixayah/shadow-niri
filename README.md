@@ -291,6 +291,7 @@ Rebuild after changing a letter: `pip install fonttools shapely pillow && python
 | `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
 | `kitty/kitty.conf` | terminal with the `◢ SHADOW TUI` HUD strip on top |
+| `bin/shadow-selfupdate` | update shdntw//sakura from git and reinstall (Settings → UPDATE → UPDATE FROM GIT): your own edits go to a stash, files in the way to `.update-backup/`, so it never stops at "local changes would be overwritten" |
 | `bin/shadow-theme` | Paper day / night: writes the bar, notification, terminal, lock and prompt styles and the icons from their templates, sets other apps' colour scheme |
 | `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper: clock and wordmark in the shdntw sakura face, a faint 桜, prism ticks, Caps Lock warning |
 | `starship.toml` | `▌SHADOW ~/ ❯` prompt |

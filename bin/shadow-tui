@@ -236,7 +236,7 @@ class TUI:
                  ("run", [tool("shadow-update")], False)),
                 ("芸 UPDATE ARTCRAFT", "newer Craft app releases", "ember", ("run", [tool("shadow-artcraft"), "update"])),
                 (f"{BRAND} FROM GIT", "pull the theme and reinstall it", "pink",
-                 ("run", ["sh", "-c", f'cd "{os.path.dirname(HERE)}" && git pull --ff-only && ./install.sh'])),
+                 ("run", [tool("shadow-selfupdate")])),
                 ("診断 DOCTOR", "check the whole setup", "cyan", ("run", [tool("shadow-doctor")]))]
 
     def items_system(self):

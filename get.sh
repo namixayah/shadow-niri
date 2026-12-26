@@ -84,6 +84,7 @@ main() {
   if [[ -d $dir/.git ]]; then
     say "updating $dir → $branch"
     git -C "$dir" remote set-url origin "$repo" 2>/dev/null || git -C "$dir" remote add origin "$repo"
+    git -C "$dir" config core.fileMode false     # install.sh's chmod +x is not an edit
     git -C "$dir" fetch origin "$branch" || die "could not fetch $branch from $repo (offline? typo in --branch?)"
     # local edits are kept in a stash instead of blocking the update
     if [[ -n $(git -C "$dir" status --porcelain --untracked-files=no) ]]; then
@@ -98,6 +99,7 @@ main() {
   else
     say "cloning $repo ($branch) → $dir"
     git clone --depth 1 --branch "$branch" "$repo" "$dir"
+    git -C "$dir" config core.fileMode false
   fi
 
   say "installing (packages, configs, wallpapers, services)"

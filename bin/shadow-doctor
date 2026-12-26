@@ -34,6 +34,12 @@ printf '%s診断 SHADOW-DOCTOR%s  %s%s%s\n' "$W" "$Z" "$D" "$REPO" "$Z"
 
 # ------------------------------------------------------------------ 1. the repo has the apps at all
 head_ "REPO"
+if [[ -d $REPO/.git ]]; then
+  [[ $(git -C "$REPO" config core.fileMode) == false ]] || { note "permission changes count as edits here, so a git pull can refuse"; FIXES+=("git -C '$REPO' config core.fileMode false"); }
+  if [[ -n $(git -C "$REPO" -c core.fileMode=false status --porcelain --untracked-files=no 2>/dev/null) ]]; then
+    note "files in the clone were changed by hand — UPDATE FROM GIT keeps them in a stash (shadow-selfupdate)"
+  fi
+fi
 if [[ -f $REPO/bin/shadow-apps && -f $REPO/bin/shadow-settings ]]; then
   ok "app drawer + settings are in this clone ($(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$REPO" log -1 --format=%h 2>/dev/null))"
 else
