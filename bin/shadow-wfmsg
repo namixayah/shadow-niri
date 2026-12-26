@@ -223,13 +223,7 @@ def clean(w):
 
 def randr():
     """Modes and scale come from wlr-randr when it's installed (Wayfire's IPC only knows the geometry)."""
-    if not shutil.which("wlr-randr"):
-        return {}
-    try:
-        r = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=3)
-        return {o["name"]: o for o in json.loads(r.stdout)}
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return {}
+    return screens.connected()
 
 
 def niri_outputs(outs):
@@ -647,7 +641,7 @@ def apply_outputs():
     saved = screens.configured()
     rc = 0
     for name, o in randr().items():
-        cmd = ["wlr-randr", "--output", name] + _randr_args(name, o, saved.get(name) or screens.ScreenCfg(name))
+        cmd = ["wlr-randr", "--output", name] + _randr_args(screens.plan(o, saved.get(name) or screens.ScreenCfg(name)))
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         if r.returncode:
             print(f"{name}: {r.stderr.strip() or 'wlr-randr failed'}", file=sys.stderr)
@@ -655,26 +649,15 @@ def apply_outputs():
     return rc
 
 
-def _randr_args(name, o, want):
-    """wlr-randr options for one screen: o is what wlr-randr reports, want the saved ScreenCfg."""
-    if want.off:
+def _randr_args(p):
+    """wlr-randr options for one screen's Plan (screens.plan: the saved choice or the automatic scale)."""
+    if p.off:
         return ["--off"]
-    modes = o.get("modes") or []
-    cur = next((m for m in modes if m.get("current")), None) or \
-        next((m for m in modes if m.get("preferred")), None) or (modes[0] if modes else {})
     args = []
-    mode = want.mode_parts()
-    if mode:
-        w, h, hz = mode
+    if p.mode:
+        w, h, hz = p.mode
         args += ["--mode", f"{w}x{h}" + (f"@{hz:.3f}Hz" if hz else "")]
-    else:
-        w, h = int(cur.get("width") or 0), int(cur.get("height") or 0)
-    scale = want.scale
-    if scale is None:
-        ps = o.get("physical_size") or {}
-        # the density is the same whichever way the screen is turned: measure it along the panel's width
-        scale = screens.auto_scale(name, w, ps.get("width") or 0, ps.get("height") or 0)
-    return args + ["--on", "--scale", f"{scale:g}", "--transform", want.transform]
+    return args + ["--on", "--scale", f"{p.scale or 1:g}", "--transform", p.transform]
 
 
 def a_load_config(args):
@@ -694,6 +677,8 @@ def outputs_daemon():
             while True:
                 if ev.recv().get("event") == "output-added":
                     time.sleep(0.5)                       # let Wayfire finish setting the screen up
+                    # the new screen gets its own [output:…] section, so a later config reload keeps it
+                    compositor.apply_wayfire()
                     apply_outputs()
         except (WfError, OSError):
             time.sleep(3)

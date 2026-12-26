@@ -358,7 +358,13 @@ def render_wayfire(s: Mapping) -> str:
     """wayfire.ini for settings s (raises OSError when the template can't be read)."""
     with open(WF_TEMPLATE, encoding="utf-8") as f:
         # the template in the theme's colours first, then your values (an accent you picked stays as it is)
-        return _WayfireRender(s).text(theme.paint(f.read(), fonts=False).splitlines())
+        text = _WayfireRender(s).text(theme.paint(f.read(), fonts=False).splitlines())
+    # each screen's scale / mode / rotation in Wayfire's own [output:…] sections: Wayfire re-applies them on
+    # every reload of this file (any saved setting, the theme, each login), instead of resetting to scale 1
+    outs = screens.wayfire_sections(screens.plans(screens.connected() if session.in_wayfire() else {},
+                                                  screens.configured(s)))
+    return text.rstrip("\n") + ("\n\n# ---- screens (設定 SETTINGS → DISPLAY; automatic scale from pixel density)\n"
+                                 + outs + "\n" if outs else "\n")
 
 
 def apply_screens() -> Result:
