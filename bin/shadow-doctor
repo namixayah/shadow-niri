@@ -271,12 +271,21 @@ fi
 
 # ------------------------------------------------------------------ 4c. graphics card
 head_ "GPU"
-while IFS= read -r l; do note "${l#  }"; done < <("$REPO/bin/shadow-gpu" 2>/dev/null | grep -E '^  card[0-9]')
+while IFS='|' read -r name drv; do
+  [[ -n $name ]] && note "$name · driver: $drv"
+done < <("$REPO/bin/shadow-gpu" --names 2>/dev/null)
 while IFS='|' read -r id what _; do
   [[ -z $id ]] && continue
-  case $id in reboot|virtual|legacy|nouveau) note "$what" ;; *) bad "$what" ;; esac
+  case $id in reboot|virtual|legacy|nouveau|unbound) note "$what" ;; *) bad "$what" ;; esac
 done < <("$REPO/bin/shadow-gpu" --list 2>/dev/null)
 if "$REPO/bin/shadow-gpu" --check 2>/dev/null; then FIXES+=("'$REPO/bin/shadow-gpu' --fix")
+elif "$REPO/bin/shadow-gpu" --names 2>/dev/null | grep -q '|nvidia$'; then
+  # the driver is in: check each piece of it (modeset, nvidia-smi, GBM / EGL, DKMS, suspend)
+  while IFS= read -r l; do
+    case $l in *✗*) bad "${l#*✗ }" ;; esac
+  done < <(NO_COLOR=1 "$REPO/bin/shadow-gpu" --verify 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+  "$REPO/bin/shadow-gpu" --verify >/dev/null 2>&1 && ok "NVIDIA driver checked: every piece is in place" \
+    || FIXES+=("'$REPO/bin/shadow-gpu' --verify   # then: '$REPO/bin/shadow-gpu' --fix, or reboot")
 elif [[ -e /dev/dri ]] || [[ -n $(ls "${SHADOW_SYSFS:-/sys}"/class/drm 2>/dev/null) ]]; then ok "graphics driver ready for Wayfire"; fi
 
 # ------------------------------------------------------------------ 4d. sound

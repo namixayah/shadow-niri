@@ -1444,11 +1444,16 @@ class SystemPage(Page):
             os_name = sh(". /etc/os-release && echo \"$PRETTY_NAME\"")
             mem = sh("free -h | awk '/^Mem/{print $3\" / \"$2}'")
             pk = sh("{ pacman -Qq 2>/dev/null || rpm -qa 2>/dev/null; } | wc -l")
-            gpu = sh("lspci 2>/dev/null | grep -iE 'vga|3d' | head -n1 | cut -d: -f3-")
+            # every graphics card, not only the first (on a hybrid laptop that's the built-in one and the
+            # NVIDIA card went missing), including one that has no driver yet
+            gpus = [ln.split("|", 1) for ln in sh([os.path.join(HERE, "shadow-gpu"), "--names"]).splitlines() if "|" in ln]
+            gpu_rows = [(f"GPU {i}" if len(gpus) > 1 else "GPU",
+                         name + ("  · no driver — FIX CENTER → GPU" if drv == "none" else f"  · {drv}"))
+                        for i, (name, drv) in enumerate(gpus, 1)] or [("GPU", "")]
             cpu = sh("awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo")
             return [("HOST", os.uname().nodename), ("OS", os_name), ("KERNEL", os.uname().release),
                     (("WAYFIRE", sh(["wayfire", "--version"])) if IN_WF
-                     else ("NIRI", sh(["niri", "--version"]))), ("CPU", cpu), ("GPU", gpu.strip()), ("MEMORY", mem),
+                     else ("NIRI", sh(["niri", "--version"]))), ("CPU", cpu), *gpu_rows, ("MEMORY", mem),
                     ("PACKAGES", pk), ("UPTIME", sh(["uptime", "-p"]).replace("up ", "")),
                     ("shdntw//sakura", sh(["git", "-C", REPO, "log", "-1", "--format=%h %cs"]) or REPO)]
 

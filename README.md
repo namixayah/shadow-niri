@@ -105,6 +105,9 @@ and newer cards are covered: RTX 20xx–50xx and the RTX A-series, e.g. the RTX 
 |---|---|
 | `shadow-gpu` | the cards, their drivers and what's wrong (nothing changes) |
 | `shadow-gpu --fix` | driver packages, module options (modeset, fbdev, video memory kept over suspend), the boot image, NVIDIA's suspend services |
+| `shadow-gpu --verify` | checks each piece after setup: driver bound to the card, modeset, nvidia-smi, kernel module and libraries the same version, GBM and EGL for Wayland, DKMS, early loading, suspend services |
+| `shadow-gpu --official` | NVIDIA's own driver from nvidia.com instead of the packages (run from a text console, Ctrl+Alt+F3). Checks first (supported card, driver not in use, kernel headers, free space, Secure Boot), checks the download, rolls back to the packages if it fails, and uses DKMS so kernel updates rebuild it. `--official FILE.run` uses a driver you downloaded |
+| `shadow-gpu --packages` | back from the nvidia.com driver to the Arch / Fedora packages |
 | `shadow-gpu run APP` | on a hybrid laptop: run APP on the NVIDIA card (games, Blender, ArtCraft Studio) |
 | 修理 FIX CENTER | "Black screen / Wayfire won't start on NVIDIA" does the same |
 
@@ -112,6 +115,10 @@ At login the session asks `shadow-gpu --env` what this machine needs. A hybrid l
 NVIDIA) draws the desktop on the built-in GPU, with screens wired to the NVIDIA card still working. A
 desktop with only NVIDIA gets NVIDIA's GBM and software cursors, and a VM draws in software. Cards older than
 Turing need NVIDIA's legacy driver, which `shadow-gpu` names but doesn't install.
+
+Cards are read from the PCI bus, so a card with no driver yet still shows up, in `shadow-gpu`,
+`shadow-doctor` and Settings → ABOUT (every card, not only the first).
+
 ## Palette — prism
 
 Charcoal, one ember accent, and the four glass panels of the prism mockup. Default wallpaper:
