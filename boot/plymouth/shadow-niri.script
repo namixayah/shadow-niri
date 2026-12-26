@@ -2,6 +2,10 @@
 # prism: four tilted glass panels around an ember core, a spinning dashed ring with an ember arc, the wordmark,
 # a thin progress line, and a bullet box for the disk passphrase.
 
+# S: the screen's size against the 1920×1080 the theme was laid out for. boot/install-boot.sh renders the
+# pictures at that size (sharp, not stretched) and writes it here; plymouthd.conf has DeviceScale=1.
+S = @SCALE@;
+
 Window.SetBackgroundTopColor(0.078, 0.078, 0.078);
 Window.SetBackgroundBottomColor(0.078, 0.078, 0.078);
 
@@ -21,23 +25,23 @@ ring.angle = 0;
 # --- wordmark -----------------------------------------------------------
 mark.image = Image("wordmark.png");
 mark.sprite = Sprite(mark.image);
-mark.sprite.SetPosition(cx - mark.image.GetWidth() / 2, cy + 175, 3);
+mark.sprite.SetPosition(cx - mark.image.GetWidth() / 2, cy + 175 * S, 3);
 
 # --- progress line ------------------------------------------------------
-bar.w = 600;
+bar.w = Math.Int(600 * S);
 bar.x = cx - bar.w / 2;
 bar.y = Window.GetY() + Window.GetHeight() * 0.815;
-bar.bg = Sprite(Image("bar_bg.png").Scale(bar.w, 2));
+bar.bg = Sprite(Image("bar_bg.png").Scale(bar.w, Math.Int(2 * S)));
 bar.bg.SetPosition(bar.x, bar.y, 3);
 bar.fg.image = Image("bar_fg.png");
 bar.fg.sprite = Sprite();
 bar.fg.sprite.SetPosition(bar.x, bar.y, 4);
 
 fun text_image(t, r, g, b) {
-  return Image.Text(t, r, g, b, 1, "JetBrains Mono 11");
+  return Image.Text(t, r, g, b, 1, "JetBrains Mono " + Math.Int(11 * S));
 }
 status.sprite = Sprite();
-status.sprite.SetPosition(bar.x, bar.y + 14, 4);
+status.sprite.SetPosition(bar.x, bar.y + 14 * S, 4);
 pct.sprite = Sprite();
 
 fun set_status(t) {
@@ -62,23 +66,23 @@ Plymouth.SetRefreshFunction(refresh_cb);
 fun progress_cb(duration, progress) {
   w = Math.Int(bar.w * progress);
   if (w < 1) w = 1;
-  bar.fg.sprite.SetImage(bar.fg.image.Scale(w, 2));
+  bar.fg.sprite.SetImage(bar.fg.image.Scale(w, Math.Int(2 * S)));
   p = Math.Int(progress * 100);
   # percent from digit pictures: right-aligned at the end of the line
   d[0] = Math.Int(p / 100); d[1] = Math.Int(p / 10) % 10; d[2] = p % 10;
   first = 2; if (p >= 10) first = 1; if (p >= 100) first = 0;
-  x = bar.x + bar.w - 16 * (4 - first);
+  x = bar.x + bar.w - 16 * S * (4 - first);
   for (i = 0; i < 3; i++) {
     if (!digit[i]) digit[i] = Sprite();
     if (i < first) digit[i].SetOpacity(0);
     else {
       digit[i].SetImage(Image("d" + d[i] + ".png"));
-      digit[i].SetPosition(x + 16 * (i - first), bar.y + 14, 4);
+      digit[i].SetPosition(x + 16 * S * (i - first), bar.y + 14 * S, 4);
       digit[i].SetOpacity(1);
     }
   }
   pct.sprite.SetImage(Image("dpct.png"));
-  pct.sprite.SetPosition(bar.x + bar.w - 16, bar.y + 14, 4);
+  pct.sprite.SetPosition(bar.x + bar.w - 16 * S, bar.y + 14 * S, 4);
 }
 Plymouth.SetBootProgressFunction(progress_cb);
 
@@ -98,11 +102,11 @@ fun hide_prompt() {
 }
 
 fun password_cb(prompt_text, count) {
-  py = cy + 230;
+  py = cy + 230 * S;
   # (no CJK here: the initramfs usually carries no Japanese font)
   pimg = Image("decrypt.png");
   prompt.sprite.SetImage(pimg);
-  prompt.sprite.SetPosition(cx - 120, py - 22, 5);
+  prompt.sprite.SetPosition(cx - 120 * S, py - 22 * S, 5);
   prompt.sprite.SetOpacity(1);
   # which disk is asking (free text): small, under the heading
   if (!pdisk.sprite) pdisk.sprite = Sprite();
@@ -111,15 +115,15 @@ fun password_cb(prompt_text, count) {
   pdisk.sprite.SetPosition(cx - dimg.GetWidth() / 2, py, 5);
   pdisk.sprite.SetOpacity(1);
   box.sprite.SetImage(box.image);
-  box.sprite.SetPosition(cx - box.image.GetWidth() / 2, py + 26, 5);
+  box.sprite.SetPosition(cx - box.image.GetWidth() / 2, py + 26 * S, 5);
   box.sprite.SetOpacity(1);
   for (i = 0; bullets[i]; i++) bullets[i].SetOpacity(0);
   shown = count; if (shown > 20) shown = 20;
-  start = cx - (shown * 20) / 2;
+  start = cx - (shown * 20 * S) / 2;
   for (i = 0; i < shown; i++) {
     if (!bullets[i]) bullets[i] = Sprite();
     if (i == shown - 1) bullets[i].SetImage(bullet.last); else bullets[i].SetImage(bullet.image);
-    bullets[i].SetPosition(start + i * 20 + 6, py + 26 + box.image.GetHeight() / 2 - 4, 6);
+    bullets[i].SetPosition(start + (i * 20 + 6) * S, py + 26 * S + box.image.GetHeight() / 2 - 4 * S, 6);
     bullets[i].SetOpacity(1);
   }
   set_status_img("st_pass");

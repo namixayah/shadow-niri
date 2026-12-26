@@ -12,11 +12,18 @@ LOG=/var/log/regreet/cage.log
 [ -d /sys/module/nvidia_drm ] && export WLR_NO_HARDWARE_CURSORS=1
 # GTK's Vulkan renderer crashes in some kiosk / driver combinations: GL is the safe default
 export GSK_RENDERER="${GSK_RENDERER:-gl}"
+# the login at the desktop's size: cage can't scale its screen, so GTK does (whole steps with GDK_SCALE,
+# the rest as text size), from the panel's density (screen.sh, the desktop's rule): 1.5 on a 14" 2560×1600
+SCALE=$(sh /usr/local/lib/shdntw-sakura/screen.sh --scale 2>/dev/null || echo 1)
+eval "$(awk -v s="${SCALE:-1}" 'BEGIN { i = (s >= 2) ? 2 : 1; printf "export GDK_SCALE=%d GDK_DPI_SCALE=%.3f\n", i, s / i }')"
 # session list: /usr/local/share first, where niri's entry is hidden (it's only Wayfire's fallback)
 export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 # shown on the console when the login can't start at all (the cursor is hidden by the quiet boot)
 show_error() {
+  # the splash may have left the screen in picture mode (it keeps its last frame for the login): back to
+  # text, or nothing printed here would show
+  python3 -c 'import fcntl, sys; fcntl.ioctl(sys.stdout.fileno(), 0x4B3A, 0)' 2>/dev/null || true
   printf '\033[?25h\033[H\033[2J'
   printf '\n  shdntw//sakura — the login screen could not start\n\n  %s\n\n' "$1"
   printf '  Last lines of %s:\n\n' "$LOG"
@@ -36,6 +43,12 @@ if command -v busctl >/dev/null 2>&1 && ! busctl --system status org.freedesktop
   show_error "AccountsService isn't installed — ReGreet can't list the users (sudo dnf install accountsservice)"
 fi
 
+# a GPU start that failed on an earlier boot fails again: go straight to software rendering (no ~5 s
+# failed start each boot). The note names the kernel, so a new kernel or driver gets the GPU tried again
+SOFT=/var/lib/regreet/.software-rendering
+SOFTENV="WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1"
+kernel=$(uname -r)
+
 try() {
   echo "--- $(date '+%F %T') shdntw-greeter: $*" >>"$LOG"
   start=$(date +%s)
@@ -47,7 +60,12 @@ try() {
   [ $(( $(date +%s) - start )) -ge 10 ] && exit "$rc"
 }
 
-try env
-# failed straight away: software rendering for both cage (wlroots) and GTK
-try env WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+if [ "$(cat "$SOFT" 2>/dev/null)" != "$kernel" ]; then
+  try env
+  # failed straight away: software rendering for both cage (wlroots) and GTK, and remember that
+  echo "$kernel" >"$SOFT" 2>/dev/null
+fi
+# shellcheck disable=SC2086
+try env $SOFTENV
+rm -f "$SOFT" 2>/dev/null
 show_error "cage / ReGreet stopped right away, with the GPU and with software rendering"

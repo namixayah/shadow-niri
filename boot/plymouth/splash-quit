@@ -1,0 +1,8 @@
+#!/bin/sh
+# shdntw//sakura — how the splash ends (plymouth-quit.service, see plymouth-quit.conf): keep its last
+# picture up when greetd is about to draw the login over it, quit normally otherwise.
+if systemctl list-jobs --no-legend 2>/dev/null | grep -q ' greetd\.service ' \
+   || systemctl -q is-active greetd.service 2>/dev/null; then
+  exec plymouth quit --retain-splash
+fi
+exec plymouth quit

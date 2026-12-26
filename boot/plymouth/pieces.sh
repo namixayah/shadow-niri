@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds the Plymouth theme's images into $1 from SVG.
+# Builds the Plymouth theme's images into $1 from SVG, at $2 times their 1920×1080 size (default 1),
+# so a 2560×1600 panel gets sharp pictures instead of stretched ones.
 set -euo pipefail
-out=$1; mkdir -p "$out"
-png() { rsvg-convert -o "$out/$1.png" /dev/stdin; }
+out=$1; zoom=${2:-1}; mkdir -p "$out"
+png() { rsvg-convert -z "$zoom" -o "$out/$1.png" /dev/stdin; }
 
 cat <<'EOF' | png frame
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">

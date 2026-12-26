@@ -34,6 +34,15 @@ pkg_hook() {   # pkg_hook NAME.hook PACKAGE-GLOB SCRIPT
 backup() { if [[ -f $1 ]]; then run $SUDO cp -p "$1" "$1.shadow-bak-$STAMP"; fi; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
+# the screen GRUB, the splash and the login are drawn for (boot/screen.sh: the built-in panel's native mode),
+# and F, its height against the 1920×1080 the pictures were laid out for (never below 1)
+read -r SCREEN_W SCREEN_H _ _ SCREEN_SCALE < <(sh "$HERE/screen.sh")
+F=$(awk -v h="$SCREEN_H" 'BEGIN { f = h / 1080; if (f < 1) f = 1; printf "%.3f", f }')
+# a 16:9 picture that covers the screen without stretching: BG_W × BG_H (cropped to the screen)
+BG_W=$SCREEN_W; BG_H=$SCREEN_H
+if (( SCREEN_W * 9 < SCREEN_H * 16 )); then BG_W=$(( SCREEN_H * 16 / 9 )); else BG_H=$(( SCREEN_W * 9 / 16 )); fi
+echo "■ screen ${SCREEN_W}×${SCREEN_H} (pictures ×$F, desktop scale $SCREEN_SCALE)"
+
 pkgi librsvg ttf-jetbrains-mono
 
 # the shdntw sakura face: the GRUB background and menu, the splash pictures and the login screen are
@@ -57,37 +66,48 @@ grub() {
   # Fedora: GRUB reads its theme from /boot (often its own partition), not /usr
   [[ $DISTRO == fedora ]] && dest=/boot/grub2/themes/shadow-niri
   mkdir -p "$TMP/grub"
-  cp "$HERE/grub/theme.txt" "$TMP/grub/"
+  # drawn for this screen's own resolution (a 2560×1600 panel got a stretched 1920×1080 picture and tiny
+  # text): the background at its size, the fonts and rows scaled by height / 1080
+  local W=$SCREEN_W H=$SCREEN_H
+  sz() { awk -v n="$1" -v f="$F" 'BEGIN { v = int(n * f + 0.5); if (v < n) v = n; print v }'; }
+  sed -e "s/ShadowMono Regular 16/ShadowMono Regular $(sz 16)/; s/Shdntw Regular 16/Shdntw Regular $(sz 16)/g" \
+      -e "s/Shdntw Regular 12/Shdntw Regular $(sz 12)/; s/item_height = 44/item_height = $(sz 44)/" \
+      -e "s/item_padding = 18/item_padding = $(sz 18)/; s/item_spacing = 6/item_spacing = $(sz 6)/" \
+      -e "s/^  height = 2$/  height = $(sz 2)/" "$HERE/grub/theme.txt" > "$TMP/grub/theme.txt"
+  local BW=$BG_W BH=$BG_H          # GRUB crops it to the screen (desktop-image-scale-method: crop)
   # the wallpaper names this system: "FEDORA LINUX 45", "ARCH LINUX // ROLLING"
   local target; target=$( . /etc/os-release 2>/dev/null; echo "${NAME:-Linux} ${VERSION_ID:-// ROLLING}" | tr '[:lower:]' '[:upper:]')
   sed "s|@DISTRO@|${target//&/and}|" "$HERE/grub/background.svg" > "$TMP/grub/background.svg"
-  rsvg-convert -w 1920 -h 1080 -o "$TMP/grub/background.png" "$TMP/grub/background.svg"
+  rsvg-convert -w "$BW" -h "$BH" -o "$TMP/grub/background.png" "$TMP/grub/background.svg"
   rm -f "$TMP/grub/background.svg"
   bash "$HERE/grub/pieces.sh" "$TMP/grub"
   # the console's background (what shows the moment an entry boots, and behind C / E): the wallpaper, dimmed
   printf '%s\n' '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080">' \
     '<image width="1920" height="1080" xlink:href="background.png"/>' \
     '<rect width="1920" height="1080" fill="#0E0E0E" fill-opacity=".62"/></svg>' > "$TMP/grub/terminal-bg.svg"
-  rsvg-convert -w 1920 -h 1080 -o "$TMP/grub/terminal-bg.png" "$TMP/grub/terminal-bg.svg" \
+  rsvg-convert -w "$BW" -h "$BH" -o "$TMP/grub/terminal-bg.png" "$TMP/grub/terminal-bg.svg" \
     || cp "$TMP/grub/background.png" "$TMP/grub/terminal-bg.png"
   rm -f "$TMP/grub/terminal-bg.svg"
   font=$(fc-match -f '%{file}' 'JetBrains Mono:style=Regular')
-  for s in 12 16 18; do $MKFONT -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
+  for s in $(sz 12) $(sz 16) $(sz 18); do $MKFONT -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
   # the shdntw sakura face for the menu (Latin + arrows/shapes only: GRUB loads the whole font into memory)
   local face="$HERE/../fonts/shdntw-sakura/ShdntwSakura-Regular.ttf"
-  for s in 12 16; do
+  for s in $(sz 12) $(sz 16); do
     $MKFONT -n Shdntw -s "$s" -r 0x20-0x7E,0xA0-0x17F,0x2010-0x2027,0x2190-0x21FF,0x25A0-0x25FF \
       -o "$TMP/grub/shdntw-$s.pf2" "$face" 2>/dev/null \
       || $MKFONT -n Shdntw -s "$s" -o "$TMP/grub/shdntw-$s.pf2" "$font"    # same name, JetBrains Mono
   done
   run $SUDO mkdir -p "$dest"
   run $SUDO rm -f "$dest"/terminal_{c,n,s,e,w,ne,nw,se,sw}.png      # the old console box (the black square)
+  run $SUDO rm -f "$dest"/*.pf2                                      # fonts of an earlier size
   run $SUDO cp -r "$TMP/grub/." "$dest/"
   # GRUB skips GRUB_BACKGROUND when there's a theme: this sets the console's background after the theme
   run $SUDO install -Dm755 "$HERE/grub/06_shdntw_background" /etc/grub.d/06_shdntw_background
   backup /etc/default/grub
   run $SUDO sed -i -E '/^#?GRUB_THEME=/d; /^#?GRUB_GFXMODE=/d; /^#?GRUB_GFXPAYLOAD_LINUX=/d' /etc/default/grub
-  (( DRY )) || printf 'GRUB_THEME="%s/theme.txt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\n' "$dest" | $SUDO tee -a /etc/default/grub >/dev/null
+  # the panel's native mode first (sharp), auto if the firmware doesn't offer it; keep: the kernel and the
+  # splash take over that mode as it is, so the screen doesn't blank and re-light between them
+  (( DRY )) || printf 'GRUB_THEME="%s/theme.txt"\nGRUB_GFXMODE=%sx%s,auto\nGRUB_GFXPAYLOAD_LINUX=keep\n' "$dest" "$W" "$H" | $SUDO tee -a /etc/default/grub >/dev/null
   # a text-mode menu never shows the theme (Fedora sets GRUB_TERMINAL_OUTPUT="console"): graphics instead
   if grep -qE '^GRUB_TERMINAL(_OUTPUT)?="?console"?' /etc/default/grub; then
     run $SUDO sed -i -E 's/^(GRUB_TERMINAL(_OUTPUT)?)="?console"?/\1="gfxterm"/' /etc/default/grub
@@ -142,15 +162,31 @@ kernel_params() {
 }
 
 # ---------------------------------------------------------------- Plymouth
+boot_gpu_is_nvidia() {   # the card the firmware boots on (boot_vga) is NVIDIA's
+  local d; for d in /sys/bus/pci/devices/*; do
+    [[ $(cat "$d/boot_vga" 2>/dev/null) == 1 && $(cat "$d/vendor" 2>/dev/null) == 0x10de ]] && return 0
+  done
+  return 1
+}
 plymouth() {
   ask "Install the Plymouth splash (adds the plymouth hook to mkinitcpio and 'quiet splash' to the kernel line)?" || return 0
   pkgi plymouth
   local dest=/usr/share/plymouth/themes/shadow-niri
   mkdir -p "$TMP/ply"
-  cp "$HERE/plymouth/shadow-niri.plymouth" "$HERE/plymouth/shadow-niri.script" "$TMP/ply/"
-  bash "$HERE/plymouth/pieces.sh" "$TMP/ply"
+  cp "$HERE/plymouth/shadow-niri.plymouth" "$TMP/ply/"
+  # pictures at the screen's size, and the script told that size (S): sharp on a HiDPI panel
+  sed "s/@SCALE@/$F/" "$HERE/plymouth/shadow-niri.script" > "$TMP/ply/shadow-niri.script"
+  bash "$HERE/plymouth/pieces.sh" "$TMP/ply" "$F"
   run $SUDO mkdir -p "$dest"
   run $SUDO cp -r "$TMP/ply/." "$dest/"
+  # plymouth would double the pictures again on a HiDPI screen (blurry): they are already drawn for it
+  if (( ! DRY )); then
+    local pc=/etc/plymouth/plymouthd.conf
+    backup "$pc"; $SUDO mkdir -p /etc/plymouth; [[ -f $pc ]] || printf '[Daemon]\n' | $SUDO tee "$pc" >/dev/null
+    if grep -q '^DeviceScale=' "$pc"; then $SUDO sed -i 's/^DeviceScale=.*/DeviceScale=1/' "$pc"
+    elif grep -q '^\[Daemon\]' "$pc"; then $SUDO sed -i '/^\[Daemon\]/a DeviceScale=1' "$pc"
+    else printf '[Daemon]\nDeviceScale=1\n' | $SUDO tee -a "$pc" >/dev/null; fi
+  fi
 
   # Fedora: dracut already has plymouth and early KMS in the initramfs; only Arch's mkinitcpio needs edits
   if [[ -f /etc/mkinitcpio.conf ]]; then
@@ -181,12 +217,19 @@ plymouth() {
   # kernel line: splash on, boot text off (otherwise kernel / udev messages draw over the splash);
   # logo.nologo: no Tux penguins in the corner before the splash starts
   KPARAMS+=(logo.nologo)
+  # the splash on the firmware's screen (simpledrm) from the first second, instead of a black gap until the
+  # GPU driver loads. Not when an NVIDIA card drives the screen: its driver takes the screen over later.
+  if ! boot_gpu_is_nvidia; then KPARAMS+=(plymouth.use-simpledrm); fi
   kernel_params "${KPARAMS[@]}"
   # no Arch logo anywhere in the boot: plymouth's own themes get the shdntw//sakura mark instead, and a
   # pacman hook keeps it that way after plymouth updates
   run $SUDO install -Dm755 "$HERE/plymouth/hide-arch-logo.sh" /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
   pkg_hook "$HERE/plymouth/85-shdntw-plymouth-logo.hook" 'plymouth*' /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
   run $SUDO /usr/local/lib/shdntw-sakura/hide-arch-logo.sh
+  # splash → login without a black flash or console text between them
+  run $SUDO install -Dm755 "$HERE/plymouth/splash-quit" /usr/local/lib/shdntw-sakura/splash-quit
+  run $SUDO install -Dm644 "$HERE/plymouth/plymouth-quit.conf" /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf
+  (( DRY )) || $SUDO systemctl daemon-reload 2>/dev/null || true
   run $SUDO plymouth-set-default-theme -R shadow-niri    # -R rebuilds the initramfs (mkinitcpio / dracut)
 }
 
@@ -221,7 +264,7 @@ greetd() {
     fi
     if (( DRY )) || { command -v regreet >/dev/null && command -v cage >/dev/null; }; then
       mkdir -p "$TMP/login"
-      if rsvg-convert -w 1920 -h 1080 -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"; then
+      if rsvg-convert -w "$BG_W" -h "$BG_H" -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"; then
         run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
       else
         echo "  ▲ couldn't render the login picture — ReGreet shows a plain background"
@@ -249,18 +292,18 @@ greetd() {
     echo "  login: tuigreet on the console (no picture: a text console can't show one)"
   fi
   run $SUDO install -Dm755 "$HERE/greetd/shdntw-greeter" /usr/local/bin/shdntw-greeter
+  # the greeter sizes the login for the screen with the same rule as the desktop
+  run $SUDO install -Dm755 "$HERE/screen.sh" /usr/local/lib/shdntw-sakura/screen.sh
   # (it used to live in /usr/local/lib, where SELinux may refuse to run it as a program)
   [[ -e /usr/local/lib/shdntw-sakura/shdntw-greeter ]] && run $SUDO rm -f /usr/local/lib/shdntw-sakura/shdntw-greeter
   # 桜 the Wayfire session, the only entry in the login list (niri stays installed, hidden, as its fallback)
   run $SUDO install -Dm755 "$HERE/../wayfire/shdntw-wayfire-session" /usr/local/bin/shdntw-wayfire-session
   run $SUDO install -Dm644 "$HERE/../wayfire/shdntw-wayfire.desktop" /usr/share/wayland-sessions/shdntw-wayfire.desktop
   run $SUDO sh "$HERE/only-wayfire.sh"
-  # the login comes after the splash, not on top of it (greetd on tty1 used to cut the splash short)
+  # after the splash, and tty1 taken from getty / Fedora's kmscon (see greetd/greetd-splash.conf)
   run $SUDO install -d /etc/systemd/system/greetd.service.d
-  # Fedora's console is kmscon (a userspace console that holds the GPU, logins show "pts/0"): on tty1 it
-  # keeps /dev/dri/card0 busy and the login screen gets a black screen. greetd takes tty1 from it.
-  (( DRY )) || printf '[Unit]\nAfter=plymouth-quit-wait.service\nConflicts=getty@tty1.service autovt@tty1.service kmsconvt@tty1.service kmscon@tty1.service\nAfter=getty@tty1.service autovt@tty1.service kmsconvt@tty1.service kmscon@tty1.service\n' \
-    | $SUDO tee /etc/systemd/system/greetd.service.d/shadow-splash.conf >/dev/null
+  run $SUDO install -Dm644 "$HERE/greetd/greetd-splash.conf" /etc/systemd/system/greetd.service.d/shadow-splash.conf
+  (( DRY )) || $SUDO systemctl daemon-reload 2>/dev/null || true
   # switch off the current display manager. `systemctl show display-manager.service` names the unit
   # itself when there is none (a fresh Arch install), so read the alias link instead.
   local dm=""

@@ -136,6 +136,26 @@ else
   else ok "login: tuigreet on the console"; fi
 fi
 
+# ------------------------------------------------------------------ 4b2. boot chain (GRUB → splash → login)
+head_ "BOOT"
+BOOTFIX="rootrun bash '$REPO/boot/install-boot.sh' --yes"
+if [[ -f /etc/default/grub ]] && grep -qs 'shadow-niri/theme.txt' /etc/default/grub; then
+  if grep -qE '^GRUB_GFXPAYLOAD_LINUX=keep' /etc/default/grub; then ok "GRUB: theme, and the screen mode kept into the splash"
+  else bad "GRUB doesn't keep its screen mode — the screen blanks between GRUB and the splash"; FIXES+=("$BOOTFIX --grub"); fi
+  read -r sw sh_ _ _ _ < <(sh "$REPO/boot/screen.sh")
+  grep -qE "^GRUB_GFXMODE=${sw}x${sh_}" /etc/default/grub \
+    || { note "GRUB isn't drawn for this ${sw}×${sh_} screen (small or blurry menu)"; FIXES+=("$BOOTFIX --grub"); }
+fi
+if command -v plymouth >/dev/null && [[ -d /usr/share/plymouth/themes/shadow-niri ]]; then
+  grep -qs '^DeviceScale=1' /etc/plymouth/plymouthd.conf \
+    || { note "the splash may be doubled and blurry on this screen (no DeviceScale=1)"; FIXES+=("$BOOTFIX --plymouth"); }
+  [[ -e /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf ]] \
+    || { note "the splash blanks before the login (black flash between them)"; FIXES+=("$BOOTFIX --plymouth"); }
+  [[ -e /etc/systemd/system/plymouth-quit.service.d/shadow-retain.conf ]] && ok "splash: drawn for this screen, hands over to the login"
+fi
+[[ -e /var/lib/regreet/.software-rendering ]] \
+  && note "the login screen starts with software rendering (its GPU start failed on this kernel)"
+
 # ------------------------------------------------------------------ 4c. 端窓 hybrid layer
 head_ "HYBRID"
 for f in sakura sakura-wm shdntw-hybrid shdntw-tui; do
