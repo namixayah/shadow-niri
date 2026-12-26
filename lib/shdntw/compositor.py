@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Mapping, Optional
 
-from . import binds, paths, screens, session, settings
+from . import binds, paths, screens, session, settings, theme
 from .binds import kdl_str, key_id, norm_key, valid_key
 
 NIRI_TEMPLATE = binds.TEMPLATE
@@ -144,7 +144,7 @@ def _niri_line_values(s: Mapping, version: Optional["tuple[int, int]"]) -> Dict[
         "focus_follows_mouse": flag(s.get("focus_follows_mouse"), 'focus-follows-mouse max-scroll-amount="0%"'),
         "gaps": f"gaps {clamp_num(ap.get('gaps'), 0, 64)}",
         "ring_width": f"width {clamp_num(ap.get('ring_width'), 0, 8)}",
-        "accent": f"active-color {kdl_str(valid_color(ap.get('accent')))}",
+        "accent": f"active-color {kdl_str(frame_color(ap))}",
         "inactive_opacity": f"opacity {clamp_num(ap.get('inactive_opacity'), 0.3, 1.0, float):.2f}",
         "cursor_size": f"xcursor-size {clamp_num(ap.get('cursor_size'), 16, 96)}",
         "hot_corners": "\0" + corner,                       # \0: a whole block, written without the indent
@@ -166,7 +166,7 @@ def _split_binds(lines: List[str]) -> "tuple[List[str], List[str], List[str]]":
 def render_niri(s: Mapping, version: Optional["tuple[int, int]"] = None) -> str:
     """niri's config.kdl for settings s (raises OSError when the template can't be read)."""
     with open(NIRI_TEMPLATE, encoding="utf-8") as f:
-        src = f.read().splitlines()
+        src = theme.paint(f.read(), fonts=False).splitlines()
     values = _niri_line_values(s, version if version is not None else niri_version())
     head, body, tail = _split_binds(src)
     out = []
@@ -231,10 +231,16 @@ def apply_niri(s: Optional[Mapping] = None) -> Result:
     return Result(True, "niri config updated")
 
 
+def frame_color(ap: Mapping) -> str:
+    """The focused window's frame: Paper's ink (washi at night), or the accent if you chose your own."""
+    a = valid_color(ap.get("accent")).upper()
+    return theme.palette()["strong"] if a in settings.DEFAULT_ACCENTS else a
+
+
 # ---- Wayfire ----------------------------------------------------------------------------------------------
 def _wayfire_values(s: Mapping) -> Dict[str, Dict[str, object]]:
     kb, tp, ap = s["keyboard"], s["touchpad"], s["appearance"]
-    accent = valid_color(ap.get("accent"))[1:7].upper()
+    accent = frame_color(ap)[1:7].upper()
     gaps = clamp_num(ap.get("gaps"), 0, 64)
     return {
         "input": {"xkb_layout": xkb_value(kb.get("layout"), "us") or "us", "xkb_variant": xkb_value(kb.get("variant")),
@@ -354,7 +360,8 @@ def _is_binding(value: str) -> bool:
 def render_wayfire(s: Mapping) -> str:
     """wayfire.ini for settings s (raises OSError when the template can't be read)."""
     with open(WF_TEMPLATE, encoding="utf-8") as f:
-        return _WayfireRender(s).text(f.read().splitlines())
+        # the template in the theme's colours first, then your values (an accent you picked stays as it is)
+        return _WayfireRender(s).text(theme.paint(f.read(), fonts=False).splitlines())
 
 
 def apply_screens() -> Result:

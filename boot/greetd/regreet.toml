@@ -8,7 +8,7 @@ fit = "Cover"
 [GTK]
 application_prefer_dark_theme = true
 cursor_theme_name = "Adwaita"
-font_name = "JetBrains Mono 12"
+font_name = "IBM Plex Sans 12"
 icon_theme_name = "Papirus-Dark"
 theme_name = "Adwaita"
 
@@ -17,9 +17,9 @@ reboot = ["systemctl", "reboot"]
 poweroff = ["systemctl", "poweroff"]
 
 [appearance]
-greeting_msg = "SHDNTW//SAKURA — AUTHORIZED ACCESS ONLY"
+greeting_msg = "ようこそ — shdntw//sakura"
 
 [widget.clock]
-format = "%H:%M  ·  %Y-%m-%d"
+format = "%H:%M"
 resolution = "1s"
 label_width = 220

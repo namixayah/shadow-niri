@@ -103,16 +103,12 @@ window.drawer.as-window { background: #141414; }
 .sub { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; }
 entry.search { background: #141414; color: #ECECE8; border: 1px solid #ECECE8; border-radius: 0; box-shadow: none;
                min-height: 40px; font-size: 15px; padding: 0 12px; caret-color: @accent; }
-entry.search:focus-within { border-color: @accent; }
+entry.search:focus-within { border-color: @accent; outline: none; }
 button.cat { background: transparent; border: 1px solid #2C2C2C; border-radius: 0; color: #8E8E8A; padding: 4px 12px;
              box-shadow: none; min-height: 0; font-size: 11px; }
 button.cat:hover { color: #ECECE8; border-color: #8E8E8A; }
 button.cat.on { background: @accent; color: #141414; border-color: @accent; }
 /* prism: category tabs carry the panel colours along their left edge */
-button.cat { border-left: 2px solid #FF2E88; }
-button.cat:nth-child(4n+2) { border-left-color: #2EE86B; }
-button.cat:nth-child(4n+3) { border-left-color: #22E5F0; }
-button.cat:nth-child(4n+4) { border-left-color: #FFB31A; }
 flowbox { background: transparent; }
 flowboxchild { padding: 10px 4px 8px 4px; border: 1px solid transparent; border-radius: 0; background: transparent; }
 flowboxchild:hover { border-color: #3D3D3D; background: alpha(#ECECE8, 0.04); }

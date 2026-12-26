@@ -38,7 +38,6 @@ APP_ID = "org.shdntw.sakura.Files"
 ATTRS = ("standard::name,standard::display-name,standard::icon,standard::type,standard::size,standard::is-hidden,"
          "standard::is-backup,standard::content-type,standard::symlink-target,standard::is-symlink,time::modified,"
          "thumbnail::path,trash::orig-path,trash::deletion-date,access::can-write,access::can-trash,unix::mode")
-PRISM = ("#FF2E88", "#2EE86B", "#22E5F0", "#FFB31A")
 
 CSS = """
 window.files { background: #141414; color: #ECECE8; }
@@ -46,9 +45,6 @@ window.files { background: #141414; color: #ECECE8; }
 .files .title { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; font-size: 15px;
                 font-weight: 800; letter-spacing: 3px; }
 .files .top { background: #1A1A1A; border-bottom: 1px solid #2C2C2C; padding: 6px 10px; }
-.files .prism { min-height: 2px; }
-.files .p0 { background: #FF2E88; } .files .p1 { background: #2EE86B; } .files .p2 { background: #22E5F0; }
-.files .p3 { background: #FFB31A; }
 .files button { background: transparent; background-image: none; border: 1px solid transparent; border-radius: 0;
                 color: #ECECE8; padding: 3px 8px; box-shadow: none; min-height: 0; min-width: 0; }
 .files button:hover { border-color: #3D3D3D; background: alpha(#ECECE8, 0.05); }
@@ -1109,13 +1105,6 @@ class FilesWindow(Gtk.ApplicationWindow):
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_child(root)
-        prism = Gtk.Box(homogeneous=True)
-        for i in range(4):
-            b = Gtk.Box(hexpand=True)
-            b.add_css_class("prism")
-            b.add_css_class(f"p{i}")
-            prism.append(b)
-        root.append(prism)
 
         # ---- top bar
         top = Gtk.Box(spacing=6)
@@ -1679,7 +1668,7 @@ class FilesApp(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         gtkboot.apply_css(CSS)
-        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+        gtkboot.shadow_icons()                      # light or dark widgets and icons, as the theme is
         self.thumbs = Thumbs()
         self.volume_monitor = Gio.VolumeMonitor.get()
         for sig in ("volume-added", "volume-removed", "volume-changed", "mount-added", "mount-removed", "mount-changed"):

@@ -136,6 +136,16 @@ else
   else ok "login: tuigreet on the console"; fi
 fi
 
+# ------------------------------------------------------------------ 4a2. Paper theme
+head_ "THEME"
+if "$REPO/bin/shadow-theme" check >/dev/null 2>&1; then
+  ok "Paper · $("$REPO/bin/shadow-theme" mode): bar, notifications, terminal, lock and prompt are up to date"
+else
+  bad "the bar / terminal styles aren't the Paper theme's (an older install, or a git pull)"; FIXES+=("'$REPO/bin/shadow-theme' apply")
+fi
+fc-list 2>/dev/null | grep -qi "IBM Plex Sans" || { note "IBM Plex Sans isn't installed — Paper falls back to another face"; FIXES+=("'$REPO/bin/shadow-pkg' install --yes ttf-ibm-plex"); }
+fc-list 2>/dev/null | grep -qiE "Noto Serif CJK|Noto Serif JP" || { note "Noto Serif CJK isn't installed — headings fall back"; FIXES+=("'$REPO/bin/shadow-pkg' install --yes noto-fonts-cjk noto-serif-cjk"); }
+
 # ------------------------------------------------------------------ 4b2. boot chain (GRUB → splash → login)
 head_ "BOOT"
 BOOTFIX="rootrun bash '$REPO/boot/install-boot.sh' --yes"

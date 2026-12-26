@@ -39,10 +39,7 @@ window.fix { background: #141414; color: #ECECE8; }
 .sub, .dim { color: #8E8E8A; font-size: 11px; }
 .section { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; margin-top: 16px; margin-bottom: 4px;
            border-bottom: 1px solid #2C2C2C; padding-bottom: 4px; }
-.card { border: 1px solid #2C2C2C; border-left: 2px solid #FF2E88; background: #1A1A1A; padding: 2px 14px; }
-.card:nth-child(4n+2) { border-left-color: #2EE86B; }
-.card:nth-child(4n+3) { border-left-color: #22E5F0; }
-.card:nth-child(4n+4) { border-left-color: #FFB31A; }
+.card { border: 1px solid #2C2C2C; background: #1A1A1A; padding: 2px 14px; }
 .row { padding: 9px 0; border-bottom: 1px solid #222222; }
 .mark-bad { color: #FF2E88; font-weight: 800; }
 .mark-ok { color: @accent; }

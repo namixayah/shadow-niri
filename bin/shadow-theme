@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""shadow-theme — Paper, the shdntw//sakura look, by day (paper) or night: writes every styled file from
+the repo's templates with the theme's colours (lib/shdntw/theme.py) and tells the running parts to reload.
+
+    shadow-theme apply [paper|night]   write everything (and switch to that mode first, if given)
+    shadow-theme mode                  print the current mode
+    shadow-theme paint MODE            stdin → stdout with MODE's colours (boot/install-boot.sh uses it)
+    shadow-theme check                 exit 1 when something is out of date (shadow-doctor, the fix center)
+
+What it writes: ~/.config/{waybar/style.css, swaync/style.css, kitty/kitty.conf, hypr/hyprlock.conf,
+starship.toml}, the shdntw icons in ~/.local/share/icons, Wayfire's and niri's configs (through
+shadow-config), and the GTK / libadwaita colour scheme so other apps follow (light by day, dark at night).
+On Paper's own wallpaper it switches to the day or night one with the mode.
+The GTK tools (設定 SETTINGS, the drawer, FILES…) paint their own styles when they start.
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+from shdntw import compositor, paths, settings, theme  # noqa: E402
+
+REPO = paths.repo_dir()
+CFG = paths.config_home()
+MARK = "shdntw//sakura — written by shadow-theme from"
+
+# (template in the repo, file it becomes, comment prefix for the mark line or None)
+FILES = [
+    ("waybar/style.css", os.path.join(CFG, "waybar", "style.css"), ("/* ", " */")),
+    ("swaync/style.css", os.path.join(CFG, "swaync", "style.css"), ("/* ", " */")),
+    ("kitty/kitty.conf", os.path.join(CFG, "kitty", "kitty.conf"), ("# ", "")),
+    ("hypr/hyprlock.conf", os.path.join(CFG, "hypr", "hyprlock.conf"), ("# ", "")),
+    ("starship.toml", os.path.join(CFG, "starship.toml"), ("# ", "")),
+]
+ICONS_SRC = os.path.join(REPO, "icons", "hicolor", "scalable", "apps")
+ICONS_DST = os.path.join(paths.data_home(), "icons", "hicolor", "scalable", "apps")
+
+# what other apps get: GTK theme, libadwaita colour scheme, icon theme
+SCHEME = {"paper": ("adw-gtk3", "prefer-light", "Papirus", "0"),
+          "night": ("adw-gtk3-dark", "prefer-dark", "Papirus-Dark", "1")}
+
+
+def rendered(src: str, mode: str, mark) -> str:
+    with open(os.path.join(REPO, src), encoding="utf-8") as f:
+        text = theme.paint(f.read(), mode)
+    if mark is None:
+        return text
+    return f"{mark[0]}{MARK} {src} ({mode}): edit that and run `shadow-theme apply`{mark[1]}\n" + text
+
+
+def write(dst: str, text: str) -> bool:
+    """Write dst if it differs; a link into the repo (older installs) is replaced, never written through."""
+    old = None
+    if os.path.islink(dst):
+        os.unlink(dst)
+    elif os.path.exists(dst):
+        with open(dst, encoding="utf-8", errors="replace") as f:
+            old = f.read()
+        if old == text:
+            return False
+        if MARK not in old:                       # your own file: keep a copy once
+            bak = dst + ".before-paper"
+            if not os.path.exists(bak):
+                shutil.copy2(dst, bak)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    tmp = dst + ".shadow-tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, dst)
+    return True
+
+
+def gsettings(key: str, value: str) -> None:
+    if shutil.which("gsettings"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+
+
+def gtk_ini(mode: str) -> None:
+    """settings.ini for apps that read it instead of gsettings (no session bus, X11, chroot installs)."""
+    gtk, _, icons, dark = SCHEME[mode]
+    for v in ("3.0", "4.0"):
+        f = os.path.join(CFG, f"gtk-{v}", "settings.ini")
+        lines = []
+        if os.path.exists(f):
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        if "[Settings]" not in lines:
+            lines.insert(0, "[Settings]")
+        want = {"gtk-application-prefer-dark-theme": dark, "gtk-icon-theme-name": icons}
+        if v == "3.0":
+            want["gtk-theme-name"] = gtk
+        for k, val in want.items():
+            for i, ln in enumerate(lines):
+                if ln.split("=", 1)[0].strip() == k:
+                    lines[i] = f"{k}={val}"
+                    break
+            else:
+                lines.insert(lines.index("[Settings]") + 1, f"{k}={val}")
+        write(f, "\n".join(lines) + "\n")
+
+
+def icons(mode: str) -> int:
+    n = 0
+    if not os.path.isdir(ICONS_SRC):
+        return 0
+    for name in sorted(os.listdir(ICONS_SRC)):
+        if name.endswith(".svg"):
+            with open(os.path.join(ICONS_SRC, name), encoding="utf-8") as f:
+                n += write(os.path.join(ICONS_DST, name), theme.paint(f.read(), mode, fonts=False))
+    if n and shutil.which("gtk-update-icon-cache"):
+        subprocess.run(["gtk-update-icon-cache", "-qtf", os.path.dirname(os.path.dirname(os.path.dirname(ICONS_DST)))],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return n
+
+
+def reload_running(changed: "set[str]") -> None:
+    def quiet(argv):
+        if shutil.which(argv[0]):
+            subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    if "waybar/style.css" in changed:
+        quiet(["pkill", "-SIGUSR2", "-x", "waybar"])         # waybar re-reads its style on SIGUSR2
+    if "swaync/style.css" in changed:
+        quiet(["swaync-client", "-rs"])
+    if "kitty/kitty.conf" in changed:
+        quiet(["pkill", "-SIGUSR1", "-x", "kitty"])          # kitty reloads its config on SIGUSR1
+
+
+def wallpaper(mode: str) -> bool:
+    """On Paper's own wallpaper: switch to the one for this mode (day ↔ night). Your own pictures stay."""
+    tool = os.path.join(paths.bin_dir(), "shadow-wallpaper")
+    try:
+        cur = subprocess.run([tool, "current"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    want = "paper-day.png" if mode == "paper" else "paper-night.png"
+    if os.path.basename(cur) not in ("paper-day.png", "paper-night.png") or os.path.basename(cur) == want:
+        return False
+    new = os.path.join(os.path.dirname(cur), want)
+    if not os.path.isfile(new):
+        return False
+    subprocess.run([tool, "set", new], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    return True
+
+
+def set_mode(mode: str) -> None:
+    def change(disk):
+        ap = disk.get("appearance")
+        if not isinstance(ap, dict):
+            ap = disk["appearance"] = {}
+        ap["theme"] = mode
+    settings.update(change)
+
+
+def apply(mode: str) -> int:
+    changed = set()
+    for src, dst, mark in FILES:
+        try:
+            if write(dst, rendered(src, mode, mark)):
+                changed.add(src)
+        except OSError as e:
+            print(f"▲ {dst}: {e}", file=sys.stderr)
+    n = icons(mode)
+    gtk, scheme, ic, _ = SCHEME[mode]
+    gsettings("color-scheme", scheme)
+    gsettings("gtk-theme", gtk)
+    if os.path.isdir(f"/usr/share/icons/{ic}"):
+        gsettings("icon-theme", ic)
+    gtk_ini(mode)
+    r = compositor.apply_all()
+    reload_running(changed)
+    wallpaper(mode)
+    print(f"■ Paper · {mode}: {len(changed)} styles, {n} icons rewritten · {r.message}")
+    return 0 if r.ok else 1
+
+
+def check() -> int:
+    mode = theme.mode()
+    stale = []
+    for src, dst, mark in FILES:
+        try:
+            with open(dst, encoding="utf-8", errors="replace") as f:
+                cur = f.read()
+        except OSError:
+            stale.append(dst)
+            continue
+        if cur != rendered(src, mode, mark):
+            stale.append(dst)
+    for line in stale:
+        print("stale: " + line)
+    return 1 if stale else 0
+
+
+def main(argv) -> int:
+    cmd = argv[1] if len(argv) > 1 else "apply"
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if cmd == "mode":
+        print(theme.mode())
+        return 0
+    if cmd == "paint":
+        mode = argv[2] if len(argv) > 2 and argv[2] in theme.MODES else theme.mode()
+        sys.stdout.write(theme.paint(sys.stdin.read(), mode))
+        return 0
+    if cmd == "check":
+        return check()
+    if cmd == "apply":
+        if len(argv) > 2:
+            if argv[2] not in theme.MODES:
+                print(f"▲ mode is one of: {', '.join(theme.MODES)}", file=sys.stderr)
+                return 2
+            set_mode(argv[2])
+        return apply(theme.mode())
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -34,6 +34,10 @@ pkg_hook() {   # pkg_hook NAME.hook PACKAGE-GLOB SCRIPT
 backup() { if [[ -f $1 ]]; then run $SUDO cp -p "$1" "$1.shadow-bak-$STAMP"; fi; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
+# Paper, night (sumi and washi, one seal-red mark) for everything before the desktop: GRUB, the splash and the
+# login are written in the theme's tokens and painted here (lib/shdntw/theme.py through shadow-theme)
+paint() { python3 "$HERE/../bin/shadow-theme" paint night; }
+
 # the screen GRUB, the splash and the login are drawn for (boot/screen.sh: the built-in panel's native mode),
 # and F, its height against the 1920×1080 the pictures were laid out for (never below 1)
 read -r SCREEN_W SCREEN_H _ _ SCREEN_SCALE < <(sh "$HERE/screen.sh")
@@ -73,25 +77,28 @@ grub() {
   sed -e "s/ShadowMono Regular 16/ShadowMono Regular $(sz 16)/; s/Shdntw Regular 16/Shdntw Regular $(sz 16)/g" \
       -e "s/Shdntw Regular 12/Shdntw Regular $(sz 12)/; s/item_height = 44/item_height = $(sz 44)/" \
       -e "s/item_padding = 18/item_padding = $(sz 18)/; s/item_spacing = 6/item_spacing = $(sz 6)/" \
-      -e "s/^  height = 2$/  height = $(sz 2)/" "$HERE/grub/theme.txt" > "$TMP/grub/theme.txt"
+      -e "s/^  height = 2$/  height = $(sz 2)/" "$HERE/grub/theme.txt" | paint > "$TMP/grub/theme.txt"
   local BW=$BG_W BH=$BG_H          # GRUB crops it to the screen (desktop-image-scale-method: crop)
   # the wallpaper names this system: "FEDORA LINUX 45", "ARCH LINUX // ROLLING"
   local target; target=$( . /etc/os-release 2>/dev/null; echo "${NAME:-Linux} ${VERSION_ID:-// ROLLING}" | tr '[:lower:]' '[:upper:]')
-  sed "s|@DISTRO@|${target//&/and}|" "$HERE/grub/background.svg" > "$TMP/grub/background.svg"
+  sed "s|@DISTRO@|${target//&/and}|" "$HERE/grub/background.svg" | paint > "$TMP/grub/background.svg"
   rsvg-convert -w "$BW" -h "$BH" -o "$TMP/grub/background.png" "$TMP/grub/background.svg"
   rm -f "$TMP/grub/background.svg"
-  bash "$HERE/grub/pieces.sh" "$TMP/grub"
+  paint < "$HERE/grub/pieces.sh" > "$TMP/grub-pieces.sh"; bash "$TMP/grub-pieces.sh" "$TMP/grub"
   # the console's background (what shows the moment an entry boots, and behind C / E): the wallpaper, dimmed
   printf '%s\n' '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080">' \
     '<image width="1920" height="1080" xlink:href="background.png"/>' \
-    '<rect width="1920" height="1080" fill="#0E0E0E" fill-opacity=".62"/></svg>' > "$TMP/grub/terminal-bg.svg"
+    '<rect width="1920" height="1080" fill="#0C0C0B" fill-opacity=".62"/></svg>' > "$TMP/grub/terminal-bg.svg"
   rsvg-convert -w "$BW" -h "$BH" -o "$TMP/grub/terminal-bg.png" "$TMP/grub/terminal-bg.svg" \
     || cp "$TMP/grub/background.png" "$TMP/grub/terminal-bg.png"
   rm -f "$TMP/grub/terminal-bg.svg"
   font=$(fc-match -f '%{file}' 'JetBrains Mono:style=Regular')
+  # the menu in Paper's face (IBM Plex Sans), the console stays monospaced
+  local menuface; menuface=$(fc-match -f '%{file}' 'IBM Plex Sans:style=Regular')
+  [[ $menuface == *[Pp]lex* ]] || menuface="$HERE/../fonts/shdntw-sakura/ShdntwSakura-Regular.ttf"
   for s in $(sz 12) $(sz 16) $(sz 18); do $MKFONT -n ShadowMono -s "$s" -o "$TMP/grub/shadowmono-$s.pf2" "$font"; done
   # the shdntw sakura face for the menu (Latin + arrows/shapes only: GRUB loads the whole font into memory)
-  local face="$HERE/../fonts/shdntw-sakura/ShdntwSakura-Regular.ttf"
+  local face=$menuface
   for s in $(sz 12) $(sz 16); do
     $MKFONT -n Shdntw -s "$s" -r 0x20-0x7E,0xA0-0x17F,0x2010-0x2027,0x2190-0x21FF,0x25A0-0x25FF \
       -o "$TMP/grub/shdntw-$s.pf2" "$face" 2>/dev/null \
@@ -102,7 +109,8 @@ grub() {
   run $SUDO rm -f "$dest"/*.pf2                                      # fonts of an earlier size
   run $SUDO cp -r "$TMP/grub/." "$dest/"
   # GRUB skips GRUB_BACKGROUND when there's a theme: this sets the console's background after the theme
-  run $SUDO install -Dm755 "$HERE/grub/06_shdntw_background" /etc/grub.d/06_shdntw_background
+  paint < "$HERE/grub/06_shdntw_background" > "$TMP/06_shdntw_background"
+  run $SUDO install -Dm755 "$TMP/06_shdntw_background" /etc/grub.d/06_shdntw_background
   backup /etc/default/grub
   run $SUDO sed -i -E '/^#?GRUB_THEME=/d; /^#?GRUB_GFXMODE=/d; /^#?GRUB_GFXPAYLOAD_LINUX=/d' /etc/default/grub
   # the panel's native mode first (sharp), auto if the firmware doesn't offer it; keep: the kernel and the
@@ -176,7 +184,7 @@ plymouth() {
   cp "$HERE/plymouth/shadow-niri.plymouth" "$TMP/ply/"
   # pictures at the screen's size, and the script told that size (S): sharp on a HiDPI panel
   sed "s/@SCALE@/$F/" "$HERE/plymouth/shadow-niri.script" > "$TMP/ply/shadow-niri.script"
-  bash "$HERE/plymouth/pieces.sh" "$TMP/ply" "$F"
+  paint < "$HERE/plymouth/pieces.sh" > "$TMP/ply-pieces.sh"; bash "$TMP/ply-pieces.sh" "$TMP/ply" "$F"
   run $SUDO mkdir -p "$dest"
   run $SUDO cp -r "$TMP/ply/." "$dest/"
   # plymouth would double the pictures again on a HiDPI screen (blurry): they are already drawn for it
@@ -264,14 +272,16 @@ greetd() {
     fi
     if (( DRY )) || { command -v regreet >/dev/null && command -v cage >/dev/null; }; then
       mkdir -p "$TMP/login"
-      if rsvg-convert -w "$BG_W" -h "$BG_H" -o "$TMP/login/login.png" "$HERE/../art/login/login.svg"; then
+      paint < "$HERE/../art/login/login.svg" > "$TMP/login/login.svg"
+      if rsvg-convert -w "$BG_W" -h "$BG_H" -o "$TMP/login/login.png" "$TMP/login/login.svg"; then
         run $SUDO install -Dm644 "$TMP/login/login.png" /usr/share/shdntw-sakura/login.png
       else
         echo "  ▲ couldn't render the login picture — ReGreet shows a plain background"
       fi
       backup /etc/greetd/regreet.toml; backup /etc/greetd/regreet.css
       run $SUDO install -Dm644 "$HERE/greetd/regreet.toml" /etc/greetd/regreet.toml
-      run $SUDO install -Dm644 "$HERE/greetd/regreet.css" /etc/greetd/regreet.css
+      paint < "$HERE/greetd/regreet.css" > "$TMP/login/regreet.css"
+      run $SUDO install -Dm644 "$TMP/login/regreet.css" /etc/greetd/regreet.css
       run $SUDO install -Dm644 "$HERE/greetd/config-regreet.toml" /etc/greetd/config.toml
       [[ $gu == greeter ]] || run $SUDO sed -i "s/^user = \"greeter\"/user = \"$gu\"/" /etc/greetd/config.toml
       # ReGreet keeps the last user / session in /var/lib/regreet (the package's tmpfiles.d entry)

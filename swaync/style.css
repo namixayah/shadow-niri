@@ -1,47 +1,54 @@
-/* shdntw//sakura — notifications + 速 quick settings (swaync) */
-@define-color void #141414; @define-color panel #1A1A1A; @define-color line #2C2C2C;
-@define-color edge #3D3D3D; @define-color dim #8E8E8A; @define-color fg #ECECE8;
-@define-color signal #E8491D; @define-color gold #FFB31A; @define-color alert #FF2E88;
+/* shdntw//sakura — notifications + 速 quick settings (swaync), in Paper: sheets with a hairline, words for
+   buttons, a seal stamp on what matters. A template: shadow-theme writes ~/.config/swaync/style.css. */
+@define-color paper @void@; @define-color sheet @sheet@; @define-color line @line@;
+@define-color edge @edge@; @define-color pencil @dim@; @define-color ink @fg@;
+@define-color seal @signal@; @define-color ochre @gold@; @define-color alert @alert@;
 
-* { font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; font-size: 12px; border-radius: 0; }
+* { font-family: "IBM Plex Sans", "Noto Sans CJK JP", sans-serif; font-size: 12px; border-radius: 0; }
 
 .notification-row { outline: none; }
 .notification {
-  background: alpha(@panel, 0.95); border: 1px solid @edge; padding: 4px;
-  margin: 6px 12px; box-shadow: none;
+  background: alpha(@sheet, 0.98); border: 1px solid @line; padding: 6px;
+  margin: 6px 12px; box-shadow: 0 1px 0 @line;
 }
-.notification.critical { border-color: @alert; }
-.notification.critical .summary { color: @alert; }
-.summary { font-family: "shdntw sakura", "JetBrains Mono", "Noto Sans CJK JP", monospace; color: @fg; letter-spacing: 1px; }
-.body, .time { color: @dim; }
+/* 急 urgent: a seal-red stamp line down the left */
+.notification.critical { border-left: 3px solid @seal; }
+.notification.critical .summary { color: @seal; }
+.summary { font-family: "Noto Serif CJK JP", "Noto Serif JP", serif; color: @ink; font-size: 13px; }
+.body, .time { color: @pencil; }
 .notification-action, .close-button {
-  background: transparent; color: @dim; border: 1px solid @edge;
+  background: transparent; color: @pencil; border: none; border-bottom: 1px solid @line;
 }
-.notification-action:hover { border-color: @fg; color: @fg; }
-.notification-default-action:hover { background: alpha(@fg, 0.04); }
+.notification-action:hover, .close-button:hover { color: @ink; border-bottom-color: @ink; }
+.notification-default-action:hover { background: alpha(@ink, 0.03); }
 
 .control-center {
-  background: alpha(@void, 0.96); border: 1px solid @fg;
-  box-shadow: 0 0 28px alpha(@fg, 0.12);
+  background: alpha(@paper, 0.98); border: 1px solid @edge;
+  box-shadow: 0 8px 28px alpha(@ink, 0.10);
 }
-.widget-title { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: @fg; letter-spacing: 3px; margin: 14px; }
-.widget-title > button { background: transparent; color: @dim; border: 1px solid @edge; }
+.widget-title { font-family: "Noto Serif CJK JP", "Noto Serif JP", serif; color: @ink; font-size: 16px; margin: 14px; }
+.widget-title > button { background: transparent; color: @pencil; border: none; border-bottom: 1px solid @line; }
 
 .widget-buttons-grid { padding: 8px 12px; }
 .widget-buttons-grid > flowbox > flowboxchild > button {
-  background: transparent; color: @dim; border: 1px solid @edge; padding: 12px; margin: 3px;
+  background: transparent; color: @pencil; border: 1px solid @line; padding: 12px; margin: 3px;
 }
 .widget-buttons-grid > flowbox > flowboxchild > button.toggle:checked {
-  background: @fg; color: @void; border-color: @fg;
+  background: @ink; color: @paper; border-color: @ink;
 }
-.widget-buttons-grid > flowbox > flowboxchild > button:hover { border-color: @signal; }
+.widget-buttons-grid > flowbox > flowboxchild > button:hover { border-color: @ink; color: @ink; }
 
-.widget-volume, .widget-backlight { padding: 6px 14px; color: @dim; }
-trough { background: @line; min-height: 2px; }
-highlight { background: @fg; min-height: 3px; }
-slider { background: @signal; min-width: 10px; min-height: 10px; }
+.widget-mpris { padding: 6px 12px; }
+.widget-mpris-player { background: transparent; border: 1px solid @line; padding: 8px; }
+.widget-mpris-title { color: @ink; font-family: "Noto Serif CJK JP", "Noto Serif JP", serif; }
+.widget-mpris-subtitle { color: @pencil; }
 
-.widget-dnd { margin: 8px 14px; color: @dim; }
+.widget-volume, .widget-backlight { padding: 6px 14px; color: @pencil; }
+trough { background: @line; min-height: 1px; }
+highlight { background: @ink; min-height: 1px; }
+slider { background: @seal; min-width: 10px; min-height: 10px; border-radius: 0; }
+
+.widget-dnd { margin: 8px 14px; color: @pencil; }
 .widget-dnd > switch { background: @line; border: 1px solid @edge; }
-.widget-dnd > switch:checked { background: @signal; }
-.widget-dnd > switch slider { background: @fg; }
+.widget-dnd > switch:checked { background: @ink; }
+.widget-dnd > switch slider { background: @paper; }

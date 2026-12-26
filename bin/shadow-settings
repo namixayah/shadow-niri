@@ -41,9 +41,11 @@ USER_WALLS = WALL_DIRS[1]
 THUMBS = os.path.join(paths.cache_dir(), "thumbs")
 DEFAULTS = settings.DEFAULTS
 
-ACCENTS = [("EMBER", "#E8491D"), ("PRISM PINK", "#FF2E88"), ("PRISM GREEN", "#2EE86B"),
-           ("PRISM CYAN", "#22E5F0"), ("PRISM AMBER", "#FFB31A"), ("WHITE", "#ECECE8"),
-           ("VIOLET", "#B69CFF"), ("ICE", "#7AB8FF")]
+# accents for the focused window and the marks: SEAL follows the theme (red by day, a warmer red at night);
+# the rest are Paper's inks, kept as you pick them
+ACCENTS = [("SEAL", "#C8371D"), ("INK", "#000000"), ("AI INDIGO", "#2F5E73"), ("PINE", "#3F6B3A"),
+           ("OCHRE", "#9A6A12"), ("PLUM", "#5E4C8A"), ("BENI", "#B02A4A"), ("SUMI BLUE", "#34508A")]
+THEMES = [("paper", "PAPER · day"), ("night", "NIGHT · sumi")]
 
 # ------------------------------------------------------------------ GTK app
 
@@ -66,11 +68,8 @@ window.shadow, window.shadow.background { background: #141414; color: #ECECE8; }
 .page-sub { color: #8E8E8A; font-size: 11px; letter-spacing: 2px; }
 .section { color: #8E8E8A; font-size: 10px; letter-spacing: 3px; margin-top: 18px; margin-bottom: 6px;
            border-bottom: 1px solid #2C2C2C; padding-bottom: 4px; }
-.card { border: 1px solid #2C2C2C; border-left: 2px solid #FF2E88; background: #1A1A1A; padding: 4px 14px; }
+.card { border: 1px solid #2C2C2C; background: #1A1A1A; padding: 4px 14px; }
 /* prism: card edges cycle pink · green · cyan · amber, like the panels */
-.card:nth-child(4n+2) { border-left-color: #2EE86B; }
-.card:nth-child(4n+3) { border-left-color: #22E5F0; }
-.card:nth-child(4n+4) { border-left-color: #FFB31A; }
 .setrow { padding: 9px 0; border-bottom: 1px solid #222222; }
 .setrow:last-child { border-bottom: none; }
 .dim { color: #8E8E8A; font-size: 11px; }
@@ -467,12 +466,14 @@ class AppearancePage(Page):
             b.connect("clicked", lambda w: self.set_accent(w.col))
             self.swatches.append(b)
             sw_box.append(b)
-        self.accent_entry = Gtk.Entry(text=ap.get("accent", "#E8491D"), max_length=9, width_chars=9)
+        self.accent_entry = Gtk.Entry(text=ap.get("accent", "#C8371D"), max_length=9, width_chars=9)
         self.accent_entry.connect("activate", lambda e: self.set_accent(e.get_text().strip()))
         self.mark_swatch()
 
-        dark = sh(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"]) != "'prefer-light'"
         return vbox(
+            section("THEME"),
+            card(setrow("PAPER", dropdown(THEMES, ap.get("theme", "paper"), self.set_theme),
+                        "paper and ink by day, sumi and washi at night: bar, windows, apps, terminal, other apps")),
             section("ACCENT"),
             card(setrow("FOCUS RING", sw_box, "the 1px ring around the focused window"),
                  setrow("CUSTOM", self.accent_entry, "#RRGGBB, ↵ to apply")),
@@ -487,8 +488,7 @@ class AppearancePage(Page):
                  setrow("HOT CORNER", switch(ap.get("hot_corner", False), lambda v: self.set_value(("appearance", "hot_corner"), bool(v))),
                         "mouse into the top-left corner opens the overview" + (" (expo)" if IN_WF else ""))),
             section("APPS"),
-            card(setrow("DARK APPS", switch(dark, self.set_dark), "GTK / libadwaita / portal colour scheme"),
-                 setrow("DESKTOP", button("RELOAD EVERYTHING", self.reload_desktop),
+            card(setrow("DESKTOP", button("RELOAD EVERYTHING", self.reload_desktop),
                         ("Wayfire config" if IN_WF else "niri config") + ", bar, notifications, wallpaper, idle — Mod+Ctrl+Shift+R"),
                  setrow("BARS", button("RELOAD WAYBAR", self.reload_waybar), "restart the top bar"),
                  setrow("NOTIFICATIONS", button("RELOAD SWAYNC", lambda: spawn(["swaync-client", "-R", "-rs"])),
@@ -521,7 +521,7 @@ class AppearancePage(Page):
 
     def set_accent(self, col):
         if not re.fullmatch(r"#[0-9A-Fa-f]{6}", col or ""):
-            self.notify("▲ colour must look like #E8491D", bad=True)
+            self.notify("▲ colour must look like #C8371D", bad=True)
             return
         self.s["appearance"]["accent"] = col.upper()
         self.accent_entry.set_text(col.upper())
@@ -529,10 +529,17 @@ class AppearancePage(Page):
         self.win.update_accent_css()
         self.save(niri=True)
 
-    def set_dark(self, on):
-        bg(lambda: run_ok(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
-                           "prefer-dark" if on else "default"]),
-           lambda r: self.notify("■ colour scheme set" if r[0] else "▲ " + r[1], bad=not r[0]))
+    def set_theme(self, mode):
+        if mode == self.s["appearance"].get("theme", "paper"):
+            return
+        self.s["appearance"]["theme"] = mode
+        self.save(niri=False)
+
+        def done(r):
+            self.notify("■ Paper · " + mode if r[0] else "▲ " + r[1], bad=not r[0])
+            self.win.update_accent_css()               # this window repaints in the new mode
+            gtkboot.shadow_icons()
+        bg(lambda: run_ok([os.path.join(HERE, "shadow-theme"), "apply"], timeout=60), done)
 
     def reload_waybar(self):
         self.reload_desktop()
@@ -1597,8 +1604,7 @@ class Settings(Gtk.ApplicationWindow):
         disp = Gdk.Display.get_default()
         if self._css_provider:
             Gtk.StyleContext.remove_provider_for_display(disp, self._css_provider)
-        accent = compositor.valid_color(self.s["appearance"].get("accent"))
-        self._css_provider = gtkboot.apply_css(CSS.replace("@accent", accent))
+        self._css_provider = gtkboot.apply_css(CSS)      # @accent: defined by apply_css from the settings
 
     def on_key(self, _c, keyval, _code, state):
         if keyval == Gdk.KEY_Escape:

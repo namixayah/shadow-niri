@@ -1,13 +1,14 @@
-# shdntw//sakura — Plymouth script theme. Matches the "Boot — Plymouth splash + LUKS prompt" mockup:
-# prism: four tilted glass panels around an ember core, a spinning dashed ring with an ember arc, the wordmark,
-# a thin progress line, and a bullet box for the disk passphrase.
+# shdntw//sakura — Plymouth script theme, Paper (night): a seal-red 桜 stamp, a hairline circle turning
+# round it with one short seal arc, the wordmark in serif, a thin progress line, and a hairline to type
+# the disk passphrase on.
 
 # S: the screen's size against the 1920×1080 the theme was laid out for. boot/install-boot.sh renders the
 # pictures at that size (sharp, not stretched) and writes it here; plymouthd.conf has DeviceScale=1.
 S = @SCALE@;
 
-Window.SetBackgroundTopColor(0.078, 0.078, 0.078);
-Window.SetBackgroundBottomColor(0.078, 0.078, 0.078);
+# Paper, night: sumi (#121212)
+Window.SetBackgroundTopColor(0.071, 0.071, 0.071);
+Window.SetBackgroundBottomColor(0.071, 0.071, 0.071);
 
 cx = Window.GetX() + Window.GetWidth() / 2;
 cy = Window.GetY() + Window.GetHeight() * 0.43;
@@ -38,14 +39,14 @@ bar.fg.sprite = Sprite();
 bar.fg.sprite.SetPosition(bar.x, bar.y, 4);
 
 fun text_image(t, r, g, b) {
-  return Image.Text(t, r, g, b, 1, "JetBrains Mono " + Math.Int(11 * S));
+  return Image.Text(t, r, g, b, 1, "IBM Plex Sans " + Math.Int(11 * S));
 }
 status.sprite = Sprite();
 status.sprite.SetPosition(bar.x, bar.y + 14 * S, 4);
 pct.sprite = Sprite();
 
 fun set_status(t) {
-  status.sprite.SetImage(text_image(t, 0.545, 0.576, 0.576));
+  status.sprite.SetImage(text_image(t, 0.604, 0.580, 0.525));
 }
 # the fixed lines are pictures in the shdntw sakura face (pieces.sh); only free text uses Image.Text
 fun set_status_img(name) {
@@ -110,7 +111,7 @@ fun password_cb(prompt_text, count) {
   prompt.sprite.SetOpacity(1);
   # which disk is asking (free text): small, under the heading
   if (!pdisk.sprite) pdisk.sprite = Sprite();
-  dimg = text_image(prompt_text, 0.545, 0.576, 0.576);
+  dimg = text_image(prompt_text, 0.604, 0.580, 0.525);
   pdisk.sprite.SetImage(dimg);
   pdisk.sprite.SetPosition(cx - dimg.GetWidth() / 2, py, 5);
   pdisk.sprite.SetOpacity(1);

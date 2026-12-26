@@ -1,100 +1,79 @@
-/* shdntw//sakura — waybar HUD   (~/.config/waybar/style.css) */
-@define-color void   #141414;
-@define-color line   #2C2C2C;
-@define-color edge   #3D3D3D;
-@define-color dim    #8E8E8A;
-@define-color fg     #ECECE8;
-@define-color signal #E8491D;
-@define-color gold   #FFB31A;
-@define-color alert  #FF2E88;
-/* prism: the four glass panels */
-@define-color pink   #FF2E88;
-@define-color green  #2EE86B;
-@define-color cyan   #22E5F0;
-@define-color amber  #FFB31A;
+/* shdntw//sakura — the bar, in Paper: one line of words over a hairline.
+   A template: shadow-theme writes ~/.config/waybar/style.css from it with the theme's colours
+   (@role@ → lib/shdntw/theme.py), so edit this file and run `shadow-theme apply`. */
+@define-color paper  @void@;
+@define-color line   @line@;
+@define-color edge   @edge@;
+@define-color pencil @dim@;
+@define-color ink    @fg@;
+@define-color seal   @signal@;
+@define-color ochre  @gold@;
+@define-color alert  @alert@;
+@define-color indigo @cyan@;
 
 * {
-  font-family: "JetBrains Mono", "Noto Sans CJK JP", "JetBrainsMono Nerd Font", monospace;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 1.5px;
+  font-family: "IBM Plex Sans", "Noto Sans CJK JP", "JetBrainsMono Nerd Font", sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.4px;
   border: none;
   border-radius: 0;
   min-height: 0;
 }
 
-window#waybar { background: alpha(@void, 0.94); color: @dim; }
-window#waybar.hud     { border-bottom: 1px solid @line; }
-/* the prism edge under the bar: the four panel colours, 2 px, under the left quarter */
-window#waybar.hud {
-  background-image: linear-gradient(to right, @pink 0%, @pink 6%, @green 6%, @green 12%, @cyan 12%, @cyan 18%, @amber 18%, @amber 24%, transparent 24%);
-  background-size: 100% 2px; background-position: left bottom; background-repeat: no-repeat;
-}
+window#waybar { background: alpha(@paper, 0.96); color: @pencil; }
+window#waybar.hud { border-bottom: 1px solid @line; }
 
-tooltip { background: @void; border: 1px solid @fg; }
-tooltip label { color: @fg; }
+tooltip { background: @paper; border: 1px solid @ink; }
+tooltip label { color: @ink; }
 
-/* ---------- HUD (top) ---------- */
-/* 端 / 窓 UI mode: cyan for the terminal UI, amber for the windows (the mockups' face colours) */
-#custom-mode {
-  padding: 0 10px; margin: 8px 6px 8px 4px; font-size: 11px; font-weight: 700;
-  border: 1px solid @edge; background: transparent;
-}
-#custom-mode.gui { color: @amber; border-left: 2px solid @amber; }
-#custom-mode.tui { color: @cyan;  border-left: 2px solid @cyan; }
-#custom-mode.hybrid { color: @fg; border-left: 2px solid @signal; }
-#custom-mode:hover { border-color: @fg; }
-#workspaces { padding: 0 8px; }
+/* ---------- the line ---------- */
+/* 端 / 窓 UI mode: a word, underlined in the seal colour when it isn't the plain desktop */
+#custom-mode { padding: 0 10px; margin: 0 4px; color: @pencil; background: transparent; }
+#custom-mode.tui, #custom-mode.hybrid { color: @ink; box-shadow: inset 0 -2px @seal; }
+#custom-mode:hover { color: @ink; }
+
+/* workspaces: numbers in pencil, the current one in ink with a seal mark under it */
+#workspaces { padding: 0 6px; }
 #workspaces button {
-  color: @dim; padding: 0 9px; margin: 7px 2px;
-  border: 1px solid @edge; background: transparent; font-size: 13px;
+  color: @pencil; padding: 0 8px; margin: 0; background: transparent;
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", serif; font-size: 13px;
 }
-#workspaces button:hover { border-color: @fg; color: @fg; box-shadow: none; }
-/* each workspace carries a prism edge, like the panels: pink · green · cyan · amber */
-#workspaces button { border-left: 2px solid @pink; }
-#workspaces button:nth-child(4n+2) { border-left-color: @green; }
-#workspaces button:nth-child(4n+3) { border-left-color: @cyan; }
-#workspaces button:nth-child(4n+4) { border-left-color: @amber; }
+#workspaces button:hover { color: @ink; box-shadow: none; background: transparent; }
 #workspaces button.active,
-#workspaces button.focused { background: @signal; color: @void; border-color: @signal; }
-#workspaces button.urgent { border-color: @alert; color: @alert; }
+#workspaces button.focused { color: @ink; box-shadow: inset 0 -2px @seal; }
+#workspaces button.urgent { color: @alert; }
 
-#window { color: @fg; padding: 0 14px; font-size: 11px; }
+#window { color: @ink; padding: 0 14px; }
 window#waybar.empty #window { padding: 0; }
-#clock.hud { font-family: "shdntw sakura", "JetBrains Mono", monospace; color: @fg; font-size: 15px; letter-spacing: 3px; }
-
-#battery, #temperature, #custom-power, #custom-wifi {
-  padding: 0 10px; color: @dim; border-left: 1px solid @line;
+#clock.hud {
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", serif; color: @ink; font-size: 14px; letter-spacing: 1px;
 }
-#custom-wifi.ok      { color: @signal; }
-/* 音 the live visualizer: ember while playing, dim when paused, gone when silent */
-#custom-music         { color: @signal; padding: 0 10px; }
-#custom-music.paused  { color: @dim; }
-#custom-music.idle, #custom-music.missing { padding: 0; }
-#custom-wifi.repair  { color: @gold; }
+#custom-date { color: @pencil; padding: 0 0 0 10px; }
+
+/* status words, separated by space, not boxes */
+#battery, #temperature, #custom-power, #custom-wifi, #pulseaudio { padding: 0 9px; color: @pencil; }
+#custom-wifi.ok      { color: @ink; }
+#custom-wifi.repair  { color: @ochre; }
 #custom-wifi.down    { color: @alert; }
+/* 音 the live visualizer: hairline bars in ink while playing, pencil when paused, gone when silent */
+#custom-music         { color: @ink; padding: 0 10px; }
+#custom-music.paused  { color: @pencil; }
+#custom-music.idle, #custom-music.missing { padding: 0; }
 
 #temperature.critical,
 #battery.warning:not(.charging) { color: @alert; }
-#battery.critical:not(.charging) { color: @void; background: @alert; }
+#battery.critical:not(.charging) { color: @paper; background: @alert; }
 
-/* the HUD also carries volume, the date and the update badge (no taskbar any more) */
-#custom-date { color: @dim; padding: 0 0 0 10px; font-size: 12px; }
-#pulseaudio { padding: 0 10px; color: @dim; border-left: 1px solid @line; }
-#custom-update { padding: 0 10px; margin: 9px 0 9px 8px; }
-#custom-update.ready { background: @gold; color: @void; font-weight: 700; }
-#custom-update.none { padding: 0; margin: 0; }
+/* 更新 the update badge: a small seal stamp */
+#custom-update { padding: 0 8px; margin: 7px 0 7px 8px; }
+#custom-update.ready { color: @seal; border: 1px solid @seal; }
+#custom-update.none { padding: 0; margin: 0; border: none; }
 
-/* ---------- drawer, settings, tray (in the HUD; there is no dock) ---------- */
-#custom-start {                                   /* the orange logo block */
-  color: @void; background: @signal; font-size: 15px; font-weight: 800;
-  padding: 0 14px; margin: 6px 0 6px 8px;
-}
-#custom-start:hover { background: alpha(@signal, 0.8); }
-#custom-settings {                                /* like the mockup's SIGN IN button */
-  color: @void; background: @signal; font-size: 13px; font-weight: 700;
-  padding: 0 14px; margin: 6px 8px 6px 8px;
-}
-#custom-settings:hover { background: alpha(@signal, 0.8); }
+/* ---------- ✦ start and 設 settings: words; ✦ is the one seal-red mark on the bar ---------- */
+#custom-start { color: @seal; font-size: 15px; padding: 0 12px 0 14px; }
+#custom-start:hover { color: @ink; }
+#custom-settings { color: @ink; padding: 0 14px; }
+#custom-settings:hover { box-shadow: inset 0 -1px @ink; }
 #tray { padding: 0 10px; }
 #tray > .needs-attention { color: @alert; }

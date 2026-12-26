@@ -31,7 +31,8 @@ DEFAULTS: Settings = {
     "keyboard": {"layout": "us", "variant": "", "options": "", "repeat_delay": 250, "repeat_rate": 40},
     "touchpad": {"tap": True, "natural_scroll": True},
     "focus_follows_mouse": True,
-    "appearance": {"accent": "#E8491D", "gaps": 18, "ring_width": 1, "inactive_opacity": 0.82,
+    # theme: "paper" (day) or "night" (lib/shdntw/theme.py); accent: the seal red unless you pick another
+    "appearance": {"theme": "paper", "accent": "#C8371D", "gaps": 18, "ring_width": 1, "inactive_opacity": 0.82,
                    "cursor_size": 24, "hot_corner": False},
     "idle": {"lock": 600, "screen_off": 900, "suspend": 0},
     # per screen: {"eDP-1": {"scale": 1.5, "mode": "2560x1600@60", "transform": "normal", "off": False, ...}}
@@ -50,6 +51,9 @@ DEFAULTS: Settings = {
 }
 
 OLD_DEFAULT_ACCENT = "#5CFFE0"      # the pre-prism default; a file still carrying it gets the new default
+# the accents shipped as defaults (pre-prism, prism ember, Paper's seal red by day and night): an accent
+# still at one of these follows the theme's own seal red
+DEFAULT_ACCENTS = {OLD_DEFAULT_ACCENT, "#E8491D", "#C8371D", "#D9472B"}
 
 
 class SettingsError(Exception):

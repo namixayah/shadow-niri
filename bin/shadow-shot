@@ -20,7 +20,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import gtkboot, niri, notices, paths  # noqa: E402
+from shdntw import gtkboot, niri, notices, paths, theme  # noqa: E402
 
 SHOTS = os.path.join(os.environ.get("XDG_PICTURES_DIR", os.path.join(paths.HOME, "Pictures")), "Screenshots")
 
@@ -122,9 +122,11 @@ def gtk(layer=True):
     return Gdk, GLib, Gtk, gtkboot.layer_shell()
 
 
-VOID, SURF, LINE, DIM, FG = "#141414", "#1A1A1A", "#2C2C2C", "#8E8E8A", "#ECECE8"
-EMBER = gtkboot.accent()     # the selection frame, drawn with cairo: the user's accent colour
-PRISM = ("#FF2E88", "#2EE86B", "#22E5F0", "#FFB31A")
+# drawn with cairo, so in the Paper theme's colours directly (the panel's CSS below is written in the prism
+# colours, which apply_css paints: never feed it these already-painted values)
+_PAL = theme.palette()
+VOID, SURF, LINE, DIM, FG = _PAL["void"], _PAL["sheet"], _PAL["line"], _PAL["dim"], _PAL["fg"]
+EMBER = gtkboot.accent()     # the selection frame: the seal red, or the accent you chose
 
 
 def rgb(h, a=1.0):
@@ -178,10 +180,6 @@ def region(o):
             cr.set_line_width(2)
             cr.rectangle(x0, y0, x1 - x0, y1 - y0)
             cr.stroke()
-            for i, c in enumerate(PRISM):
-                cr.set_source_rgba(*rgb(c))
-                cr.rectangle(x0 + i * 14, y0 - 4, 14, 3)
-                cr.fill()
             sx, sy = pw / w, ph / h
             label = f"{round((x1 - x0) * sx)} × {round((y1 - y0) * sy)}"
             ty = y1 + 6 if y1 + 30 < h else y0 - 28
@@ -286,21 +284,20 @@ def region(o):
 def panel(o):
     """The small 撮影 panel: pick what to capture."""
     Gdk, GLib, Gtk, ls = gtk()
-    css = f"""
-    window.shot {{ background: {SURF}; border: 1px solid {LINE}; }}
-    .shot * {{ font-family: "JetBrains Mono", monospace; color: {FG}; }}
-    .shot .title {{ font-family: "shdntw sakura", "JetBrains Mono", monospace; font-size: 15px; letter-spacing: 3px; }}
-    .shot .p0 {{ background: {PRISM[0]}; }} .shot .p1 {{ background: {PRISM[1]}; }}
-    .shot .p2 {{ background: {PRISM[2]}; }} .shot .p3 {{ background: {PRISM[3]}; }}
-    .shot button.big {{ background: {VOID}; border: 1px solid {LINE}; border-radius: 0; padding: 14px 18px;
-                       min-width: 120px; box-shadow: none; background-image: none; }}
-    .shot button.big:hover, .shot button.big:focus-visible {{ border-color: @accent; background: alpha(@accent, 0.12); }}
-    .shot button.big label.k {{ font-size: 22px; }}
-    .shot button.big label.n {{ font-size: 11px; letter-spacing: 2px; color: {DIM}; }}
-    .shot button.flat {{ background: transparent; border: 1px solid transparent; border-radius: 0; padding: 3px 9px;
-                        box-shadow: none; background-image: none; color: {DIM}; }}
-    .shot button.flat.on {{ border-color: @accent; color: @accent; }}
-    .shot .dim {{ color: {DIM}; font-size: 11px; }}
+    css = """
+    window.shot { background: #1A1A1A; border: 1px solid #2C2C2C; }
+    .shot * { font-family: "JetBrains Mono", monospace; color: #ECECE8; }
+    .shot .title { font-family: "shdntw sakura", "JetBrains Mono", monospace; font-size: 15px; letter-spacing: 3px; }
+    .shot .p0, .shot .p1, .shot .p2, .shot .p3 { background: #2C2C2C; }
+    .shot button.big { background: #141414; border: 1px solid #2C2C2C; border-radius: 0; padding: 14px 18px;
+                       min-width: 120px; box-shadow: none; background-image: none; }
+    .shot button.big:hover, .shot button.big:focus-visible { border-color: @accent; background: alpha(@accent, 0.12); }
+    .shot button.big label.k { font-size: 22px; }
+    .shot button.big label.n { font-size: 11px; letter-spacing: 2px; color: #8E8E8A; }
+    .shot button.flat { background: transparent; border: 1px solid transparent; border-radius: 0; padding: 3px 9px;
+                        box-shadow: none; background-image: none; color: #8E8E8A; }
+    .shot button.flat.on { border-color: @accent; color: @accent; }
+    .shot .dim { color: #8E8E8A; font-size: 11px; }
     """
     app = Gtk.Application(application_id="org.shdntw.sakura.ShotPanel", flags=0)
     st = {"delay": int(o["delay"]), "pick": None}

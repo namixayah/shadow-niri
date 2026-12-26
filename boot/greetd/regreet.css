@@ -1,53 +1,51 @@
-/* shdntw//sakura — login look (ReGreet reads /etc/greetd/regreet.css). Prism palette, square corners,
-   the shdntw sakura face for the greeting and the clock. */
-* { border-radius: 0; font-family: "JetBrains Mono", "Noto Sans CJK JP", monospace; }
-window { background-color: #141414; color: #ECECE8; }
+/* shdntw//sakura — the login in Paper (night: sumi and washi, one seal-red mark). ReGreet reads
+   /etc/greetd/regreet.css; boot/install-boot.sh writes it from this template (@role@ → lib/shdntw/theme.py). */
+* { border-radius: 0; font-family: "IBM Plex Sans", "Noto Sans CJK JP", sans-serif; }
+window { background-color: @void@; color: @fg@; }
 
-/* the login box: dark glass with an ember edge */
+/* the login: a plain sheet with a hairline, no glow */
 frame, frame > border {
-  background-color: rgba(20, 20, 20, 0.86);
-  border: 1px solid #3D3D3D;
-  border-left: 4px solid #E8491D;
-  box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
+  background-color: alpha(@sheet@, 0.94);
+  border: 1px solid @edge@;
+  box-shadow: none;
 }
-frame { padding: 18px 22px; }
+frame { padding: 22px 26px; }
 
-label { color: #ECECE8; letter-spacing: 2px; }
+label { color: @fg@; }
 label.title, label.title-1, label.title-2, label.title-3, label.title-4,
 frame label:first-child {
-  font-family: "shdntw sakura", "JetBrains Mono", monospace;
-  letter-spacing: 3px; color: #ECECE8;
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", serif; font-size: 18px; color: @fg@;
 }
-.dim-label { color: #8E8E8A; }
+.dim-label { color: @dim@; }
 
-/* clock at the top */
+/* the clock: large serif figures */
 .clock, box.clock label, label.clock {
-  font-family: "shdntw sakura", "JetBrains Mono", monospace;
-  font-size: 22px; letter-spacing: 4px; color: #ECECE8;
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", serif;
+  font-size: 30px; letter-spacing: 2px; color: @fg@;
 }
 
 entry, dropdown > button, combobox > box > button, combobox button {
-  background-color: #1A1A1A; color: #ECECE8;
-  border: 1px solid #3D3D3D; box-shadow: none; min-height: 38px;
+  background-color: transparent; color: @fg@;
+  border: none; border-bottom: 1px solid @edge@; box-shadow: none; min-height: 38px;
 }
-entry:focus-within, dropdown > button:focus, combobox button:focus { border-color: #E8491D; }
-entry selection { background-color: #E8491D; color: #141414; }
+entry:focus-within, dropdown > button:focus, combobox button:focus { border-bottom: 1px solid @fg@; }
+entry selection { background-color: @fg@; color: @void@; }
 
 button {
-  background-image: none; background-color: #1A1A1A; color: #ECECE8;
-  border: 1px solid #3D3D3D; box-shadow: none; min-height: 36px; padding: 0 16px; letter-spacing: 2px;
+  background-image: none; background-color: transparent; color: @dim@;
+  border: 1px solid @line@; box-shadow: none; min-height: 36px; padding: 0 16px; letter-spacing: 1px;
 }
-button:hover { background-color: #2C2C2C; }
+button:hover { color: @fg@; border-color: @fg@; }
+/* LOG IN: the one seal-red stamp */
 button.suggested-action, button.suggested-action:hover {
-  background-color: #E8491D; color: #141414; border-color: #E8491D; font-weight: 800;
+  background-color: @signal@; color: @void@; border-color: @signal@; font-weight: 600;
 }
-button.destructive-action { color: #FF2E88; border-color: #FF2E88; }
+button.destructive-action { color: @alert@; border-color: @alert@; }
 
-/* errors / info bar */
-infobar, .error, label.error { color: #FF2E88; }
-infobar > revealer > box { background-color: #1A1A1A; border-left: 4px solid #FF2E88; }
+infobar, .error, label.error { color: @alert@; }
+infobar > revealer > box { background-color: @sheet@; border-left: 3px solid @signal@; }
 
 popover > contents, popover.menu > contents {
-  background-color: #1A1A1A; border: 1px solid #3D3D3D; color: #ECECE8;
+  background-color: @sheet@; border: 1px solid @edge@; color: @fg@;
 }
-popover modelbutton:hover, popover row:hover { background-color: #E8491D; color: #141414; }
+popover modelbutton:hover, popover row:hover { background-color: @fg@; color: @void@; }

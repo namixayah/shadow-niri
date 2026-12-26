@@ -6,7 +6,7 @@
                                import GTK 4 or log the reason and show a notification, instead of dying
                                silently in the journal when started from a hotkey
     layer_shell()              the Gtk4LayerShell module, or None where it can't work
-    shadow_icons()             the repo's icons and the Papirus-Dark theme in every window
+    shadow_icons()             the repo's icons, Papirus (day) / Papirus-Dark (night), light or dark widgets
     apply_css(CSS)             load a style sheet; @accent is the accent chosen in 設定 SETTINGS
 
 Nothing here imports GTK at module level, so programs (and tests) can import it without a display.
@@ -16,7 +16,7 @@ import sys
 import traceback
 from typing import Callable, NoReturn, Optional, Sequence
 
-from . import notices, runlog, settings
+from . import notices, runlog, theme
 
 LAYER_LIBS = ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
               "/usr/lib64/libgtk4-layer-shell.so", "/usr/lib64/libgtk4-layer-shell.so.0",
@@ -131,7 +131,7 @@ def layer_shell() -> Optional[object]:
 
 def shadow_icons() -> None:
     """The Shadow tools' own icons (repo/icons) are found even before install linked them, and every
-    window uses the same icon theme as the dock and launcher (Papirus-Dark) when it is installed."""
+    window uses the same icon theme as the drawer (Papirus by day, Papirus-Dark at night) when installed."""
     from gi.repository import Gdk, Gtk
     from . import paths
     disp = Gdk.Display.get_default()
@@ -139,23 +139,28 @@ def shadow_icons() -> None:
         return
     Gtk.IconTheme.get_for_display(disp).add_search_path(os.path.join(paths.repo_dir(), "icons"))
     st = Gtk.Settings.get_default()
-    if st and os.path.isdir("/usr/share/icons/Papirus-Dark") and \
-            not (st.get_property("gtk-icon-theme-name") or "").startswith("Papirus"):
-        st.set_property("gtk-icon-theme-name", "Papirus-Dark")
+    night = theme.mode() == "night"
+    icons = "Papirus-Dark" if night else "Papirus"
+    if st:
+        # Paper by day is light: GTK's own widgets (entries, popovers, scrollbars) follow the theme
+        st.set_property("gtk-application-prefer-dark-theme", night)
+        if os.path.isdir(f"/usr/share/icons/{icons}") and \
+                (st.get_property("gtk-icon-theme-name") or "Papirus").startswith("Papirus"):
+            st.set_property("gtk-icon-theme-name", icons)
 
 
 def accent() -> str:
-    """The accent colour chosen in 設定 SETTINGS → APPEARANCE."""
-    a = str(settings.get("appearance.accent", settings.DEFAULTS["appearance"]["accent"]))
-    return a if a.startswith("#") and len(a) in (4, 7) else settings.DEFAULTS["appearance"]["accent"]
+    """The accent: the colour chosen in 設定 SETTINGS → APPEARANCE, or the Paper theme's seal red."""
+    return theme.seal()
 
 
 def apply_css(css: str, priority: Optional[int] = None, display: object = None) -> object:
     """Load css for the whole display and return the provider (keep it to replace it later).
-    `@accent` in css is the user's accent colour."""
+    `@accent` in css is the user's accent colour. The rest is painted in the Paper theme (lib/shdntw/theme.py):
+    the prism colours the styles are written in become the theme's, and the UI font Plex Sans."""
     from gi.repository import Gdk, Gtk
     prov = Gtk.CssProvider()
-    text = f"@define-color accent {accent()};\n" + css
+    text = f"@define-color accent {accent()};\n" + theme.paint(css)
     if hasattr(prov, "load_from_string"):         # GTK >= 4.12
         prov.load_from_string(text)
     else:

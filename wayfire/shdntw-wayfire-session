@@ -26,6 +26,10 @@ command -v wayfire >/dev/null 2>&1 || fallback "Wayfire isn't installed (./insta
 CONFIG_TOOL=$(command -v shadow-config 2>/dev/null)
 if [ -x "$CONFIG_TOOL" ]; then
   timeout 15 "$CONFIG_TOOL" --apply-wayfire >> "$STATE/wayfire.log" 2>&1 || echo "$(date '+%F %T') wayfire.ini not regenerated" >> "$STATE/wayfire.log"
+  # Paper: the bar, notifications, terminal and icons in the theme's colours (picks up a `git pull` too)
+  THEME_TOOL=$(command -v shadow-theme 2>/dev/null)
+  [ -x "$THEME_TOOL" ] && { timeout 20 "$THEME_TOOL" apply >> "$STATE/wayfire.log" 2>&1 \
+    || echo "$(date '+%F %T') theme not applied" >> "$STATE/wayfire.log"; }
 else
   echo "$(date '+%F %T') shadow-config isn't on PATH (./install.sh) — wayfire.ini kept as it is" >> "$STATE/wayfire.log"
 fi

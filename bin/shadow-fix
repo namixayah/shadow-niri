@@ -61,9 +61,9 @@ issue xwl      SYSTEM "X11-only apps (Steam, games, old Discord) need xwayland-s
 issue portal   SYSTEM "Screen sharing + file pickers need portals (gnome + gtk)" "! pkg xdg-desktop-portal-gnome || ! pkg xdg-desktop-portal-gtk" "pac xdg-desktop-portal-gnome xdg-desktop-portal-gtk" y
 issue gpu      SYSTEM "Black screen / Wayfire won't start on NVIDIA (driver, modeset, suspend; hybrid laptops)" "\"\$HERE_FIX/shadow-gpu\" --check" "\"\$HERE_FIX/shadow-gpu\" --fix" y
 issue audio    SYSTEM "No sound / only \"Dummy Output\" / no speakers or mic (Intel audio firmware, PipeWire)" "\"\$HERE_FIX/shadow-audio\" --check" "\"\$HERE_FIX/shadow-audio\" --fix" y
-issue dark     SYSTEM "Light GTK apps → dark colour scheme"                  "[[ \$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) != \"'prefer-dark'\" ]]" "gsettings set org.gnome.desktop.interface color-scheme prefer-dark" n
+issue theme    SYSTEM "Bar, terminal, icons or other apps not in the Paper theme (day / night)" "\"\$HERE_FIX/shadow-theme\" check >/dev/null" "\"\$HERE_FIX/shadow-theme\" apply" n
 issue qtwl     APPS   "Qt apps (OBS, VLC, KeePassXC) blurry through X11 → qt-wayland" "(pkg qt6-base && ! pkg qt6-wayland) || (pkg qt5-base && ! pkg qt5-wayland)" "fix_qtwl" y
-issue gtk3     APPS   "GTK3 windows light / mismatched (pavucontrol, dialogs) → adw-gtk3-dark" "! pkg adw-gtk-theme || [[ \$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null) != \"'adw-gtk3-dark'\" ]]" "fix_gtk3" y
+issue gtk3     APPS   "GTK3 windows (pavucontrol, dialogs) don't match the theme → adw-gtk3" "! pkg adw-gtk-theme || [[ \$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null) != *adw-gtk3* ]]" "fix_gtk3" y
 issue cursor   APPS   "Tiny, huge or missing cursor in Steam / Wine / X11 apps" "fix_cursor check" "fix_cursor apply" y
 issue sdl      APPS   "Games won't start: SDL_VIDEODRIVER forced in your environment" "fix_sdl check" "fix_sdl apply" n
 issue fonts    APPS   "Boxes instead of emoji / symbols in Discord, Firefox"  "! pkg noto-fonts-emoji || ! pkg noto-fonts" "pac noto-fonts noto-fonts-emoji" y
@@ -90,8 +90,7 @@ fix_qtwl() {
 }
 fix_gtk3() {
   pkg adw-gtk-theme || pac adw-gtk-theme || return 1
-  gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
-  gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+  "$HERE/shadow-theme" apply              # adw-gtk3 by day, adw-gtk3-dark at night
 }
 fix_cursor() {
   local idx=$HOME/.icons/default/index.theme
@@ -128,28 +127,20 @@ fix_core() {
 }
 
 fix_icons() {
-  local ic=$HOME/.local/share/icons/hicolor/scalable/apps
+  local ic=$HOME/.local/share/icons/hicolor/scalable/apps want=Papirus
+  [[ $("$HERE/shadow-theme" mode 2>/dev/null) == night ]] && want=Papirus-Dark
   if [[ $1 == check ]]; then
-    [[ -f $ic/shadow-start.svg ]] || return 0
+    [[ -f $ic/shadow-start.svg && ! -L $ic/shadow-start.svg ]] || return 0
     pkg papirus-icon-theme || return 0
-    [[ $(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null) == "'Papirus-Dark'" ]] || return 0
-    grep -qs '^gtk-icon-theme-name=Papirus-Dark' "$CFG/gtk-3.0/settings.ini" || return 0
+    [[ $(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null) == "'$want'" ]] || return 0
+    grep -qs "^gtk-icon-theme-name=$want\$" "$CFG/gtk-3.0/settings.ini" || return 0
     return 1
   fi
   pkg papirus-icon-theme || pac papirus-icon-theme
-  mkdir -p "$ic"
-  local i; for i in "$REPO"/icons/hicolor/scalable/apps/*.svg; do ln -sfn "$i" "$ic/$(basename "$i")"; done
   [[ -f $HOME/.local/share/icons/hicolor/index.theme ]] || cp /usr/share/icons/hicolor/index.theme "$HOME/.local/share/icons/hicolor/" 2>/dev/null
-  gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
-  gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark 2>/dev/null || true
-  local f v
-  for v in 3.0 4.0; do
-    f=$CFG/gtk-$v/settings.ini; mkdir -p "$(dirname "$f")"; [[ -s $f ]] || echo '[Settings]' > "$f"
-    if grep -q '^gtk-icon-theme-name=' "$f"; then sed -i 's/^gtk-icon-theme-name=.*/gtk-icon-theme-name=Papirus-Dark/' "$f"
-    else sed -i '/^\[Settings\]/a gtk-icon-theme-name=Papirus-Dark' "$f"; fi
-  done
+  "$HERE/shadow-theme" apply                # Shadow icons in the theme's colours, $want for everything else
   [[ -n ${NIRI_SOCKET:-} ]] && "$HERE/shadow-reload" --no-render --quiet >/dev/null 2>&1
-  echo "  Papirus-Dark everywhere + Shadow icons linked; reopen apps that were open"
+  echo "  $want everywhere + Shadow icons in the theme's colours; reopen apps that were open"
 }
 
 fix_walls() {

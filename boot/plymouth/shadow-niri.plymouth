@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=shdntw//sakura
-Description=Vitruvian HUD boot splash with LUKS prompt, mono-01 palette
+Description=Paper (night): a seal-red stamp, a turning hairline, the passphrase on a line
 ModuleName=script
 
 [script]

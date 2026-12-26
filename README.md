@@ -119,22 +119,30 @@ Turing need NVIDIA's legacy driver, which `shadow-gpu` names but doesn't install
 Cards are read from the PCI bus, so a card with no driver yet still shows up, in `shadow-gpu`,
 `shadow-doctor` and Settings → ABOUT (every card, not only the first).
 
-## Palette — prism
+## Look — Paper
 
-Charcoal, one ember accent, and the four glass panels of the prism mockup. Default wallpaper:
-`shadow-prism` (SHADOW / NIRI / outline stack, four tilted glass panels with neon edges).
+Paper and ink by day, sumi and washi at night, and one seal-red mark. Settings → 外観 APPEARANCE → THEME
+switches between them (`shadow-theme apply paper|night`); everything follows: the bar, notifications and
+quick settings, every shdntw window, Wayfire's and niri's window frames, kitty, the lock, the prompt, the
+icons, and other apps (GTK, libadwaita and Qt get light by day, dark at night). GRUB, the splash and the
+login are always night. Default wallpaper: `paper-day` / `paper-night` (washi fibres, a faint 桜, a seal
+stamp), switched with the mode.
 
-| Role   | Hex       | Used for |
-|--------|-----------|----------|
-| VOID   | `#141414` | backgrounds |
-| LINE   | `#2C2C2C` | dividers, inactive borders |
-| DIM    | `#8E8E8A` | labels, secondary text |
-| FG     | `#ECECE8` | primary text |
-| EMBER  | `#E8491D` | accent: focus ring, active workspace, ✦ / 設 blocks, buttons |
-| PINK · GREEN · CYAN · AMBER | `#FF2E88` `#2EE86B` `#22E5F0` `#FFB31A` | prism edges on workspaces, cards, tabs; pink also = urgent, amber = 更新 updates |
+| Role   | Day       | Night     | Used for |
+|--------|-----------|-----------|----------|
+| PAPER  | `#F4F1EA` | `#121212` | backgrounds |
+| SHEET  | `#FBF9F4` | `#181816` | cards, panels, notifications |
+| LINE   | `#DDD7CA` | `#2C2B27` | hairlines |
+| PENCIL | `#6E695F` | `#9A9486` | labels, secondary text |
+| INK    | `#1A1A1A` | `#E9E4D8` | text, the focused window's frame |
+| SEAL   | `#C8371D` | `#D9472B` | the one accent: ✦, the current workspace's mark, LOG IN, urgent |
+| OCHRE · AI · PINE | `#9A6A12` `#2F5E73` `#3F6B3A` | `#D9A441` `#86AFC2` `#8DB37F` | updates, links, success |
 
-Fonts: JetBrains Mono everywhere, Noto Sans CJK for the Japanese labels. Updating from an older version
-switches the old cyan accent and a bundled wallpaper to the prism ones; colours or images you picked stay.
+Fonts: IBM Plex Sans for the interface, Noto Serif CJK for headings and the clock, JetBrains Mono in the
+terminal. One table holds all of it (`lib/shdntw/theme.py`). The styles in the repo are templates written in
+tokens (`@fg@`, `@signal@`…) or the older prism colours, which it maps; `shadow-theme` writes them into
+`~/.config` (they're no longer links, so edit the template and run `shadow-theme apply`). An accent you
+picked yourself in APPEARANCE is kept; the default follows the theme's seal.
 
 ## 芸 ArtCraft — the Crafting Apps
 
@@ -283,6 +291,7 @@ Rebuild after changing a letter: `pip install fonttools shapely pillow && python
 | `bin/shadow-wallpaper` | 壁紙 backend: `set FILE [fill\|fit\|center\|tile]`, `next`, `prev`, `random`, `list`; swaps swaybg without a black flash; the lock screen follows it |
 | `bin/shadow-idle` | swayidle with the times from 設定 SETTINGS (lock never blocks suspend) |
 | `kitty/kitty.conf` | terminal with the `◢ SHADOW TUI` HUD strip on top |
+| `bin/shadow-theme` | Paper day / night: writes the bar, notification, terminal, lock and prompt styles and the icons from their templates, sets other apps' colour scheme |
 | `hypr/hyprlock.conf` | 施錠 lock screen on the wallpaper: clock and wordmark in the shdntw sakura face, a faint 桜, prism ticks, Caps Lock warning |
 | `starship.toml` | `▌SHADOW ~/ ❯` prompt |
 | `bin/shadow-wifi` | `campus ucalgary` (UC-Secure + AirUC-Secure fallback) / `campus eduroam`, PEAP/MSCHAPv2 against the system CAs + `ucalgary.ca`; `repair` ladder (CA → SECLEVEL=1 → PEAP version → MAC permanent → ARP/renew → SECLEVEL=0), stops after a rejected password; live EAP/TLS `log` |
@@ -290,8 +299,8 @@ Rebuild after changing a letter: `pip install fonttools shapely pillow && python
 | `bin/shadow-update` | 更新 UPDATE (`Mod+U`): checks only when asked, holds sleep while pacman writes, triage afterwards, snapper undo if installed |
 | `bin/shadow-power` | 電 POWER: profile cycle (power-profiles-daemon), charge limit with read-back |
 | `bin/shadow-music` | 音 MUSIC (`Mod+M`): the track, progress and controls of any player (playerctl), over a full-size visualizer of the computer's sound (cava on PipeWire); `--waybar` feeds the bar's ♪ visualizer |
-| `art/wallpapers/*.svg` | prism (default), 桜 kanji, stencil rows, type specimen, contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers`. `art/make-art.py` draws the kanji / stencil / specimen ones and the login picture |
-| `boot/` | prism GRUB theme (wordmark, glass panels, ember selection), Plymouth splash (prism panels + ember ring, LUKS prompt), greetd + tuigreet login with the 端 terminal session — `boot/install-boot.sh` |
+| `art/wallpapers/*.svg` | Paper day / night (default), prism, 桜 kanji, stencil rows, type specimen, contour + Vitruvian, blueprint grid, signal horizon — rendered to PNG at install; your own go in `~/Pictures/Wallpapers`. `art/make-art.py` draws the kanji / stencil / specimen ones and the login picture |
+| `boot/` | Paper (night) GRUB theme, Plymouth splash (a seal stamp in a turning hairline, the passphrase on a line) and ReGreet login, all drawn at the screen's own size — `boot/install-boot.sh` |
 
 ## Install from a clone
 
@@ -368,7 +377,7 @@ turns off the update loop, sets aside the `chrome-sandbox` helper of the copy Di
 then with no flags, and remembers what worked. `shadow-discord --reset` forgets it and clears the caches;
 the log is `~/.local/state/shadow-niri/discord.log`. 修理 FIX CENTER → *Discord won't open* does the same.
 
-`install.sh` already sets up what these apps need on niri: GTK file chooser for the portal (otherwise "upload file" / "save as" dialogs never open), Wayland + PipeWire screen-share flags for Electron apps and for Discord / Slack / Spotify launchers (a copy in `~/.local/share/applications`, delete it to undo), the keyring so logins stick, emoji + Latin fonts, and a default browser so links open. Qt apps (OBS, VLC, KeePassXC) run natively on Wayland with the dark GTK look (`qt5-wayland` / `qt6-wayland`, `QT_QPA_PLATFORMTHEME=gtk3`), GTK3 apps use `adw-gtk3-dark`, and one Adwaita cursor (size in 設定 SETTINGS → APPEARANCE) reaches every app, X11 ones like Steam and Wine included. `SDL_VIDEODRIVER` is deliberately not forced, because forcing it stops Steam and older games from starting. niri rules float picture-in-picture, file dialogs (by their exact titles), password prompts, small tools and Steam pop-ups; a window you're screen-sharing is never dimmed and gets an orange frame; the top-left hot corner is off so the bar's brand doesn't open the overview (switch it back on in APPEARANCE). If something still misbehaves, open 修理 FIX CENTER (`Mod+Shift+H`) and press FIX; after a big update, 更新 AFTER AN UPDATE → CLEAR CACHES fixes blank Electron / Firefox windows.
+`install.sh` already sets up what these apps need on niri: GTK file chooser for the portal (otherwise "upload file" / "save as" dialogs never open), Wayland + PipeWire screen-share flags for Electron apps and for Discord / Slack / Spotify launchers (a copy in `~/.local/share/applications`, delete it to undo), the keyring so logins stick, emoji + Latin fonts, and a default browser so links open. Qt apps (OBS, VLC, KeePassXC) run natively on Wayland with the dark GTK look (`qt5-wayland` / `qt6-wayland`, `QT_QPA_PLATFORMTHEME=gtk3`), GTK3 apps use `adw-gtk3` (day) or `adw-gtk3-dark` (night), and one Adwaita cursor (size in 設定 SETTINGS → APPEARANCE) reaches every app, X11 ones like Steam and Wine included. `SDL_VIDEODRIVER` is deliberately not forced, because forcing it stops Steam and older games from starting. niri rules float picture-in-picture, file dialogs (by their exact titles), password prompts, small tools and Steam pop-ups; a window you're screen-sharing is never dimmed and gets an orange frame; the top-left hot corner is off so the bar's brand doesn't open the overview (switch it back on in APPEARANCE). If something still misbehaves, open 修理 FIX CENTER (`Mod+Shift+H`) and press FIX; after a big update, 更新 AFTER AN UPDATE → CLEAR CACHES fixes blank Electron / Firefox windows.
 
 ### Settings, and where they live
 
@@ -403,9 +412,9 @@ On an existing install, the same split works by hand: `sudo ./install.sh --syste
 ./boot/install-boot.sh --greetd --tui-login   # the console login instead of the picture one
 ```
 
-- **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`: the prism background, the menu and countdown in the **shdntw sakura** face, an ember bar on the selected entry (fonts made with `grub-mkfont`; JetBrains Mono for the C / E console). `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
+- **GRUB:** theme into `/usr/share/grub/themes/shadow-niri`: the Paper night background (seal, wordmark, 起動 over the menu), the menu in IBM Plex Sans, a seal bar on the selected entry (fonts made with `grub-mkfont`; JetBrains Mono for the C / E console). `GRUB_THEME` set, `grub-mkconfig` run. Skipped if you use systemd-boot (it can't be themed).
 - **Plymouth:** adds the `plymouth` hook to mkinitcpio (before `encrypt`, so the LUKS prompt is the themed bullet box) and the `kms` hook (the splash can't draw before the GPU driver is up; NVIDIA gets its modules in the initramfs plus `nvidia_drm.modeset=1`). Adds `quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0` to the kernel line wherever it lives — GRUB, systemd-boot entries or `/etc/kernel/cmdline` — then rebuilds the initramfs. The splash's status lines, percentage and the DECRYPT heading are pictures in the shdntw sakura face (the initramfs has no fonts to speak of); shutdown, reboot and offline updates get their own line.
-- **Login (greetd):** **ReGreet** — a graphical login with the shdntw//sakura picture (`art/login/login.svg`), a dark glass box with an ember edge, the clock in the display face; pick *niri* or *shdntw//sakura — terminal* in the session list. It runs in `cage`. Want the console login instead (tuigreet, F2 / F3 / F12 keys, no picture — a text console can't show one): `./boot/install-boot.sh --greetd --tui-login`. Either way it waits for the splash to finish instead of cutting it off. It never drops to a text login: if ReGreet can't start (GPU / renderer trouble) it starts again with software rendering, and what went wrong is in `/var/log/regreet/cage.log` (`shadow-doctor` shows it). **No login screen after installing?** Run `shadow-doctor --fix`, press FIX on *No shdntw//sakura login screen* in 修理 FIX CENTER, or `./boot/install-boot.sh --greetd --yes`, then reboot. Each boot part now runs on its own, so a GRUB or splash error no longer stops the login from being set up.
+- **Login (greetd):** **ReGreet** — a graphical login with the shdntw//sakura picture (`art/login/login.svg`), a plain sheet with a hairline, the clock in serif figures, LOG IN as the one seal-red button; pick *niri* or *shdntw//sakura — terminal* in the session list. It runs in `cage`. Want the console login instead (tuigreet, F2 / F3 / F12 keys, no picture — a text console can't show one): `./boot/install-boot.sh --greetd --tui-login`. Either way it waits for the splash to finish instead of cutting it off. It never drops to a text login: if ReGreet can't start (GPU / renderer trouble) it starts again with software rendering, and what went wrong is in `/var/log/regreet/cage.log` (`shadow-doctor` shows it). **No login screen after installing?** Run `shadow-doctor --fix`, press FIX on *No shdntw//sakura login screen* in 修理 FIX CENTER, or `./boot/install-boot.sh --greetd --yes`, then reboot. Each boot part now runs on its own, so a GRUB or splash error no longer stops the login from being set up.
 - **Silent boot and shutdown** (`--quiet`): only errors on screen from the boot menu to the login and back. Kernel line `quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 systemd.show_status=auto rd.systemd.show_status=auto vt.global_cursor_default=0`; `kernel.printk = 3 3 3 3` for later kernel messages; fsck output to the journal; GRUB's *Loading Linux… / Loading initial ramdisk…* lines taken out (a pacman hook keeps them out after grub updates); 15 s instead of 90 s for a service that won't stop (*A stop job is running for… 1min 30s*); the Plymouth shutdown / reboot splash switched on. A single verbose boot when you need to see everything: press **E** in GRUB, delete `quiet splash`, **F10**.
 - A hidden GRUB menu (or a 0 s timeout) is switched to a 3 s menu so the theme is actually seen.
 
