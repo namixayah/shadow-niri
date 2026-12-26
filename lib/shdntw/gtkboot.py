@@ -17,23 +17,16 @@ import traceback
 from typing import Callable, NoReturn, Optional, Sequence
 
 from . import notices, runlog, theme
+from .proc import clean_preload
 
 LAYER_LIBS = ("/usr/lib/libgtk4-layer-shell.so", "/usr/lib/libgtk4-layer-shell.so.0",
               "/usr/lib64/libgtk4-layer-shell.so", "/usr/lib64/libgtk4-layer-shell.so.0",
               "/usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0")
-# what must never reach a program started from here: with libgtk-4 preloaded every GTK 3 app hangs on
-# "cannot register existing type GdkDisplayManager" and never shows a window
-_PRELOAD_TAINT = ("gtk4-layer-shell", "libgtk-4")
 
 
 def layer_lib() -> str:
     """Path of libgtk4-layer-shell, or "" when it isn't installed."""
     return next((p for p in LAYER_LIBS if os.path.exists(p)), "")
-
-
-def clean_preload(value: str) -> str:
-    """LD_PRELOAD without the GTK libraries we preload into ourselves; the user's own entries stay."""
-    return " ".join(p for p in value.replace(":", " ").split() if not any(t in p for t in _PRELOAD_TAINT))
 
 
 def _scrub_environ() -> None:
@@ -42,15 +35,6 @@ def _scrub_environ() -> None:
         os.environ["LD_PRELOAD"] = kept
     else:
         os.environ.pop("LD_PRELOAD", None)
-
-
-def child_env(env: Optional[dict] = None) -> dict:
-    """A copy of env (default: os.environ) safe to hand to a program we start."""
-    out = dict(os.environ if env is None else env)
-    kept = clean_preload(out.pop("LD_PRELOAD", ""))
-    if kept:
-        out["LD_PRELOAD"] = kept
-    return out
 
 
 def preload_layer_shell(want: bool = True, before_exec: Optional[Callable[[], None]] = None,

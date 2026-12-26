@@ -29,7 +29,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import gtkboot, paths, settings  # noqa: E402
+from shdntw import paths, proc, settings  # noqa: E402
 
 ART = os.path.join(paths.config_dir(), "artcraft.json")
 DEFAULT_MEM = "8G"
@@ -278,7 +278,7 @@ LOGDIR = os.path.join(paths.state_dir(), "artcraft")
 
 
 def launch_env(x11):
-    env = gtkboot.child_env()                         # never hand the drawer's preload to an app
+    env = proc.child_env()                         # never hand the drawer's preload to an app
     env.setdefault("RUST_BACKTRACE", "1")             # a crash leaves its backtrace in the app's log
     if not x11:
         env.update(CRAFT_WAYLAND_ENV)

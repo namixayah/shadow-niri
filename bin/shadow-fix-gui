@@ -14,6 +14,7 @@ import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
 from shdntw import gtkboot, paths  # noqa: E402
+from shdntw.widgets import button, clear, hbox, label, vbox  # noqa: E402
 
 FIX = paths.tool("shadow-fix")
 DOCTOR = paths.tool("shadow-doctor")
@@ -26,7 +27,7 @@ try:
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
-    from gi.repository import Gdk, GLib, Gtk, Pango
+    from gi.repository import Gdk, GLib, Gtk
 except (ImportError, ValueError):
     # no GTK: the terminal menu still works
     os.execvp("kitty", ["kitty", "--class", "shadow-fix", "-e", FIX, "--tui"])
@@ -64,35 +65,6 @@ scrollbar slider { background: #3D3D3D; border-radius: 0; min-width: 4px; }
 """
 
 
-def label(text, *classes, wrap=False, xalign=0.0):
-    lb = Gtk.Label(label=text, xalign=xalign, wrap=wrap)
-    if wrap:
-        lb.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    for c in classes:
-        lb.add_css_class(c)
-    return lb
-
-
-def button(text, cb, *classes):
-    b = Gtk.Button(label=text)
-    for c in classes:
-        b.add_css_class(c)
-    b.connect("clicked", lambda *_: cb())
-    return b
-
-
-def box(*kids, vertical=False, spacing=8):
-    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=spacing)
-    for k in kids:
-        b.append(k)
-    return b
-
-
-def clear(container):
-    while (c := container.get_first_child()):
-        container.remove(c)
-
-
 class FixWindow(Gtk.ApplicationWindow):
     TABS = [("issues", "問題 ISSUES"), ("update", "更新 AFTER AN UPDATE"), ("login", "鍵 LOGIN"),
             ("tools", "影 SHADOW TOOLS")]
@@ -110,27 +82,27 @@ class FixWindow(Gtk.ApplicationWindow):
         self.fix_user = button("FIX NO-PASSWORD ONLY", lambda: self.run_fix(["user"], "fixing what needs no password"))
         self.rescan_btn = button("RESCAN", self.refresh)
         self.action_buttons += [self.fix_all, self.fix_user, self.rescan_btn]
-        titles = box(label("修理 FIX CENTER", "title"),
-                     label("known problems of apps on Wayfire and niri, each with a repair — press FIX", "sub"),
-                     vertical=True, spacing=2)
+        titles = vbox(label("修理 FIX CENTER", "title"),
+                      label("known problems of apps on Wayfire and niri, each with a repair — press FIX", "sub"),
+                      spacing=2)
         titles.set_hexpand(True)
-        head = box(titles, self.fix_user, self.fix_all, self.rescan_btn, spacing=8)
+        head = hbox(titles, self.fix_user, self.fix_all, self.rescan_btn, spacing=8)
         head.set_valign(Gtk.Align.START)
 
         # ---- tabs
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100)
         self.stack.set_vexpand(True)
         self.tab_buttons = {}
-        tabs = box(spacing=0)
+        tabs = hbox(spacing=0)
         for key, text in self.TABS:
             b = button(text, lambda k=key: self.show_tab(k), "tab")
             self.tab_buttons[key] = b
             tabs.append(b)
 
-        self.issues_box = box(vertical=True, spacing=0)
-        self.update_box = box(vertical=True, spacing=6)
-        self.login_box = box(vertical=True, spacing=6)
-        self.tools_box = box(vertical=True, spacing=6)
+        self.issues_box = vbox()
+        self.update_box = vbox(spacing=6)
+        self.login_box = vbox(spacing=6)
+        self.tools_box = vbox(spacing=6)
         for key, content in (("issues", self.issues_box), ("update", self.update_box), ("login", self.login_box),
                              ("tools", self.tools_box)):
             sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -155,7 +127,7 @@ class FixWindow(Gtk.ApplicationWindow):
         self.expander = Gtk.Expander(label="OUTPUT")
         self.expander.set_child(log_sc)
 
-        root = box(head, tabs, self.stack, box(self.spinner, self.status), self.expander, vertical=True, spacing=10)
+        root = vbox(head, tabs, self.stack, hbox(self.spinner, self.status), self.expander, spacing=10)
         for side in ("top", "bottom", "start", "end"):
             getattr(root, f"set_margin_{side}")(22)
         self.set_child(root)
@@ -277,14 +249,14 @@ class FixWindow(Gtk.ApplicationWindow):
                 continue
             rows.sort(key=lambda i: not i["problem"])
             self.issues_box.append(label(heading, "section"))
-            card = box(vertical=True, spacing=0)
+            card = vbox()
             card.add_css_class("card")
             for i in rows:
                 mark = label("✗" if i["problem"] else "✓", "mark-bad" if i["problem"] else "mark-ok")
                 mark.set_size_request(22, -1)
                 title = label(i["title"], "mono" if i["problem"] else "okline", wrap=True)
                 title.set_hexpand(True)
-                r = box(mark, title, spacing=10)
+                r = hbox(mark, title, spacing=10)
                 if i["problem"]:
                     if i["root"]:
                         r.append(label("PASSWORD", "tag"))
@@ -305,7 +277,7 @@ class FixWindow(Gtk.ApplicationWindow):
         self.update_box.append(label(
             "After a system update, Electron apps (Discord, VS Code, Slack) and Firefox can open blank or crash "
             "until their caches are cleared. Clearing is safe: logins and settings stay.", "dim", wrap=True))
-        cbox = box(vertical=True, spacing=0)
+        cbox = vbox()
         cbox.add_css_class("card")
         self.update_box.append(label("APP CACHES", "section"))
         self.update_box.append(cbox)
@@ -315,7 +287,7 @@ class FixWindow(Gtk.ApplicationWindow):
             ["kitty", "--class", "shadow-update", "-e", "shadow-update"], start_new_session=True))
         self.action_buttons += [clr]
         clr.set_sensitive(not self.busy)
-        self.update_box.append(box(clr, upd))
+        self.update_box.append(hbox(clr, upd))
 
         def done(raw):
             try:
@@ -326,7 +298,7 @@ class FixWindow(Gtk.ApplicationWindow):
                 cbox.append(label("no app caches found", "okline"))
                 clr.set_sensitive(False)
             for c in caches:
-                r = box(label("·", "dim"), label(c.replace(os.path.expanduser("~"), "~", 1), "okline"))
+                r = hbox(label("·", "dim"), label(c.replace(os.path.expanduser("~"), "~", 1), "okline"))
                 r.add_css_class("row")
                 cbox.append(r)
         self.capture([FIX, "caches", "--json"], done)
@@ -335,14 +307,14 @@ class FixWindow(Gtk.ApplicationWindow):
     def fill_login(self):
         clear(self.login_box)
         self.login_box.append(label("Why a password is refused at login or for sudo.", "dim"))
-        card = box(vertical=True, spacing=0)
+        card = vbox()
         card.add_css_class("card")
         self.login_box.append(card)
         user = os.environ.get("USER", "")
         reset = button("RESET FAILED LOGINS", lambda: self.run(["pkexec", "faillock", "--user", user, "--reset"],
                                                                 "pkexec faillock reset", lambda _rc: self.fill_login()))
         self.action_buttons.append(reset)
-        self.login_box.append(box(reset, button("REFRESH", self.fill_login)))
+        self.login_box.append(hbox(reset, button("REFRESH", self.fill_login)))
 
         def done(raw):
             for line in ANSI.sub("", raw).splitlines()[2:]:
@@ -350,7 +322,7 @@ class FixWindow(Gtk.ApplicationWindow):
                     bad = any(w in line for w in ("not in wheel", "CAPS", "missing", "failed attempts"))
                     t = label(re.sub(r"\.{3,}", " ·", line.strip()), "mono" if bad else "okline", wrap=True)
                     t.set_hexpand(True)
-                    r = box(label("✗" if bad else "✓", "mark-bad" if bad else "mark-ok"), t)
+                    r = hbox(label("✗" if bad else "✓", "mark-bad" if bad else "mark-ok"), t)
                     r.add_css_class("row")
                     card.append(r)
         self.capture([FIX, "login"], done)
@@ -360,14 +332,14 @@ class FixWindow(Gtk.ApplicationWindow):
         clear(self.tools_box)
         self.tools_box.append(label("The app drawer, settings, wallpaper and the other Shadow tools: are they "
                                     "installed and wired to the dock and hotkeys?", "dim", wrap=True))
-        card = box(vertical=True, spacing=0)
+        card = vbox()
         card.add_css_class("card")
         self.tools_box.append(card)
         rep = button("REPAIR", lambda: self.run([DOCTOR, "--fix", "--no-live"], "repairing the Shadow tools",
                                                  lambda _rc: self.fill_tools()), "primary")
         self.action_buttons.append(rep)
         rep.set_sensitive(not self.busy)
-        self.tools_box.append(box(rep, button("CHECK AGAIN", self.fill_tools)))
+        self.tools_box.append(hbox(rep, button("CHECK AGAIN", self.fill_tools)))
         card.append(label("checking…", "dim"))
 
         def done(raw):
@@ -382,7 +354,7 @@ class FixWindow(Gtk.ApplicationWindow):
                 bad = t.startswith("✗")
                 txt = label(t[1:].strip(), "mono" if bad else "okline", wrap=True)
                 txt.set_hexpand(True)
-                r = box(label(t[:1], "mark-bad" if bad else "mark-ok"), txt)
+                r = hbox(label(t[:1], "mark-bad" if bad else "mark-ok"), txt)
                 r.add_css_class("row")
                 card.append(r)
         self.capture([DOCTOR, "--no-live"], done)

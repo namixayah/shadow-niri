@@ -24,6 +24,7 @@ import threading
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
 from shdntw import binds, compositor, config_cli, gtkboot, paths, runlog, session, settings  # noqa: E402
 from shdntw.binds import key_id, norm_key, valid_key  # noqa: E402
+from shdntw.widgets import button, hbox, label, vbox  # noqa: E402
 
 if __name__ == "__main__" and config_cli.handles(sys.argv[1:]):
     sys.exit(config_cli.main(sys.argv[1:], __doc__ + "\n" + (config_cli.__doc__ or "")))
@@ -157,38 +158,6 @@ def bg(work, done=None, failed=None):
         if done:
             GLib.idle_add(lambda: (done(res), False)[1])
     threading.Thread(target=runner, daemon=True).start()
-
-
-def label(text, *classes, xalign=0.0, wrap=False, selectable=False):
-    lb = Gtk.Label(label=text, xalign=xalign)
-    lb.set_wrap(wrap)
-    lb.set_selectable(selectable)
-    for c in classes:
-        lb.add_css_class(c)
-    return lb
-
-
-def button(text, cb=None, *classes):
-    b = Gtk.Button(label=text)
-    for c in classes:
-        b.add_css_class(c)
-    if cb:
-        b.connect("clicked", lambda *_: cb())
-    return b
-
-
-def hbox(*kids, spacing=8):
-    b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
-    for k in kids:
-        b.append(k)
-    return b
-
-
-def vbox(*kids, spacing=0):
-    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
-    for k in kids:
-        b.append(k)
-    return b
 
 
 def setrow(title, widget, sub=None):

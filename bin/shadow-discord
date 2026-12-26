@@ -27,7 +27,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import niri, notices, paths, runlog, settings  # noqa: E402
+from shdntw import niri, notices, paths, proc, runlog, settings  # noqa: E402
 
 HOME = paths.HOME
 CFG = paths.config_home()
@@ -251,8 +251,7 @@ def set_aside_sandbox_helpers(client, also=None):
 
 def start(client, way, extra, nosandbox=False):
     cmd = CLIENTS[client][0] + WAYS[way] + (["--no-sandbox"] if nosandbox else []) + extra
-    env = dict(os.environ)
-    env.pop("LD_PRELOAD", None)                    # never inherit gtk4-layer-shell from our own apps
+    env = proc.child_env()                         # never inherit gtk4-layer-shell from our own apps
     if way == "x11":
         env.pop("WAYLAND_DISPLAY", None)            # Electron would still pick Wayland otherwise
     else:

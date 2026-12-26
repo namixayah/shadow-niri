@@ -20,7 +20,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
-from shdntw import gtkboot, niri, notices, paths, theme  # noqa: E402
+from shdntw import gtkboot, niri, notices, paths, proc, theme  # noqa: E402
 
 SHOTS = os.path.join(os.environ.get("XDG_PICTURES_DIR", os.path.join(paths.HOME, "Pictures")), "Screenshots")
 
@@ -406,7 +406,7 @@ def panel(o):
         args = [os.path.realpath(__file__), st["pick"], "--delay", str(st["delay"] + 0.25)]
         if not o["copy"]:
             args.append("--no-copy")
-        os.execve(sys.executable, [sys.executable, *args], gtkboot.child_env())
+        os.execve(sys.executable, [sys.executable, *args], proc.child_env())
 
 
 def main():
