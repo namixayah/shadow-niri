@@ -7,10 +7,18 @@
 #   shadow-open --mode            print gui or tui
 set -uo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
-mode=$("$HERE/shadow-tui" ui 2>/dev/null || echo gui)
+
+# the bar's ✦ and Mod+Space: the drawer is already loaded (shadow-apps --background at login), so ask it to
+# show over D-Bus — instant, no Python start. Only when it isn't running does it get started below.
+if [[ ${1:-home} == @(apps|home) && -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]] && command -v gdbus >/dev/null \
+   && gdbus call --session --timeout 2 --dest org.shdntw.sakura.Apps --object-path /org/shdntw/sakura/Apps \
+        --method org.freedesktop.Application.Activate '{}' >/dev/null 2>&1; then
+  exit 0
+fi
+mode() { "$HERE/shadow-tui" ui 2>/dev/null || echo gui; }    # only asked where it still matters
 
 case ${1:-home} in
-  --mode) echo "$mode"; exit 0 ;;
+  --mode) mode; exit 0 ;;
   --toggle)
     new=$("$HERE/shadow-tui" ui toggle)
     if [[ $new == tui ]]; then

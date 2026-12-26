@@ -270,7 +270,7 @@ def waybar():
     try:
         for line in proc.stdout:
             now = time.monotonic()
-            if now - last < 0.08:        # ~12 frames a second is plenty for a bar
+            if now - last < 0.2:         # 5 frames a second: smooth enough, and the bar stays responsive
                 continue
             last = now
             vals = parse(line, bars)

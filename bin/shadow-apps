@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """shadow-apps — 始 START, the shdntw//sakura app drawer (Mod+Space, ✦ in the top bar).
 
-    shadow-apps            open the drawer (run it again to close it)
-    shadow-apps --window   open as a normal window even when gtk4-layer-shell is installed
+    shadow-apps              open the drawer (run it again to close it)
+    shadow-apps --window     open as a normal window even when gtk4-layer-shell is installed
+    shadow-apps --background load it hidden (done at login): closing only hides it, so ✦ opens at once
 
 The one app launcher (Mod+Space, Mod+D, Mod+P, ✦): every app once, the Shadow tools first, and a
 端 TERMINAL tab with terminal programs (btop, yazi, nvim…) even when they have no menu entry.
@@ -26,6 +27,7 @@ LAYER_BROKEN = os.path.join(paths.state_dir(), "apps-layer-broken")
 LAYER_STARTING = os.path.join(paths.state_dir(), "apps-layer-starting")
 if os.path.exists(LAYER_STARTING) and "LD_PRELOAD" not in os.environ:
     os.replace(LAYER_STARTING, LAYER_BROKEN)
+BACKGROUND = "--background" in sys.argv       # load hidden (at login), so the first ✦ opens at once
 WANT_LAYER = bool("--window" not in sys.argv and os.environ.get("WAYLAND_DISPLAY")
                   and not os.environ.get("SHADOW_APPS_WINDOW") and not os.path.exists(LAYER_BROKEN))
 
@@ -353,6 +355,26 @@ class Drawer(Gtk.ApplicationWindow):
         self.set_cat(self.cat)
         self.search.grab_focus()
 
+    # ---- staying loaded: closing only hides the drawer, so the next ✦ / Mod+Space shows it at once
+    def dismiss(self):
+        self.set_visible(False)
+        self.search.set_text("")
+        self.stale = True                       # re-read the app list (installs, pins) on the next opening
+
+    def reopen(self):
+        if getattr(self, "stale", False):
+            while (ch := self.flow.get_first_child()):
+                self.flow.remove(ch)
+            self.items = collect()
+            self.pins = load_pins()
+            for e in self.items:
+                self.flow.append(self.tile(e))
+            self.cat = "pinned" if self.pins else "all"
+            self.stale = False
+        self.set_cat(self.cat)
+        self.present()
+        self.search.grab_focus()
+
     # ---- tiles
     def tile(self, e):
         icon = Gtk.Image()
@@ -474,17 +496,17 @@ class Drawer(Gtk.ApplicationWindow):
         q = self.search.get_text().strip()
         if q:                                   # no match: run it as a command
             spawn(["sh", "-c", q])
-            self.get_application().quit()
+            self.dismiss()
 
     def run(self, e):
         e.launch()
-        self.get_application().quit()
+        self.dismiss()
 
     def on_backdrop_click(self, gesture, _n, x, y, panel):
         ok, rect = panel.compute_bounds(self)
         if not ok or not (rect.get_x() <= x <= rect.get_x() + rect.get_width()
                           and rect.get_y() <= y <= rect.get_y() + rect.get_height()):
-            self.get_application().quit()
+            self.dismiss()
 
     def on_key(self, _c, keyval, _code, state):
         ctrl = state & Gdk.ModifierType.CONTROL_MASK
@@ -492,7 +514,7 @@ class Drawer(Gtk.ApplicationWindow):
             if self.search.get_text():
                 self.search.set_text("")
             else:
-                self.get_application().quit()
+                self.dismiss()
             return True
         if keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
             keys = [k for k, _t, _f in CATS if k != "pinned" or self.pins]
@@ -552,15 +574,24 @@ class App(Gtk.Application):
         self.win = None
 
     def do_activate(self):
-        gtkboot.shadow_icons()
-        if self.win:                            # second Mod+Space closes the drawer
-            self.quit()
+        if self.win:                            # already loaded: a second Mod+Space closes, else show at once
+            if self.win.get_visible():
+                self.win.dismiss()
+            else:
+                gtkboot.shadow_icons()
+                self.win.reopen()
             return
+        gtkboot.shadow_icons()
         gtkboot.apply_css(CSS)
         try:
             self.win = Drawer(self)
             # it showed up: the overlay works on this machine
             self.win.connect("map", lambda *_: os.path.exists(LAYER_STARTING) and os.unlink(LAYER_STARTING))
+            self.hold()                         # stay loaded while hidden
+            if BACKGROUND:                      # loaded at login, shown on the first ✦
+                if os.path.exists(LAYER_STARTING):
+                    os.unlink(LAYER_STARTING)   # the overlay set up without crashing
+                return
             self.win.present()
         except Exception:  # noqa: BLE001
             GUARD.fail("始 START crashed while opening")

@@ -131,6 +131,7 @@ spawn-at-startup "shadow-idle"
 // 端窓 HYBRID layer: only does something in the "shdntw//sakura hybrid" login session; in plain niri
 // it exits at once, so plain niri stays plain (the fallback). shadow-hybrid stop turns it off live.
 spawn-at-startup "shadow-hybrid" "daemon"
+spawn-at-startup "sh" "-c" "sleep 3; shadow-apps --background"
 spawn-at-startup "sh" "-c" "sleep 8; shadow-need --core"
 spawn-at-startup "sh" "-c" "sleep 20; shadow-fix triage --notify"
 
